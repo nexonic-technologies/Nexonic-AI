@@ -4,6 +4,7 @@ import { Icon, type IconName } from "./components/Icon";
 import { NeuralCore, NODE_COLORS } from "./components/NeuralCore";
 import { DataLinks } from "./components/DataLinks";
 import { LiveFace, type FaceAtlas, type Gaze, type Mood } from "./components/LiveFace";
+import { MemoryReview } from "./components/MemoryReview";
 import { VideoFace, type ClipFaces, type ClipName, type ClipSet, type FaceBox } from "./components/VideoFace";
 import { MOOD_LABEL, TEMPERAMENT, usePresenceMood } from "./lib/presenceMood";
 import { CountUp, RollText, ScrambleText, SplitText, useCycle } from "./components/MotionText";
@@ -148,6 +149,7 @@ export function App() {
   const [providersOpen, setProvidersOpen] = useState(false);
   const [brain, setBrain] = useState<BrainStatus | null>(null);
   const [intelOpen, setIntelOpen] = useState(false);
+  const [memOpen, setMemOpen] = useState(false);
   const [providerInfo, setProviderInfo] = useState<ProviderStatus | null>(null);
   const [autoUpdate, setAutoUpdate] = usePersisted<boolean>("auto-update", false);
   const [updateInfo, setUpdateInfo] = useState<UpdateStatus | null>(null);
@@ -214,7 +216,7 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((p) => !p); }
-      if (e.key === "Escape") { setPalette(false); setNode(null); setAboutOpen(false); setProvidersOpen(false); setIntelOpen(false); }
+      if (e.key === "Escape") { setPalette(false); setNode(null); setAboutOpen(false); setProvidersOpen(false); setIntelOpen(false); setMemOpen(false); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -260,7 +262,7 @@ export function App() {
         theme={theme}
         onTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
       />
-      <Sidebar section={section} onSection={(s) => { setSection(s); if (s === "settings") setAboutOpen(true); if (s === "intelligence") setIntelOpen(true); }} sys={sys} />
+      <Sidebar section={section} onSection={(s) => { setSection(s); if (s === "settings") setAboutOpen(true); if (s === "intelligence") setIntelOpen(true); if (s === "memory") setMemOpen(true); }} sys={sys} />
       <main className="main">
         <section className="stage" aria-label="Presence" data-theme="dark">
           <Presence
@@ -350,6 +352,7 @@ export function App() {
                   memories={memories}
                   consent={memConsent}
                   onConsent={(on) => void ipc.memorySetConsent(on).then(setMemConsent)}
+                  onReview={() => setMemOpen(true)}
                   onForget={(id) => {
                     void ipc.forgetMemory(id).then(() => {
                       setMemories((cur) => cur.filter((x) => x.id !== id));
@@ -374,7 +377,7 @@ export function App() {
       {palette && (
         <CommandPalette
           onClose={() => setPalette(false)}
-          onSection={(s) => { setSection(s); setPalette(false); if (s === "settings") setAboutOpen(true); if (s === "intelligence") setIntelOpen(true); }}
+          onSection={(s) => { setSection(s); setPalette(false); if (s === "settings") setAboutOpen(true); if (s === "intelligence") setIntelOpen(true); if (s === "memory") setMemOpen(true); }}
           onMode={(m) => { setMode(m); setPalette(false); }}
           onAbout={() => { setPalette(false); setAboutOpen(true); }}
         />
@@ -384,6 +387,12 @@ export function App() {
           status={providerInfo}
           onStatus={setProviderInfo}
           onClose={() => { setProvidersOpen(false); void ipc.brainStatus().then(setBrain); }}
+        />
+      )}
+      {memOpen && (
+        <MemoryReview
+          onChanged={refreshMemory}
+          onClose={() => { setMemOpen(false); setSection("presence"); }}
         />
       )}
       {intelOpen && (
@@ -891,17 +900,19 @@ function MemoryPanel({
   memories,
   consent,
   onConsent,
+  onReview,
   onForget,
 }: {
   info: MemorySummary | null;
   memories: MemoryView[];
   consent: boolean | null;
   onConsent: (on: boolean) => void;
+  onReview: () => void;
   onForget: (id: number) => void;
 }) {
   const count = info?.userVisible ?? null;
   return (
-    <Panel icon="memory" title="Recent Memory Events" meta={count === null ? "—" : <><CountUp value={count} />&nbsp;stored</>}>
+    <Panel icon="memory" title="Recent Memory Events" meta={count === null ? "—" : <><CountUp value={count} />&nbsp;stored · <button className="link" onClick={onReview}>Review</button></>}>
       {consent !== null && (
         <div className="mem-consent">
           <span>

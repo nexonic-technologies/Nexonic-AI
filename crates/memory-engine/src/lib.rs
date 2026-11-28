@@ -242,6 +242,33 @@ impl MemoryStore {
         Ok(())
     }
 
+    /// The user corrects a record's text. Only the user may do this (agents
+    /// never rewrite memories); the keyword index follows the new text, and a
+    /// correction by the user is fully trusted.
+    pub fn correct(&mut self, by: Reader, id: MemoryId, text: &str) -> Result<(), MemoryError> {
+        if by != Reader::User {
+            return Err(MemoryError::Forbidden);
+        }
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(MemoryError::Storage("memory text must not be empty".into()));
+        }
+        let m = self.records.get_mut(&id).ok_or(MemoryError::NotFound)?;
+        m.text = text.to_string();
+        m.confidence = 1.0;
+        let new_words: BTreeSet<String> = words(text).collect();
+        self.index.retain(|w, ids| {
+            if !new_words.contains(w) {
+                ids.remove(&id);
+            }
+            !ids.is_empty()
+        });
+        for w in new_words {
+            self.index.entry(w).or_default().insert(id);
+        }
+        Ok(())
+    }
+
     /// Deletes a record and every derived index entry that points at it.
     pub fn forget(&mut self, by: Reader, id: MemoryId) -> Result<(), MemoryError> {
         let m = self.records.get(&id).ok_or(MemoryError::NotFound)?;
@@ -267,6 +294,46 @@ impl MemoryStore {
     #[cfg(test)]
     fn index_mentions(&self, id: MemoryId) -> bool {
         self.index.values().any(|ids| ids.contains(&id))
+    }
+}
+
+#[cfg(test)]
+mod correct_tests {
+    use super::*;
+
+    fn note(store: &mut MemoryStore, domain: Domain, text: &str) -> MemoryId {
+        store
+            .remember(NewMemory {
+                domain,
+                kind: Kind::Semantic,
+                text: text.into(),
+                source: "test".into(),
+                confidence: 0.8,
+                never_share_with: BTreeSet::new(),
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn only_the_user_corrects_and_the_index_follows() {
+        let mut s = MemoryStore::new();
+        let id = note(&mut s, Domain::Private(AgentId::Nexa), "lives in Lahore");
+        assert_eq!(
+            s.correct(Reader::Agent(AgentId::Nexa), id, "lives in Karachi"),
+            Err(MemoryError::Forbidden)
+        );
+        s.correct(Reader::User, id, "  lives in Islamabad ")
+            .unwrap();
+        let m = s.get(Reader::User, id).unwrap();
+        assert_eq!(m.text, "lives in Islamabad");
+        assert!((m.confidence - 1.0).abs() < f32::EPSILON);
+        assert!(s.search(Reader::User, "Lahore").is_empty());
+        assert_eq!(s.search(Reader::User, "islamabad").len(), 1);
+        assert!(s.correct(Reader::User, id, "   ").is_err());
+        assert_eq!(
+            s.correct(Reader::User, MemoryId(999), "x y"),
+            Err(MemoryError::NotFound)
+        );
     }
 }
 
