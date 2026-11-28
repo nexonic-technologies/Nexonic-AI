@@ -844,6 +844,7 @@ pub fn run() {
             context::context_search,
             context::context_open_found,
             context::context_website,
+            context::context_camera,
             avatar::avatar_status,
             avatar::avatar_upload,
             avatar::avatar_prepare,

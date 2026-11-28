@@ -5,5 +5,8 @@
 	<!-- The listening helper records only while the user has the microphone on. -->
 	<key>com.apple.security.device.audio-input</key>
 	<true/>
+	<!-- One photo when the user asks (Show something to the camera). -->
+	<key>com.apple.security.device.camera</key>
+	<true/>
 </dict>
 </plist>

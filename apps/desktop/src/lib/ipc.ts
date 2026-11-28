@@ -179,6 +179,8 @@ export interface ContextText {
   label: string;
   text: string;
   truncated: boolean;
+  /** Camera only: a small JPEG for the user's eyes; never stored or sent. */
+  preview?: string;
 }
 export interface FoundFile {
   path: string;
@@ -262,6 +264,8 @@ export const ipc = {
   },
   contextSearch: (query: string) => call<FoundFile[]>("context_search", { query }),
   contextOpenFound: (path: string) => call<ContextText>("context_open_found", { path }),
+  /** One photo when the user asks; its text read on the Mac (Camera). */
+  contextCamera: () => call<ContextText>("context_camera"),
   /** One web page the user pasted (Website context). */
   contextWebsite: (url: string) => call<ContextText>("context_website", { url }),
   avatarStatus: () => call<AvatarStatus>("avatar_status"),

@@ -28,6 +28,9 @@ pub struct ContextText {
     pub label: String,
     pub text: String,
     pub truncated: bool,
+    /// Camera only: a small JPEG for the user's eyes; never stored or sent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -45,12 +48,17 @@ enum Line {
         truncated: bool,
         pages: Option<u32>,
     },
+    Camera {
+        text: String,
+        truncated: bool,
+        preview: String,
+    },
     Error {
         message: String,
     },
 }
 
-/// Reads the helper's answer for `selection` or `read`.
+/// Reads the helper's answer for `selection`, `read` or `camera`.
 pub fn parse_context(output: &str) -> Result<ContextText, String> {
     for line in output.lines() {
         match serde_json::from_str::<Line>(line.trim()) {
@@ -69,6 +77,7 @@ pub fn parse_context(output: &str) -> Result<ContextText, String> {
                     label,
                     text,
                     truncated,
+                    preview: None,
                 });
             }
             Ok(Line::File {
@@ -88,6 +97,22 @@ pub fn parse_context(output: &str) -> Result<ContextText, String> {
                     label,
                     text,
                     truncated,
+                    preview: None,
+                });
+            }
+            Ok(Line::Camera {
+                text,
+                truncated,
+                preview,
+            }) => {
+                if !preview.is_empty() && !preview.starts_with("data:image/jpeg;base64,") {
+                    return Err("The camera helper returned an unexpected picture.".into());
+                }
+                return Ok(ContextText {
+                    label: "Camera · photo".into(),
+                    text,
+                    truncated,
+                    preview: (!preview.is_empty()).then_some(preview),
                 });
             }
             Ok(Line::Error { message }) => return Err(message),
@@ -200,6 +225,16 @@ pub async fn context_selection(
         vec!["selection".into(), std::process::id().to_string()],
     )
     .await
+}
+
+/// One photo from the camera when the user asks; its text read on the Mac.
+#[tauri::command]
+pub async fn context_camera(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<ContextText, String> {
+    allowed(&state, Capability::Camera, "Camera")?;
+    run(&app, vec!["camera".into()]).await
 }
 
 /// A document the user picked (raw body; header `x-name`). The copy is deleted after reading.
@@ -571,12 +606,24 @@ pub async fn context_website(
         label,
         text: format!("{url}\n\n{text}"),
         truncated,
+        preview: None,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn camera_answers_carry_only_jpeg_previews() {
+        let c = parse_context(r#"{"type":"camera","text":"Invoice 42","lines":1,"truncated":false,"preview":"data:image/jpeg;base64,AA"}"#).unwrap();
+        assert_eq!(c.label, "Camera · photo");
+        assert!(c.preview.is_some());
+        assert!(parse_context(
+            r#"{"type":"camera","text":"","lines":0,"truncated":false,"preview":"http://x"}"#
+        )
+        .is_err());
+    }
 
     #[test]
     fn helper_answers_become_context() {

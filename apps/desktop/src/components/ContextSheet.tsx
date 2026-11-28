@@ -13,8 +13,10 @@ export interface PendingContext {
   label: string;
   text: string;
   truncated: boolean;
-  /** Screen only: a small picture for the user's eyes; never sent or kept. */
+  /** Screen or camera: a small picture for the user's eyes; never sent or kept. */
   preview?: string;
+  /** Question used when the user types none. */
+  ask?: string;
 }
 
 /**
@@ -39,7 +41,7 @@ export function ContextSheet({
 }) {
   const [q, setQ] = useState(question);
   const [text, setText] = useState(ctx.text);
-  const fallbackQ = ctx.preview ? "What do you see on my screen? Help me with it." : "What do you make of this? Help me with it.";
+  const fallbackQ = ctx.ask ?? "What do you make of this? Help me with it.";
   const ask = () => onAsk(q.trim() || fallbackQ, text);
   return (
     <div className="scrim" onClick={onClose}>
@@ -52,7 +54,7 @@ export function ContextSheet({
           </div>
           <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
         </header>
-        {ctx.preview && <img className="screen-preview" src={ctx.preview} alt={`${ctx.source} as captured`} />}
+        {ctx.preview && <img className="screen-preview" src={ctx.preview} alt={`${ctx.title}: the picture as captured`} />}
         <label className="screen-text">
           <span>Text read on this Mac{ctx.truncated ? " (shortened)" : ""} · you can remove anything before sending</span>
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={7} spellCheck={false}
