@@ -15,6 +15,8 @@ export interface Turn {
   brain?: string;
   /** How many remembered items the agent was given for this reply. */
   remembered?: number;
+  /** Something the user attached for this message, e.g. text read from the screen. */
+  context?: { label: string; text: string };
   /** Set when the chosen brain failed and another one answered. */
   note?: string;
   error?: string;
@@ -39,8 +41,14 @@ export function historyFor(agent: Agent, turns: Turn[]): ChatTurn[] {
     .map((t) =>
       t.who === agent
         ? { role: "assistant", content: t.text }
-        : { role: "user", content: t.who === "You" ? t.text : `[${t.who}]: ${t.text}` },
+        : { role: "user", content: t.who === "You" ? withContext(t) : `[${t.who}]: ${t.text}` },
     );
+}
+
+/** The user's words plus what they attached, as the brain reads it. */
+export function withContext(t: Pick<Turn, "text" | "context">): string {
+  if (!t.context?.text.trim()) return t.text;
+  return `${t.text}\n\n[${t.context.label}]\n${t.context.text.trim()}`;
 }
 
 /** After both answered, Sharee may react to Nexa once. The partner's last line
@@ -82,11 +90,11 @@ export function useConversation(
   const patch = (id: number, p: Partial<Turn>) =>
     commit(log.current.map((t) => (t.id === id ? { ...t, ...p } : t)));
 
-  const send = useCallback(async (text: string) => {
+  const send = useCallback(async (text: string, context?: Turn["context"]) => {
     const msg = text.trim();
     if (!msg || busy.current) return;
     busy.current = true;
-    commit([...log.current, { id: nextId.current++, who: "You", text: msg }]);
+    commit([...log.current, { id: nextId.current++, who: "You", text: msg, context }]);
     const replies: { agent: Agent; text: string }[] = [];
     const order = responders(msg);
     stopped.current = false;

@@ -8,6 +8,7 @@ mod brain;
 mod keychain;
 mod listen;
 mod recall;
+mod see;
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -833,7 +834,8 @@ pub fn run() {
             listen::listen_status,
             listen::listen_start,
             listen::listen_stop,
-            listen::listen_cancel
+            listen::listen_cancel,
+            see::see_screen
         ])
         .run(tauri::generate_context!())
         .expect("error while running Nexonic AI");
