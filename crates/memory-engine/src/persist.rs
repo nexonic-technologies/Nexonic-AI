@@ -205,6 +205,24 @@ impl PersistentMemory {
         Ok(id)
     }
 
+    /// The user corrects a record's text. The old meaning vector no longer
+    /// matches, so it is removed (it is rebuilt on the next recall).
+    pub fn correct(&mut self, by: Reader, id: MemoryId, text: &str) -> Result<(), MemoryError> {
+        self.store.correct(by, id, text)?;
+        let m = self.store.get(Reader::User, id)?.clone();
+        let blob = self.seal(m.text.as_bytes(), format!("mem:{}:text", id.0).as_bytes())?;
+        self.db
+            .execute(
+                "UPDATE memories SET text = ?1, confidence = ?2 WHERE id = ?3",
+                params![blob, f64::from(m.confidence), id.0 as i64],
+            )
+            .map_err(err)?;
+        self.db
+            .execute("DELETE FROM kv WHERE k = ?1", params![vector_key(id)])
+            .map_err(err)?;
+        Ok(())
+    }
+
     pub fn share(&mut self, by: Reader, id: MemoryId) -> Result<(), MemoryError> {
         self.store.share(by, id)?;
         self.db
@@ -482,6 +500,39 @@ mod tests {
             m.db.query_row("SELECT COUNT(*) FROM kv", [], |r| r.get(0))
                 .unwrap();
         assert_eq!(n, 0, "no vector left behind");
+    }
+
+    #[test]
+    fn corrections_are_stored_encrypted_and_survive_reopening() {
+        let key = generate_key();
+        let path =
+            std::env::temp_dir().join(format!("nexonic-correct-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let id = {
+            let mut m = PersistentMemory::open(&path, &key).unwrap();
+            let id = m
+                .remember(new(Domain::Collective, "meeting on Monday", &[]))
+                .unwrap();
+            m.put_vector(id, &[1.0, 0.0]).unwrap();
+            m.correct(Reader::User, id, "meeting on Tuesday").unwrap();
+            assert_eq!(m.vector(id).unwrap(), None, "stale vector removed");
+            id
+        };
+        let m = PersistentMemory::open(&path, &key).unwrap();
+        assert_eq!(m.get(Reader::User, id).unwrap().text, "meeting on Tuesday");
+        let raw: Vec<u8> =
+            m.db.query_row(
+                "SELECT text FROM memories WHERE id = ?1",
+                params![id.0 as i64],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(
+            !raw.windows(7).any(|w| w == b"Tuesday"),
+            "text is encrypted on disk"
+        );
+        drop(m);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

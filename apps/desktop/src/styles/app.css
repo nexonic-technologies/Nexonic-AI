@@ -635,3 +635,28 @@ html[data-theme="light"] .stage .modes { margin-bottom: var(--sp-2); }
 .links .trace-base, .links .hud-ring { stroke: transparent !important; }
 
 .chat-turn .chat-note { display: block; color: #fbbf24; font-size: 11px; }
+
+/* Memory review */
+.memrev { width: min(760px, 94vw); }
+.memrev-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.memrev-search { flex: 1 1 220px; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: var(--r-control); border: 1px solid var(--line-strong); background: rgb(255 255 255 / 0.03); color: var(--text-muted); }
+.memrev-search input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); font: var(--text-body-sm); }
+.memrev-areas { display: flex; gap: 6px; }
+.chip { padding: 5px 10px; border-radius: 999px; font: 500 12px/1.2 var(--font-sans); border: 1px solid var(--line-strong); color: var(--text-muted); background: transparent; }
+.chip.on { color: var(--text); border-color: var(--text-muted); background: rgb(255 255 255 / 0.08); }
+.memrev-note { font-size: 12px; color: #34d399; overflow-wrap: anywhere; }
+.memrev-list { list-style: none; display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; }
+.memrev-list > li { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: rgb(148 163 184 / 0.04); display: flex; flex-direction: column; gap: 6px; }
+.memrev-meta { display: flex; align-items: center; gap: 8px; font: 500 11px/1.2 var(--font-mono); color: var(--text-faint); }
+.memrev-meta .mem-tag { flex: none; padding: 2px 6px; border-radius: 5px; font: 500 10px/1.2 var(--font-mono); text-transform: uppercase; border: 1px solid var(--line-strong); color: var(--text-muted); }
+.memrev-meta .mem-tag.sharee { color: var(--sharee); border-color: rgb(var(--sharee-rgb) / 0.4); }
+.memrev-meta .mem-tag.nexa { color: var(--nexa); border-color: rgb(var(--nexa-rgb) / 0.4); }
+.memrev-when { margin-left: auto; }
+.memrev-row { display: flex; align-items: flex-start; gap: 10px; }
+.memrev-row p { flex: 1; min-width: 0; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; color: var(--text); }
+.memrev-actions { display: flex; gap: 4px; flex: none; }
+.memrev-actions .ghost { padding: 4px 8px; font-size: 12px; }
+.ghost.danger:hover { color: #f87171; }
+.memrev-edit { display: flex; flex-direction: column; gap: 6px; }
+.memrev-edit textarea { width: 100%; resize: vertical; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line-strong); background: rgb(0 0 0 / 0.25); color: var(--text); font: 13px/1.45 var(--font-sans); }
+.memrev-edit .memrev-actions { justify-content: flex-end; }

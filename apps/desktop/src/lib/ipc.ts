@@ -153,6 +153,12 @@ export const ipc = {
     neverShareWith: string[] = [],
   ) => call<MemoryView>("remember_note", { text, domain, kind, neverShareWith }),
   forgetMemory: (id: number) => call<void>("forget_memory", { id }),
+  /** Every word of `query` (any part, any case); area "all", "collective", "sharee" or "nexa". */
+  memorySearch: (query: string, area = "all", limit = 500) => call<MemoryView[]>("memory_search", { query, area, limit }),
+  /** The user corrects a memory's text. */
+  memoryCorrect: (id: number, text: string) => call<MemoryView>("memory_correct", { id, text }),
+  /** Writes every memory as readable JSON to Downloads; returns the file's path. */
+  memoryExport: () => call<string>("memory_export"),
   /** Whether conversations are remembered (off by default). */
   memoryConsent: () => call<boolean>("memory_consent"),
   memorySetConsent: (on: boolean) => call<boolean>("memory_set_consent", { on }),

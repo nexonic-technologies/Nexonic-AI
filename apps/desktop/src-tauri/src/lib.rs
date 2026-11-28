@@ -383,6 +383,101 @@ fn forget_memory(state: State<'_, AppState>, id: u64) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Memories matching every word of `query` (any part of a word, any case),
+/// optionally in one area ("collective", "sharee", "nexa"), newest first.
+/// An empty query lists the newest.
+pub fn search_memories(
+    store: &PersistentMemory,
+    query: &str,
+    area: Option<&str>,
+    limit: usize,
+) -> Result<Vec<MemoryView>, String> {
+    let area = area
+        .filter(|a| !a.is_empty() && *a != "all")
+        .map(|a| parse_domain_arg(Some(a)))
+        .transpose()?;
+    let terms: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    Ok(store
+        .recent(Reader::User, usize::MAX)
+        .into_iter()
+        .filter(|m| area.map_or(true, |d| m.domain == d))
+        .filter(|m| {
+            let t = m.text.to_lowercase();
+            terms.iter().all(|w| t.contains(w.as_str()))
+        })
+        .take(limit)
+        .map(memory_to_view)
+        .collect())
+}
+
+#[tauri::command]
+fn memory_search(
+    state: State<'_, AppState>,
+    query: String,
+    area: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<MemoryView>, String> {
+    let m = state.memory.lock().map_err(|e| e.to_string())?;
+    search_memories(
+        &m,
+        &query,
+        area.as_deref(),
+        limit.unwrap_or(500).clamp(1, 5_000),
+    )
+}
+
+/// The user corrects what Sharee or Nexa remember.
+#[tauri::command]
+fn memory_correct(state: State<'_, AppState>, id: u64, text: String) -> Result<MemoryView, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("memory text must not be empty".into());
+    }
+    if text.chars().count() > 2_000 {
+        return Err("a memory can be at most 2,000 characters".into());
+    }
+    let mut m = state.memory.lock().map_err(|e| e.to_string())?;
+    m.correct(Reader::User, MemoryId(id), text)
+        .map_err(|e| e.to_string())?;
+    let stored = m
+        .get(Reader::User, MemoryId(id))
+        .map_err(|e| e.to_string())?;
+    Ok(memory_to_view(stored))
+}
+
+/// Everything Sharee and Nexa remember, as readable JSON (not encrypted).
+pub fn export_json(store: &PersistentMemory, version: &str, now: u64) -> Result<String, String> {
+    let memories: Vec<MemoryView> = store
+        .recent(Reader::User, usize::MAX)
+        .into_iter()
+        .map(memory_to_view)
+        .collect();
+    serde_json::to_string_pretty(&serde_json::json!({
+        "app": "Nexonic AI",
+        "version": version,
+        "exportedAt": now,
+        "count": memories.len(),
+        "memories": memories,
+    }))
+    .map_err(|e| e.to_string())
+}
+
+/// Writes the export to the Downloads folder and returns the file's path.
+#[tauri::command]
+fn memory_export(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<String, String> {
+    let json = {
+        let m = state.memory.lock().map_err(|e| e.to_string())?;
+        export_json(&m, &app.package_info().version.to_string(), now_secs())?
+    };
+    let dir = app
+        .path()
+        .download_dir()
+        .map_err(|e| format!("Downloads folder not found: {e}"))?;
+    let path = dir.join(format!("Nexonic AI memories {}.json", now_secs()));
+    std::fs::write(&path, json).map_err(|e| format!("could not write {}: {e}", path.display()))?;
+    Ok(path.display().to_string())
+}
+
 /// Whether conversations are remembered (off until the user turns it on).
 #[tauri::command]
 fn memory_consent(state: State<'_, AppState>) -> Result<bool, String> {
@@ -704,6 +799,9 @@ pub fn run() {
             memory_consent,
             memory_set_consent,
             remember_exchange,
+            memory_search,
+            memory_correct,
+            memory_export,
             kv_get,
             kv_set,
             check_updates,
@@ -729,6 +827,64 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    fn mem_store() -> PersistentMemory {
+        let mut m = PersistentMemory::open_in_memory(&generate_key()).unwrap();
+        for (domain, text) in [
+            (
+                Domain::Collective,
+                "The user said: my sister Ayesha lives in Lahore",
+            ),
+            (
+                Domain::Private(AgentId::Sharee),
+                "I (Sharee) replied about the Lahore trip",
+            ),
+            (
+                Domain::Private(AgentId::Nexa),
+                "I (Nexa) suggested a teaser video",
+            ),
+        ] {
+            m.remember(NewMemory {
+                domain,
+                kind: Kind::Episodic,
+                text: text.into(),
+                source: "conversation".into(),
+                confidence: 0.9,
+                never_share_with: BTreeSet::new(),
+            })
+            .unwrap();
+        }
+        m
+    }
+
+    #[test]
+    fn memory_search_matches_parts_of_words_and_filters_by_area() {
+        let m = mem_store();
+        assert_eq!(search_memories(&m, "", None, 10).unwrap().len(), 3);
+        assert_eq!(search_memories(&m, "LAHOR", None, 10).unwrap().len(), 2);
+        assert_eq!(
+            search_memories(&m, "lahore ayesha", None, 10)
+                .unwrap()
+                .len(),
+            1
+        );
+        let sharee = search_memories(&m, "lahore", Some("sharee"), 10).unwrap();
+        assert_eq!(sharee.len(), 1);
+        assert_eq!(sharee[0].domain, "sharee");
+        assert_eq!(search_memories(&m, "", Some("all"), 2).unwrap().len(), 2);
+        assert!(search_memories(&m, "", Some("bob"), 10).is_err());
+    }
+
+    #[test]
+    fn export_has_every_memory_in_readable_json() {
+        let m = mem_store();
+        let json = export_json(&m, "0.1.1", 1_700_000_000).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["count"], 3);
+        assert_eq!(v["version"], "0.1.1");
+        assert_eq!(v["memories"].as_array().unwrap().len(), 3);
+        assert!(json.contains("teaser video"));
+    }
+
     use super::*;
 
     #[test]
