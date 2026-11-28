@@ -48,3 +48,5 @@ __pycache__/
 
 # Built helpers (scripts/build-listen.sh)
 apps/desktop/src-tauri/helpers/
+apps/desktop/src-tauri/voice-model/
+services/voice/target/

@@ -187,6 +187,21 @@ export interface FoundFile {
   name: string;
   folder: string;
 }
+/** Voices: Kokoro on this Mac, or the user's own ElevenLabs / OpenAI key. */
+export interface VoiceOption {
+  id: string;
+  label: string;
+}
+export interface VoiceEngineStatus {
+  available: boolean;
+  reason: string | null;
+  voices: VoiceOption[];
+}
+export interface VoiceStatus {
+  kokoro: VoiceEngineStatus;
+  elevenlabs: VoiceEngineStatus;
+  openai: VoiceEngineStatus;
+}
 
 export type ChatRole = "user" | "assistant";
 export interface ChatTurn {
@@ -285,6 +300,13 @@ export const ipc = {
   avatarClip: (agent: "sharee" | "nexa", kind: AvatarKind) => call<ArrayBuffer>("avatar_clip", { agent, kind }),
   /** One clip, or every clip of that character when `kind` is omitted. */
   avatarRestore: (agent: "sharee" | "nexa", kind?: AvatarKind) => call<void>("avatar_restore", { agent, kind: kind ?? null }),
+  voiceStatus: () => call<VoiceStatus>("voice_status"),
+  /** One sentence as audio (WAV from Kokoro, MP3 from a cloud voice). */
+  voiceSay: (engine: string, voice: string, agent: string, text: string, speed: number) =>
+    call<ArrayBuffer>("voice_say", { engine, voice, agent, text, speed }),
+  voiceElevenlabsVoices: () => call<VoiceOption[]>("voice_elevenlabs_voices"),
+  voiceSaveKey: (provider: "elevenlabs" | "openai", key: string) => call<VoiceStatus>("voice_save_key", { provider, key }),
+  voiceClearKey: (provider: "elevenlabs") => call<VoiceStatus>("voice_clear_key", { provider }),
   listenStatus: () => call<ListenStatus>("listen_status"),
   /** Listens in `locale` until the phrase ends; events stream to `onEvent`. */
   listenStart: (locale: string, onEvent: (e: ListenEvent) => void) => {

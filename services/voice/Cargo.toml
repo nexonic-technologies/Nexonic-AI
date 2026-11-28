@@ -1,0 +1,21 @@
+[package]
+name = "nexonic-voice"
+description = "Natural voices for Sharee and Nexa on the Mac: Kokoro-82M run by sherpa-onnx, kept loaded, one WAV per sentence."
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+# Built on its own (scripts/build-voice.sh), not part of the app's workspace:
+# it compiles sherpa-onnx and ONNX Runtime from source with CMake.
+[workspace]
+
+[dependencies]
+sherpa-rs = { version = "0.6.8", default-features = false, features = ["tts", "static"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+
+[profile.release]
+lto = "thin"
+strip = true

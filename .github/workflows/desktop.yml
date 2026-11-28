@@ -115,6 +115,39 @@ jobs:
           lipo -archs "$H" | grep -q arm64
           otool -l "$H" | grep -q __info_plist   # usage descriptions embedded, or macOS refuses access
           "$H" status | python3 -c 'import json,sys; s=json.loads(sys.stdin.readline()); on=[l["id"] for l in s["locales"] if l["onDevice"]]; print("listening helper:", len(s["locales"]), "languages,", len(on), "on device:", ", ".join(on[:12]), "| speech", s["speech"], "| microphone", s["microphone"]); assert s["locales"]'
+      # Natural voices (services/voice): Kokoro-82M via sherpa-onnx, compiled from source.
+      - name: Restore voice build and model
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            services/voice/target
+            apps/desktop/src-tauri/voice-model
+          key: voice-${{ hashFiles('services/voice/Cargo.lock', 'services/voice/src/**', 'scripts/build-voice.sh') }}
+          restore-keys: voice-
+      - name: Build natural voices
+        run: scripts/build-voice.sh
+      - name: Natural voices speak (real synthesis on the Mac runner)
+        run: |
+          T="$RUNNER_TEMP/voice"; mkdir -p "$T"
+          printf '%s\n' \
+            '{"id":1,"voice":16,"text":"Hi, I'"'"'m Sharee. I looked through your plan, and honestly, the December launch looks doable. Let'"'"'s start with the website, then line up the designer."}' \
+            '{"id":2,"voice":3,"text":"And I'"'"'m Nexa! I love that idea. If we keep the first version small, we can have something live in two weeks, and then make it beautiful."}' \
+            | /usr/bin/time -p apps/desktop/src-tauri/helpers/nexonic-voice apps/desktop/src-tauri/voice-model/kokoro > "$T/out.jsonl"
+          python3 - "$T" <<'PY'
+          import base64, json, sys, subprocess, pathlib
+          t = pathlib.Path(sys.argv[1]); n = 0
+          for line in open(t / "out.jsonl"):
+              d = json.loads(line)
+              if d.get("type") == "audio":
+                  n += 1
+                  wav = t / f"{d['id']}.wav"; wav.write_bytes(base64.b64decode(d["wav"]))
+                  assert d["seconds"] > 3, d["seconds"]
+                  print(f"voice sample {d['id']}: {d['seconds']:.1f} s")
+              elif d.get("type") == "error":
+                  raise SystemExit(d)
+          assert n == 2, n
+          PY
+          for i in 1 2; do afconvert -f m4af -d aac -b 64000 "$T/$i.wav" "$T/$i.m4a"; echo "VOICE-SAMPLE-$i-BEGIN"; base64 -i "$T/$i.m4a"; echo "VOICE-SAMPLE-$i-END"; done
       - name: Build app and DMG (ad-hoc signed, models inside)
         run: npm run tauri -- build --target aarch64-apple-darwin --config src-tauri/tauri.model.conf.json
       - name: Verify bundle and write checksums
@@ -130,6 +163,7 @@ jobs:
           test -x "$APP/Contents/Resources/helpers/nexonic-listen" && echo "listening helper: bundled"
           test -x "$APP/Contents/Resources/helpers/nexonic-see" && echo "screen helper: bundled"
           test -x "$APP/Contents/Resources/helpers/nexonic-avatar" && echo "avatar helper: bundled"
+          test -x "$APP/Contents/Resources/helpers/nexonic-voice" && test -f "$APP/Contents/Resources/voice/kokoro/model.int8.onnx" && echo "natural voices: bundled"
           ls "$B"/dmg/*.dmg
           (cd "$B/dmg" && shasum -a 256 *.dmg | tee SHA256SUMS.txt)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

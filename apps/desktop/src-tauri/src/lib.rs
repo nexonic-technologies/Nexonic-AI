@@ -11,6 +11,7 @@ mod keychain;
 mod listen;
 mod recall;
 mod see;
+mod voice;
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -798,6 +799,7 @@ pub fn run() {
             app.manage(brain::BrainState::default());
             app.manage(listen::ListenState::default());
             app.manage(context::Found::default());
+            app.manage(voice::VoiceState::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -845,6 +847,11 @@ pub fn run() {
             context::context_open_found,
             context::context_website,
             context::context_camera,
+            voice::voice_status,
+            voice::voice_elevenlabs_voices,
+            voice::voice_save_key,
+            voice::voice_clear_key,
+            voice::voice_say,
             avatar::avatar_status,
             avatar::avatar_upload,
             avatar::avatar_prepare,

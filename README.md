@@ -65,8 +65,13 @@ Commercial licences, signed builds and premium character and voice packs are ava
 [Nexonic Technologies](https://nexonictechnologies.com/). Character artwork in
 `apps/desktop/src/assets/characters/` is © Nexonic Technologies and is not covered by the AGPL.
 
-### Bundled model
+### Bundled models
 
 Release builds include [Qwen3.5 2B](https://huggingface.co/Qwen/Qwen3.5-2B) (Apache-2.0, © Alibaba Cloud Qwen team)
 as a Q4_K_M GGUF file, run with [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT). The file is not stored in
 this repository: the `Desktop` workflow downloads it and verifies its SHA-256 before packaging.
+
+Sharee's and Nexa's natural voices use [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0) as the
+int8 model published by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0), which also runs it, with
+[espeak-ng](https://github.com/espeak-ng/espeak-ng) pronunciation data (GPL-3.0). The `Desktop` workflow builds the
+`nexonic-voice` helper from source and downloads the model, verified by SHA-256 (`scripts/build-voice.sh`).
