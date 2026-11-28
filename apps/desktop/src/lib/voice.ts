@@ -181,14 +181,22 @@ export function useSpeaker(prefs: VoicePrefs, voices: SpeechSynthesisVoice[], on
   /** Feed the reply text so far; `done` when the reply is complete. */
   const feed = useCallback((agent: Agent, id: number, text: string, done: boolean) => {
     if (!prefsRef.current.speak || !canSpeak()) return;
+    // Speech must never break the conversation: a failure here only skips the sentence.
+    const sayOne = (s: string) => {
+      try {
+        say(agent, s);
+      } catch {
+        /* this sentence is not read aloud */
+      }
+    };
     const r = replies.current.get(id) ?? { agent, consumed: 0, rest: "" };
     r.rest += text.slice(r.consumed);
     r.consumed = text.length;
     const [sentences, rest] = takeSentences(r.rest);
     r.rest = rest;
-    for (const s of sentences) say(agent, s);
+    for (const s of sentences) sayOne(s);
     if (done) {
-      if (r.rest.trim()) say(agent, r.rest);
+      if (r.rest.trim()) sayOne(r.rest);
       replies.current.delete(id);
     } else {
       replies.current.set(id, r);

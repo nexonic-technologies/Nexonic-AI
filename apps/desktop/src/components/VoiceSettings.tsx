@@ -20,6 +20,9 @@ export function VoiceSettings({
   listen,
   onRefreshListen,
   micGranted,
+  banter,
+  banterLocked,
+  onBanter,
   onPreview,
   onClose,
 }: {
@@ -30,6 +33,10 @@ export function VoiceSettings({
   listen: ListenStatus | null;
   onRefreshListen: () => void;
   micGranted: boolean;
+  /** Agent-to-agent talk is granted: Sharee may react to Nexa once per message. */
+  banter: boolean;
+  banterLocked: boolean;
+  onBanter: (on: boolean) => void;
   onPreview: (agent: Agent, voice: SpeechSynthesisVoice | null) => void;
   onClose: () => void;
 }) {
@@ -108,6 +115,15 @@ export function VoiceSettings({
             </small>
           </>
         )}
+
+        <h4 className="intel-h">Conversation</h4>
+        <label className="brain-card fallback">
+          <input type="checkbox" checked={banter} disabled={banterLocked} onChange={(e) => onBanter(e.target.checked)} />
+          <div>
+            <b>Let Sharee and Nexa answer each other</b>
+            <small>When you talk to both, Sharee may add one short reaction to Nexa's answer. This is the Agent-to-agent talk permission; the emergency stop turns it off.</small>
+          </div>
+        </label>
 
         <h4 className="intel-h">Listening</h4>
         {!listen ? (

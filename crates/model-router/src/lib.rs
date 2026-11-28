@@ -203,6 +203,9 @@ pub enum RouterError {
     LocalUnavailable(String),
     /// Network or provider error, with the provider's own message when it gave one.
     Provider(String),
+    /// The provider refused the request for now (HTTP 429): the model is busy
+    /// or the free quota is used up. Another model may still answer.
+    RateLimited(String),
     Cancelled,
 }
 
@@ -211,7 +214,7 @@ impl std::fmt::Display for RouterError {
         match self {
             RouterError::MissingKey(p) => write!(f, "No API key saved for {p}."),
             RouterError::LocalUnavailable(why) => write!(f, "On-device model unavailable: {why}"),
-            RouterError::Provider(why) => write!(f, "{why}"),
+            RouterError::Provider(why) | RouterError::RateLimited(why) => write!(f, "{why}"),
             RouterError::Cancelled => write!(f, "Stopped."),
         }
     }
