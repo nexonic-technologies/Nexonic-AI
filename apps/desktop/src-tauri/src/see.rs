@@ -57,7 +57,7 @@ pub fn parse_output(output: &str) -> Result<Seen, String> {
     Err("The screen helper did not answer.".into())
 }
 
-fn helper_path(app: &AppHandle) -> Option<PathBuf> {
+pub(crate) fn helper_path(app: &AppHandle) -> Option<PathBuf> {
     if let Ok(p) = std::env::var("NEXONIC_SEE_HELPER") {
         let p = PathBuf::from(p);
         if p.is_file() {
@@ -68,29 +68,28 @@ fn helper_path(app: &AppHandle) -> Option<PathBuf> {
     p.is_file().then_some(p)
 }
 
-fn screen_allowed(state: &AppState) -> Result<(), String> {
+/// The user's own switch for `cap` in Awareness & System; `what` names it.
+pub(crate) fn allowed(state: &AppState, cap: Capability, what: &str) -> Result<(), String> {
     let mut p = state.permissions.lock().map_err(|e| e.to_string())?;
-    match p.check(&Actor::User, Capability::Screen, None) {
+    match p.check(&Actor::User, cap, None) {
         Decision::Allowed => Ok(()),
-        Decision::Denied(_) if p.is_stopped() => Err(
-            "Emergency stop is on. Resume in Awareness & System to let them look at the screen."
-                .into(),
-        ),
-        Decision::Denied(_) => {
-            Err("Screen is off. Turn it on in Awareness & System to let them look.".into())
+        Decision::Denied(_) if p.is_stopped() => {
+            Err("Emergency stop is on. Resume in Awareness & System first.".into())
         }
+        Decision::Denied(_) => Err(format!("{what} is off. Turn it on in Awareness & System.")),
     }
 }
 
-fn run_helper(helper: PathBuf) -> Result<String, String> {
+/// Runs the helper with `args`; its output is read on a thread (a preview
+/// is larger than a pipe buffer) and it is stopped after `TIMEOUT`.
+pub(crate) fn run_helper(helper: PathBuf, args: Vec<String>) -> Result<String, String> {
     let mut child = Command::new(helper)
-        .args(["look", &std::process::id().to_string()])
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("The screen helper could not start: {e}"))?;
-    // The preview is larger than a pipe buffer: read while the helper runs.
+        .map_err(|e| format!("The helper could not start: {e}"))?;
     let mut stdout = child.stdout.take().ok_or("no helper output")?;
     let reader = std::thread::spawn(move || {
         let mut out = String::new();
@@ -104,7 +103,7 @@ fn run_helper(helper: PathBuf) -> Result<String, String> {
             Ok(None) if started.elapsed() > TIMEOUT => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("Looking at the screen took too long.".into());
+                return Err("The helper took too long.".into());
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(50)),
             Err(e) => return Err(e.to_string()),
@@ -112,20 +111,21 @@ fn run_helper(helper: PathBuf) -> Result<String, String> {
     }
     reader
         .join()
-        .map_err(|_| "The screen helper output could not be read.".to_string())
+        .map_err(|_| "The helper output could not be read.".to_string())
 }
 
 /// Captures the window the user was working in once and reads its text.
 #[tauri::command]
 pub async fn see_screen(app: AppHandle, state: State<'_, AppState>) -> Result<Seen, String> {
-    screen_allowed(&state)?;
+    allowed(&state, Capability::Screen, "Screen")?;
     if !cfg!(target_os = "macos") {
         return Err("Looking at the screen needs macOS.".into());
     }
     let helper = helper_path(&app).ok_or(
         "Looking at the screen is not included in this build (development build). Release builds ship it inside the app.",
     )?;
-    let out = tauri::async_runtime::spawn_blocking(move || run_helper(helper))
+    let args = vec!["look".to_string(), std::process::id().to_string()];
+    let out = tauri::async_runtime::spawn_blocking(move || run_helper(helper, args))
         .await
         .map_err(|e| e.to_string())??;
     parse_output(&out)

@@ -2297,6 +2297,7 @@ dependencies = [
  "nexonic-memory-engine",
  "nexonic-model-router",
  "nexonic-permissions",
+ "reqwest 0.12.28",
  "security-framework",
  "serde",
  "serde_json",

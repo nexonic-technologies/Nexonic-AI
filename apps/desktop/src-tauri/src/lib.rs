@@ -6,6 +6,7 @@
 
 mod avatar;
 mod brain;
+mod context;
 mod keychain;
 mod listen;
 mod recall;
@@ -796,6 +797,7 @@ pub fn run() {
             app.manage(AppState::open_or_fallback(&dir.join("memory.sqlite")));
             app.manage(brain::BrainState::default());
             app.manage(listen::ListenState::default());
+            app.manage(context::Found::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -837,6 +839,11 @@ pub fn run() {
             listen::listen_stop,
             listen::listen_cancel,
             see::see_screen,
+            context::context_selection,
+            context::context_file,
+            context::context_search,
+            context::context_open_found,
+            context::context_website,
             avatar::avatar_status,
             avatar::avatar_upload,
             avatar::avatar_prepare,

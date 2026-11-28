@@ -174,6 +174,18 @@ export type AvatarEvent =
   | { type: "done"; meta: AvatarMeta }
   | { type: "error"; message: string };
 
+/** Text the user handed over: a selection, a document or a web page. */
+export interface ContextText {
+  label: string;
+  text: string;
+  truncated: boolean;
+}
+export interface FoundFile {
+  path: string;
+  name: string;
+  folder: string;
+}
+
 export type ChatRole = "user" | "assistant";
 export interface ChatTurn {
   role: ChatRole;
@@ -240,6 +252,18 @@ export const ipc = {
   brainSetFallback: (any: boolean) => call<BrainStatus>("brain_set_fallback", { any }),
   /** Captures the window the user was working in once and reads its text (Screen permission). */
   seeScreen: () => call<Seen>("see_screen"),
+  /** The text selected in the app the user was working in (Applications permission). */
+  contextSelection: () => call<ContextText>("context_selection"),
+  /** A document the user picked; read on the Mac, copy deleted (Files & Folders). */
+  contextFile: async (file: File) => {
+    if (!inDesktop()) return null;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    return invoke<ContextText>("context_file", bytes, { headers: { "x-name": encodeURIComponent(file.name) } });
+  },
+  contextSearch: (query: string) => call<FoundFile[]>("context_search", { query }),
+  contextOpenFound: (path: string) => call<ContextText>("context_open_found", { path }),
+  /** One web page the user pasted (Website context). */
+  contextWebsite: (url: string) => call<ContextText>("context_website", { url }),
   avatarStatus: () => call<AvatarStatus>("avatar_status"),
   /** Sends the chosen video's bytes to the app's own data folder. */
   avatarUpload: async (agent: "sharee" | "nexa", file: File) => {
