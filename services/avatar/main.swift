@@ -56,6 +56,8 @@ func faceProblem(_ image: CIImage) -> String? {
 }
 
 /// Person matte for one frame, as a CIImage the size of `size` (grey, white = person).
+/// Vision's mask is refined against the full-resolution frame (edge-preserving
+/// upsampling), so hair and shoulders follow the real edges in the picture.
 func matte(_ buffer: CVPixelBuffer, size: CGSize) -> CIImage? {
     let request = VNGeneratePersonSegmentationRequest()
     request.qualityLevel = .accurate
@@ -68,11 +70,32 @@ func matte(_ buffer: CVPixelBuffer, size: CGSize) -> CIImage? {
     guard let mask = request.results?.first?.pixelBuffer else { return nil }
     // One-channel masks read as red; copy it to green and blue so the matte is grey
     // (clean through H.264's colour subsampling; the app reads the red channel).
-    let m = CIImage(cvPixelBuffer: mask).applyingFilter("CIColorMatrix", parameters: [
+    let grey = CIImage(cvPixelBuffer: mask).applyingFilter("CIColorMatrix", parameters: [
         "inputGVector": CIVector(x: 1, y: 0, z: 0, w: 0),
         "inputBVector": CIVector(x: 1, y: 0, z: 0, w: 0),
     ])
-    return m.transformed(by: CGAffineTransform(scaleX: size.width / m.extent.width, y: size.height / m.extent.height))
+    let guide = CIImage(cvPixelBuffer: buffer)
+    var m = grey.transformed(by: CGAffineTransform(scaleX: size.width / grey.extent.width, y: size.height / grey.extent.height))
+    if let refined = CIFilter(name: "CIEdgePreserveUpsampleFilter", parameters: [
+        kCIInputImageKey: guide,
+        "inputSmallImage": grey,
+        "inputSpatialSigma": 2.0,
+        "inputLumaSigma": 0.12,
+    ])?.outputImage?.cropped(to: guide.extent) {
+        // The filter keeps the guide's colour channels shape; collapse back to grey from red.
+        m = refined.applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: 1, y: 0, z: 0, w: 0),
+            "inputGVector": CIVector(x: 1, y: 0, z: 0, w: 0),
+            "inputBVector": CIVector(x: 1, y: 0, z: 0, w: 0),
+        ])
+    }
+    // A slightly steeper edge: crisper hair without a hard cut-out line.
+    return m.applyingFilter("CIColorMatrix", parameters: [
+        "inputRVector": CIVector(x: 1.18, y: 0, z: 0, w: 0),
+        "inputGVector": CIVector(x: 0, y: 1.18, z: 0, w: 0),
+        "inputBVector": CIVector(x: 0, y: 0, z: 1.18, w: 0),
+        "inputBiasVector": CIVector(x: -0.09, y: -0.09, z: -0.09, w: 0),
+    ]).applyingFilter("CIColorClamp")
 }
 
 /// face_boxes.py: head top from the matte, head width just above the ears.
@@ -171,7 +194,7 @@ func prepare(input: URL, output: URL) async {
         mask = mask.transformed(by: CGAffineTransform(scaleX: scale, y: scale)).cropped(to: crop).transformed(by: toOrigin)
         // Steadier edges: blend with the previous frame's matte.
         if let prev = previous, let blend = CIFilter(name: "CIDissolveTransition", parameters: [
-            kCIInputImageKey: mask, kCIInputTargetImageKey: prev, kCIInputTimeKey: 0.35,
+            kCIInputImageKey: mask, kCIInputTargetImageKey: prev, kCIInputTimeKey: 0.2,
         ])?.outputImage {
             mask = blend.cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
         }

@@ -161,10 +161,13 @@ export interface AvatarMeta {
   seconds: number;
   createdAt: number;
 }
+/** idle loops; chat turns to the partner; talk loops while they speak. */
+export type AvatarKind = "idle" | "chat" | "talk";
+export type AgentClips = Record<AvatarKind, AvatarMeta | null>;
 export interface AvatarStatus {
   available: boolean;
-  sharee: AvatarMeta | null;
-  nexa: AvatarMeta | null;
+  sharee: AgentClips;
+  nexa: AgentClips;
 }
 export type AvatarEvent =
   | { type: "progress"; value: number }
@@ -246,13 +249,14 @@ export const ipc = {
     return invoke<void>("avatar_upload", bytes, { headers: { "x-agent": agent, "x-ext": ext } });
   },
   /** Checks, cuts out and packs the uploaded clip on the Mac. */
-  avatarPrepare: (agent: "sharee" | "nexa", onEvent: (e: AvatarEvent) => void) => {
+  avatarPrepare: (agent: "sharee" | "nexa", kind: AvatarKind, onEvent: (e: AvatarEvent) => void) => {
     const channel = new Channel<AvatarEvent>();
     channel.onmessage = onEvent;
-    return call<AvatarMeta>("avatar_prepare", { agent, onEvent: channel });
+    return call<AvatarMeta>("avatar_prepare", { agent, kind, onEvent: channel });
   },
-  avatarClip: (agent: "sharee" | "nexa") => call<ArrayBuffer>("avatar_clip", { agent }),
-  avatarRestore: (agent: "sharee" | "nexa") => call<void>("avatar_restore", { agent }),
+  avatarClip: (agent: "sharee" | "nexa", kind: AvatarKind) => call<ArrayBuffer>("avatar_clip", { agent, kind }),
+  /** One clip, or every clip of that character when `kind` is omitted. */
+  avatarRestore: (agent: "sharee" | "nexa", kind?: AvatarKind) => call<void>("avatar_restore", { agent, kind: kind ?? null }),
   listenStatus: () => call<ListenStatus>("listen_status"),
   /** Listens in `locale` until the phrase ends; events stream to `onEvent`. */
   listenStart: (locale: string, onEvent: (e: ListenEvent) => void) => {

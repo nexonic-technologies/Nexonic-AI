@@ -61,9 +61,6 @@ function loadClips(who: Agent): VideoSet | null {
   return { clips, face: m?.faces[who.toLowerCase()], clipFaces: m?.clips?.[who.toLowerCase()] };
 }
 const CLIPS: Record<Agent, VideoSet | null> = { Sharee: loadClips("Sharee"), Nexa: loadClips("Nexa") };
-// They only turn to each other when both have a matching chat clip; otherwise
-// each keeps its own idle loop and nothing switches.
-const PARTNER_CHAT = Boolean(CLIPS.Sharee?.clips.chat && CLIPS.Nexa?.clips.chat);
 
 /**
  * When nobody is talking to them, Sharee and Nexa now and then turn to each
@@ -175,10 +172,22 @@ export function App() {
   const voices = useSystemVoices();
   const avatars = useCustomAvatars();
   const [avatarsOpen, setAvatarsOpen] = useState(false);
-  /** The user's own clip replaces the bundled idle video. */
-  const videoFor = (who: Agent): VideoSet | null => {
-    const own = avatars.clips[who === "Sharee" ? "sharee" : "nexa"];
-    return own ? { clips: { idle: own.url }, face: own.face, clipFaces: { idle: own.face } } : CLIPS[who];
+  /** The user's own clips replace the bundled ones. With their own idle clip,
+   *  the bundled chat clip (a different face) is dropped unless they added
+   *  their own chat clip too. Undefined until the app knows (no flash). */
+  const videoFor = (who: Agent): VideoSet | null | undefined => {
+    if (!avatars.ready) return undefined;
+    const own = avatars.clips[who === "Sharee" ? "sharee" : "nexa"] ?? {};
+    const base = CLIPS[who];
+    if (!own.idle && !own.chat && !own.talk) return base;
+    const clips: ClipSet = own.idle ? { idle: own.idle.url } : { ...(base?.clips ?? {}) };
+    const clipFaces: ClipFaces = own.idle ? { idle: own.idle.face } : { ...(base?.clipFaces ?? {}), ...(base?.face && !base?.clipFaces?.idle ? { idle: base.face } : {}) };
+    for (const kind of ["chat", "talk"] as const) {
+      const c = own[kind];
+      if (c) { clips[kind] = c.url; clipFaces[kind] = c.face; }
+    }
+    if (!clips.idle) return base;
+    return { clips, face: own.idle?.face ?? base?.face, clipFaces };
   };
   // One note above the message bar, with an optional action (turn a permission on, open a setting).
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -354,9 +363,14 @@ export function App() {
     const t = window.setTimeout(() => setQuiet(true), 6000);
     return () => window.clearTimeout(t);
   }, [draft, sentAt]);
-  const partnerChat = PARTNER_CHAT && !avatars.clips.sharee && !avatars.clips.nexa;
+  const shareeVideo = videoFor("Sharee");
+  const nexaVideo = videoFor("Nexa");
+  // They turn to each other only when both have a chat clip of the face on stage.
+  const partnerChat = Boolean(shareeVideo?.clips.chat && nexaVideo?.clips.chat);
   const chatting = usePartnerChat(partnerChat && quiet && !convo.busy && !speaker.talking && !hearing && convo.turns.length === 0, reduced);
-  const clipWant: ClipName = chatting ? "chat" : "idle";
+  // A talking clip loops while that one is actually speaking aloud.
+  const clipFor = (who: Agent, video: VideoSet | null | undefined): ClipName =>
+    speaker.talking === who && video?.clips.talk ? "talk" : chatting ? "chat" : "idle";
 
   return (
     <div className="app" data-mode={mode}>
@@ -377,11 +391,11 @@ export function App() {
             state={stateOf("Sharee")}
             mood={presence.Sharee.mood}
             gaze={presence.Sharee.gaze}
-            clip={clipWant}
+            clip={clipFor("Sharee", shareeVideo)}
             reduced={reduced}
             onGreet={() => setGreetAt((g) => ({ ...g, Sharee: performance.now() }))}
             onVoice={() => setVoiceOpen(true)}
-            video={videoFor("Sharee")}
+            video={shareeVideo}
           />
           <div className="core" data-active={coreActivity > 0}>
             <NeuralCore motion={motion} reduced={reduced} activity={coreActivity} focus={coreFocus} />
@@ -436,11 +450,11 @@ export function App() {
             state={stateOf("Nexa")}
             mood={presence.Nexa.mood}
             gaze={presence.Nexa.gaze}
-            clip={clipWant}
+            clip={clipFor("Nexa", nexaVideo)}
             reduced={reduced}
             onGreet={() => setGreetAt((g) => ({ ...g, Nexa: performance.now() }))}
             onVoice={() => setVoiceOpen(true)}
-            video={videoFor("Nexa")}
+            video={nexaVideo}
           />
           <nav className="modes" aria-label="Workspace mode" ref={modesRef}>
             <span className="mode-ink" aria-hidden="true" />
@@ -731,7 +745,8 @@ function Presence({
   reduced: boolean;
   onGreet: () => void;
   onVoice: () => void;
-  video: VideoSet | null;
+  /** Undefined while the app checks for the user's own clips: nothing is shown yet. */
+  video: VideoSet | null | undefined;
 }) {
   const live = video !== null || ATLAS[name] !== null;
   // The waveform only moves for real audio; hover and moods never fake it.
@@ -761,7 +776,9 @@ function Presence({
       >
         <span className="holo-spot" aria-hidden="true" />
         <span className="holo-ring" aria-hidden="true" />
-        {video ? (
+        {video === undefined ? (
+          <span className="portrait-pending" aria-hidden="true" />
+        ) : video ? (
           <VideoFace clips={video.clips} face={video.face} clipFaces={video.clipFaces} fallback={FALLBACK[name]} want={clip} reduced={reduced} label={`${name} portrait`} />
         ) : (
         <LiveFace

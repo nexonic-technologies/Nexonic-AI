@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from "react";
  * `idle` loops. Other clips play once when asked and then return to idle.
  */
 
-/** idle loops; chat = turning to the partner and talking; the rest are front-facing one-shots. */
+/** idle loops; talk loops while they speak; chat = turning to the partner and talking; the rest are front-facing one-shots. */
 export type ClipName = "idle" | "chat" | "look" | "listen" | "talk" | "smile";
 export type ClipSet = Partial<Record<ClipName, string>>;
 export type FaceBox = { cx: number; cy: number; w: number };
@@ -131,7 +131,7 @@ export function VideoFace({
       v.muted = true;
       v.playsInline = true;
       v.preload = "auto";
-      v.loop = name === "idle";
+      v.loop = name === "idle" || name === "talk";
       const t = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D, t);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -161,7 +161,7 @@ export function VideoFace({
       fadeStart = performance.now();
       p.v.currentTime = 0;
       void p.v.play().catch(() => undefined);
-      if (name !== "idle") {
+      if (name !== "idle" && name !== "talk") {
         p.v.onended = () => {
           doneRef.current?.(name);
           if (current === name) start("idle");
