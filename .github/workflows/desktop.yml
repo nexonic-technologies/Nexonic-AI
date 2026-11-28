@@ -98,6 +98,10 @@ jobs:
           apps/desktop/src-tauri/helpers/nexonic-avatar prepare "$T/in.mp4" "$T/out.mp4" | tee "$T/log.jsonl"
           tail -1 "$T/log.jsonl" | python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); assert d["type"]=="done", d; f=d["face"]; print("avatar:", d["frames"], "frames, face", f, "warnings", d["warnings"]); assert 0.2<f["cx"]<0.8 and 0<f["cy"]<0.8 and 0.1<f["w"]<0.9'
           ffprobe -v error -show_entries stream=width,height,codec_name -of csv=p=0 "$T/out.mp4" | tee /dev/stderr | grep -q '^h264,1440,'
+          # One cut-out frame over grey, printed into the log so the edges can be inspected.
+          ffmpeg -v error -y -ss 2 -i "$T/out.mp4" -frames:v 1 -filter_complex \
+            "[0]crop=iw/2:ih:0:0[c];[0]crop=iw/2:ih:iw/2:0,format=gray[a];[c][a]alphamerge,scale=360:-2[f];color=0x808080:s=360x512[bg];[bg][f]overlay=shortest=1" "$T/preview.png"
+          echo "AVATAR-PREVIEW-BEGIN"; base64 -i "$T/preview.png"; echo "AVATAR-PREVIEW-END"
           H=apps/desktop/src-tauri/helpers/nexonic-listen
           lipo -archs "$H" | grep -q arm64
           otool -l "$H" | grep -q __info_plist   # usage descriptions embedded, or macOS refuses access
