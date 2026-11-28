@@ -43,12 +43,18 @@ export function historyFor(agent: Agent, turns: Turn[]): ChatTurn[] {
     );
 }
 
-/** `onSaved` runs after an exchange wrote something to memory. */
-export function useConversation(onSaved?: (written: number) => void) {
+/** `onSaved` runs after an exchange wrote something to memory; `onText` gets
+ *  each reply's text as it streams (`done` once complete), e.g. to speak it. */
+export function useConversation(
+  onSaved?: (written: number) => void,
+  onText?: (agent: Agent, id: number, text: string, done: boolean) => void,
+) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [speaking, setSpeaking] = useState<Agent | null>(null);
   const [waiting, setWaiting] = useState<Agent | null>(null);
   const busy = useRef(false);
+  const textSink = useRef(onText);
+  textSink.current = onText;
   const nextId = useRef(1);
   const log = useRef<Turn[]>([]);
 
@@ -80,6 +86,7 @@ export function useConversation(onSaved?: (written: number) => void) {
               setWaiting(null);
               setSpeaking(agent);
               patch(id, { text: acc });
+              textSink.current?.(agent, id, acc, false);
             }
           });
           if (full === null) {
@@ -87,9 +94,11 @@ export function useConversation(onSaved?: (written: number) => void) {
             break;
           }
           patch(id, { text: full, streaming: false });
+          textSink.current?.(agent, id, full, true);
           if (full.trim()) replies.push({ agent, text: full });
         } catch (err) {
           patch(id, { streaming: false, text: acc, error: String(err) });
+          textSink.current?.(agent, id, acc, true);
           break;
         } finally {
           setWaiting(null);

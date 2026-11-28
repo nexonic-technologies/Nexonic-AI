@@ -39,9 +39,11 @@ Status: ✅ done · 🔶 in progress · ⛔ blocked · ⬜ pending
 | M22 | Confidentiality and information-flow enforcement | 🔶 storage layer done |
 | M23 | Memory consolidation | 🔶 old notes folded into short notes by the on-device brain |
 
-## Phase D — Multimodal awareness and voice (M24–M31) — ⬜
+## Phase D — Multimodal awareness and voice (M24–M31) — 🔶 voice started
 Camera, microphone, screen and app awareness, file/website context, speech recognition,
 original voices, three-way voice conversations, lip synchronization.
+
+**Voice, first step (28 Nov, owner chose "Mac voices first" and "both now").** Replies are read aloud with the Mac's own voices, and the user can talk through the dock microphone; speech is recognised on the Mac only by the bundled helper (Apple Speech framework). Next: Kokoro voices as Sharee's and Nexa's own voices (planned in `services/presence/personas.json`), lip sync on the video faces, three-way voice conversations.
 
 ## Phase E — Autonomy and evolution (M32–M40) — ⬜
 Computer control, file search and documents, proactive advice, personality evolution,

@@ -6,6 +6,7 @@
 
 mod brain;
 mod keychain;
+mod listen;
 mod recall;
 
 use std::collections::BTreeSet;
@@ -195,6 +196,7 @@ fn permissions(state: State<'_, AppState>) -> Result<PermissionsView, String> {
 #[tauri::command]
 fn set_permission(
     state: State<'_, AppState>,
+    listen: State<'_, listen::ListenState>,
     capability: String,
     granted: bool,
 ) -> Result<PermissionsView, String> {
@@ -205,12 +207,19 @@ fn set_permission(
             .map_err(|e| e.to_string())?;
     } else {
         p.revoke(&Actor::User, cap).map_err(|e| e.to_string())?;
+        if cap == Capability::Microphone {
+            listen.cancel();
+        }
     }
     Ok(view(&mut p))
 }
 
 #[tauri::command]
-fn emergency_stop(state: State<'_, AppState>) -> Result<PermissionsView, String> {
+fn emergency_stop(
+    state: State<'_, AppState>,
+    listen: State<'_, listen::ListenState>,
+) -> Result<PermissionsView, String> {
+    listen.cancel();
     let mut p = state.permissions.lock().map_err(|e| e.to_string())?;
     p.emergency_stop();
     Ok(view(&mut p))
@@ -784,6 +793,7 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             app.manage(AppState::open_or_fallback(&dir.join("memory.sqlite")));
             app.manage(brain::BrainState::default());
+            app.manage(listen::ListenState::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -819,7 +829,11 @@ pub fn run() {
             brain::brain_stop,
             brain::brain_set_fallback,
             brain::memory_consolidate,
-            brain::agent_reply
+            brain::agent_reply,
+            listen::listen_status,
+            listen::listen_start,
+            listen::listen_stop,
+            listen::listen_cancel
         ])
         .run(tauri::generate_context!())
         .expect("error while running Nexonic AI");
