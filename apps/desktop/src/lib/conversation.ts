@@ -43,11 +43,25 @@ export function historyFor(agent: Agent, turns: Turn[]): ChatTurn[] {
     );
 }
 
+/** After both answered, Sharee may react to Nexa once. The partner's last line
+ *  carries a short instruction so the reaction stays brief. */
+export function reactionHistory(turns: Turn[]): ChatTurn[] {
+  const h = historyFor("Sharee", turns);
+  const last = h[h.length - 1];
+  if (!last || last.role !== "user" || !last.content.startsWith("[Nexa]:")) return [];
+  return [
+    ...h.slice(0, -1),
+    { role: "user", content: `${last.content}\n\n(Nexa said this just now. React to Nexa in one or two short sentences: add, agree or gently disagree. Do not repeat your earlier answer.)` },
+  ];
+}
+
 /** `onSaved` runs after an exchange wrote something to memory; `onText` gets
- *  each reply's text as it streams (`done` once complete), e.g. to speak it. */
+ *  each reply's text as it streams (`done` once complete), e.g. to speak it;
+ *  `banter` says whether they may answer each other (Agent-to-agent talk). */
 export function useConversation(
   onSaved?: (written: number) => void,
   onText?: (agent: Agent, id: number, text: string, done: boolean) => void,
+  banter?: () => boolean,
 ) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [speaking, setSpeaking] = useState<Agent | null>(null);
@@ -55,6 +69,9 @@ export function useConversation(
   const busy = useRef(false);
   const textSink = useRef(onText);
   textSink.current = onText;
+  const stopped = useRef(false);
+  const banterOk = useRef(banter);
+  banterOk.current = banter;
   const nextId = useRef(1);
   const log = useRef<Turn[]>([]);
 
@@ -71,9 +88,15 @@ export function useConversation(
     busy.current = true;
     commit([...log.current, { id: nextId.current++, who: "You", text: msg }]);
     const replies: { agent: Agent; text: string }[] = [];
+    const order = responders(msg);
+    stopped.current = false;
     try {
-      for (const agent of responders(msg)) {
-        const history = historyFor(agent, log.current);
+      // Both answer; then, with Agent-to-agent talk allowed, Sharee reacts to Nexa once.
+      const plan: { agent: Agent; react: boolean }[] = order.map((agent) => ({ agent, react: false }));
+      for (let step = 0; step < plan.length; step++) {
+        const { agent, react } = plan[step]!;
+        const history = react ? reactionHistory(log.current) : historyFor(agent, log.current);
+        if (!history.length) break;
         const id = nextId.current++;
         commit([...log.current, { id, who: agent, text: "", streaming: true }]);
         setWaiting(agent);
@@ -95,7 +118,10 @@ export function useConversation(
           }
           patch(id, { text: full, streaming: false });
           textSink.current?.(agent, id, full, true);
-          if (full.trim()) replies.push({ agent, text: full });
+          if (full.trim() && !react) replies.push({ agent, text: full });
+          if (step === plan.length - 1 && !react && order.length === 2 && !stopped.current && banterOk.current?.()) {
+            plan.push({ agent: "Sharee", react: true });
+          }
         } catch (err) {
           patch(id, { streaming: false, text: acc, error: String(err) });
           textSink.current?.(agent, id, acc, true);
@@ -119,6 +145,7 @@ export function useConversation(
   }, [onSaved]);
 
   const stop = useCallback(() => {
+    stopped.current = true;
     void ipc.brainStop();
   }, []);
 

@@ -120,10 +120,12 @@ pub fn chat(
     if !status.is_success() {
         let text = resp.text().unwrap_or_default();
         let why = error_message(&text).unwrap_or_else(|| text.chars().take(240).collect());
-        return Err(RouterError::Provider(format!(
-            "{} answered {status}: {why}",
-            p.name
-        )));
+        let message = format!("{} answered {status}: {why}", p.name);
+        return Err(if status.as_u16() == 429 {
+            RouterError::RateLimited(message)
+        } else {
+            RouterError::Provider(message)
+        });
     }
 
     let mut full = String::new();

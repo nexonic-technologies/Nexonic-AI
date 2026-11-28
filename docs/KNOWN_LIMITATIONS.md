@@ -26,5 +26,5 @@
 - The on-device model (Qwen3.5 2B) is included only in builds made by the `Desktop` workflow; development builds show it as not included and can use a cloud brain.
 - The 2B model is small: good for conversation, short reasoning and Urdu/English, weaker than large cloud models on hard maths and long code. Cloud brains cover that.
 - Apple Silicon Macs start at 8 GB of memory, so the 4 GB case does not arise on macOS; the context window shrinks automatically on smaller Macs.
-- No automatic fallback between brains yet: if the chosen brain fails, the error is shown and the customer can switch in Intelligence.
+- Fallback between brains happens only before a reply starts: once part of a reply has arrived, a failure is shown instead of starting again with another brain. OpenRouter switches to another eligible model when one is busy (429).
 - Default cloud model ids are editable because providers rename models over time.

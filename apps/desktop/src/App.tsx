@@ -185,7 +185,10 @@ export function App() {
     missingSaid.current.add(lang);
     setVoiceNote(`This Mac has no ${lang === "ur" ? "Urdu" : "Hindi"} voice, so those sentences are not read aloud. Add one in System Settings → Accessibility → Spoken Content.`);
   });
-  const convo = useConversation(refreshMemory, speaker.feed);
+  const permsRef = useRef(perms);
+  permsRef.current = perms;
+  const granted = (c: Capability, p = perms) => !!p && !p.stopped && p.items.some((i) => i.capability === c && i.granted);
+  const convo = useConversation(refreshMemory, speaker.feed, () => granted("InterAgentCommunication", permsRef.current));
   const [heard, setHeard] = useState<{ text: string; at: number }>({ text: "", at: 0 });
   const listening = useListening({
     locale: voicePrefs.listenLocale,
@@ -203,13 +206,13 @@ export function App() {
     onLevel: micLevel,
   });
   const hearing = listening.phase === "listening" || listening.phase === "finishing";
-  const micGranted = !!perms && !perms.stopped && perms.items.some((i) => i.capability === "Microphone" && i.granted);
+  const micGranted = granted("Microphone");
   const talk = useCallback(async () => {
     if (listening.phase !== "idle") { listening.stop(); return; }
     speaker.stop();
     setVoiceNote(null);
     listening.clearError();
-    if (!micGranted) {
+    if (!micGranted && inDesktop()) {
       setVoiceNote(perms?.stopped
         ? "Emergency stop is on. Resume in Awareness & System to use the microphone."
         : "Microphone is off in Nexonic AI.");
@@ -433,7 +436,7 @@ export function App() {
           mic={listening.phase}
           onMic={() => void talk()}
           micNote={listening.error ?? voiceNote}
-          micOff={!micGranted && !perms?.stopped}
+          micOff={inDesktop() && !micGranted && !perms?.stopped}
           onMicOn={() => {
             void ipc.setPermission("Microphone", true).then((p) => {
               setPerms(p);
@@ -476,6 +479,9 @@ export function App() {
           listen={listening.status}
           onRefreshListen={listening.refresh}
           micGranted={micGranted}
+          banter={granted("InterAgentCommunication")}
+          banterLocked={!perms || perms.stopped}
+          onBanter={(on) => void ipc.setPermission("InterAgentCommunication", on).then(setPerms)}
           onPreview={speaker.preview}
           onClose={() => setVoiceOpen(false)}
         />

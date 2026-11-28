@@ -628,20 +628,93 @@ fn try_brain(
         .into());
     }
     let messages = build_messages(agent, history, 24_000, section)?;
-    let _ = on_event.send(ReplyEvent::Start {
-        brain: format!("{model} · {}", p.name),
-        remembered,
-        note,
-    });
-    Ok(cloud::chat(
-        p,
-        &key,
-        &model,
-        &messages,
-        opts,
-        &brain.stop,
-        send,
-    )?)
+    if p.id != "openrouter" {
+        let _ = on_event.send(ReplyEvent::Start {
+            brain: format!("{model} · {}", p.name),
+            remembered,
+            note,
+        });
+        return Ok(cloud::chat(
+            p,
+            &key,
+            &model,
+            &messages,
+            opts,
+            &brain.stop,
+            send,
+        )?);
+    }
+
+    // OpenRouter: a model that is busy (429) before saying anything goes on
+    // cooldown and the next eligible model answers (free-only unless paid
+    // models are allowed). Never retried once part of the reply arrived.
+    let now = crate::now_secs();
+    let models = {
+        let mut r = state.router.lock().map_err(|e| e.to_string())?;
+        r.clear_expired_cooldowns(now);
+        let eligible: Vec<String> = r
+            .eligible_models(now)
+            .iter()
+            .map(|m| m.id.clone())
+            .collect();
+        openrouter_attempts(&model, r.is_on_cooldown(&model, now), &eligible)
+    };
+    let mut busy: Vec<String> = Vec::new();
+    let mut last: Option<RouterError> = None;
+    for m in &models {
+        let retry_note = (!busy.is_empty())
+            .then(|| format!("{} was busy · {m} answered instead", busy.join(", ")));
+        let _ = on_event.send(ReplyEvent::Start {
+            brain: format!("{m} · {}", p.name),
+            remembered,
+            note: match (&note, retry_note) {
+                (Some(a), Some(b)) => Some(format!("{a} · {b}")),
+                (a, b) => a.clone().or(b),
+            },
+        });
+        let mut got_text = false;
+        let mut counted = |t: &str| {
+            got_text = true;
+            send(t);
+        };
+        match cloud::chat(p, &key, m, &messages, opts, &brain.stop, &mut counted) {
+            Err(RouterError::RateLimited(why)) if !got_text => {
+                if let Ok(mut r) = state.router.lock() {
+                    r.mark_cooldown(m, crate::now_secs());
+                }
+                busy.push(m.clone());
+                last = Some(RouterError::RateLimited(why));
+            }
+            other => return other.map_err(Into::into),
+        }
+    }
+    Err(last
+        .unwrap_or_else(|| {
+            RouterError::Provider("No OpenRouter model is available right now.".into())
+        })
+        .into())
+}
+
+/// The OpenRouter models to try for one reply, at most three: the chosen one
+/// (unless it is cooling down after a rate limit), then other eligible models.
+pub fn openrouter_attempts(chosen: &str, chosen_cooling: bool, eligible: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if !chosen_cooling {
+        out.push(chosen.to_string());
+    }
+    for m in eligible {
+        if out.len() >= 3 {
+            break;
+        }
+        if !out.contains(m) && m != chosen {
+            out.push(m.clone());
+        }
+    }
+    if out.is_empty() {
+        // Everything is cooling down: still try the chosen model once.
+        out.push(chosen.to_string());
+    }
+    out
 }
 
 /// Folds old conversation snippets into a few notes with the brain on this
@@ -805,6 +878,25 @@ mod tests {
         let out = build_messages("Nexa", &h, 1000, None).unwrap();
         assert_eq!(out.len(), 2);
         assert_eq!(out[1].content, "hi\n\n[Sharee]: hello");
+    }
+
+    #[test]
+    fn openrouter_tries_other_models_when_busy() {
+        let eligible: Vec<String> = ["openrouter/free", "a:free", "b:free", "c:free"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(
+            openrouter_attempts("a:free", false, &eligible),
+            vec!["a:free", "openrouter/free", "b:free"]
+        );
+        // The chosen model is cooling down: start with the others.
+        assert_eq!(
+            openrouter_attempts("a:free", true, &eligible),
+            vec!["openrouter/free", "b:free", "c:free"]
+        );
+        // Nothing else eligible: still one honest try.
+        assert_eq!(openrouter_attempts("a:free", true, &[]), vec!["a:free"]);
     }
 
     #[test]
