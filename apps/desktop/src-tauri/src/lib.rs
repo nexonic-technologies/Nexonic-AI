@@ -4,6 +4,7 @@
 //! permission set and the encrypted SQLite memory store. Nothing is hardcoded or
 //! simulated.
 
+mod avatar;
 mod brain;
 mod keychain;
 mod listen;
@@ -835,7 +836,12 @@ pub fn run() {
             listen::listen_start,
             listen::listen_stop,
             listen::listen_cancel,
-            see::see_screen
+            see::see_screen,
+            avatar::avatar_status,
+            avatar::avatar_upload,
+            avatar::avatar_prepare,
+            avatar::avatar_clip,
+            avatar::avatar_restore
         ])
         .run(tauri::generate_context!())
         .expect("error while running Nexonic AI");

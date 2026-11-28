@@ -88,6 +88,16 @@ jobs:
         run: |
           scripts/build-helpers.sh
           apps/desktop/src-tauri/helpers/nexonic-see check
+      - name: Custom avatar pipeline (real cut-out on the Mac runner)
+        run: |
+          command -v ffmpeg >/dev/null || brew install ffmpeg >/dev/null
+          T="$RUNNER_TEMP/avatar"; mkdir -p "$T"
+          # A 4-second portrait clip from Sharee's source portrait.
+          ffmpeg -v error -y -loop 1 -i services/presence/sources/sharee.png -t 4 -r 24 \
+            -vf "scale=540:-2,pad=540:960:0:120:black,format=yuv420p" -c:v libx264 "$T/in.mp4"
+          apps/desktop/src-tauri/helpers/nexonic-avatar prepare "$T/in.mp4" "$T/out.mp4" | tee "$T/log.jsonl"
+          tail -1 "$T/log.jsonl" | python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); assert d["type"]=="done", d; f=d["face"]; print("avatar:", d["frames"], "frames, face", f, "warnings", d["warnings"]); assert 0.2<f["cx"]<0.8 and 0<f["cy"]<0.8 and 0.1<f["w"]<0.9'
+          ffprobe -v error -show_entries stream=width,height,codec_name -of csv=p=0 "$T/out.mp4" | tee /dev/stderr | grep -q '^h264,1440,'
           H=apps/desktop/src-tauri/helpers/nexonic-listen
           lipo -archs "$H" | grep -q arm64
           otool -l "$H" | grep -q __info_plist   # usage descriptions embedded, or macOS refuses access
@@ -106,6 +116,7 @@ jobs:
           test -f "$APP/Contents/Resources/models/multilingual-e5-small-q8_0.gguf" && echo "embedding model: bundled"
           test -x "$APP/Contents/Resources/helpers/nexonic-listen" && echo "listening helper: bundled"
           test -x "$APP/Contents/Resources/helpers/nexonic-see" && echo "screen helper: bundled"
+          test -x "$APP/Contents/Resources/helpers/nexonic-avatar" && echo "avatar helper: bundled"
           ls "$B"/dmg/*.dmg
           (cd "$B/dmg" && shasum -a 256 *.dmg | tee SHA256SUMS.txt)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -154,6 +154,23 @@ export interface Seen {
   preview: string;
 }
 
+/** Custom avatars (services/avatar): the user's own clip, prepared on the Mac. */
+export interface AvatarMeta {
+  face: { cx: number; cy: number; w: number };
+  warnings: string[];
+  seconds: number;
+  createdAt: number;
+}
+export interface AvatarStatus {
+  available: boolean;
+  sharee: AvatarMeta | null;
+  nexa: AvatarMeta | null;
+}
+export type AvatarEvent =
+  | { type: "progress"; value: number }
+  | { type: "done"; meta: AvatarMeta }
+  | { type: "error"; message: string };
+
 export type ChatRole = "user" | "assistant";
 export interface ChatTurn {
   role: ChatRole;
@@ -220,6 +237,22 @@ export const ipc = {
   brainSetFallback: (any: boolean) => call<BrainStatus>("brain_set_fallback", { any }),
   /** Captures the window the user was working in once and reads its text (Screen permission). */
   seeScreen: () => call<Seen>("see_screen"),
+  avatarStatus: () => call<AvatarStatus>("avatar_status"),
+  /** Sends the chosen video's bytes to the app's own data folder. */
+  avatarUpload: async (agent: "sharee" | "nexa", file: File) => {
+    if (!inDesktop()) return null;
+    const ext = file.name.split(".").pop() ?? "";
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    return invoke<void>("avatar_upload", bytes, { headers: { "x-agent": agent, "x-ext": ext } });
+  },
+  /** Checks, cuts out and packs the uploaded clip on the Mac. */
+  avatarPrepare: (agent: "sharee" | "nexa", onEvent: (e: AvatarEvent) => void) => {
+    const channel = new Channel<AvatarEvent>();
+    channel.onmessage = onEvent;
+    return call<AvatarMeta>("avatar_prepare", { agent, onEvent: channel });
+  },
+  avatarClip: (agent: "sharee" | "nexa") => call<ArrayBuffer>("avatar_clip", { agent }),
+  avatarRestore: (agent: "sharee" | "nexa") => call<void>("avatar_restore", { agent }),
   listenStatus: () => call<ListenStatus>("listen_status"),
   /** Listens in `locale` until the phrase ends; events stream to `onEvent`. */
   listenStart: (locale: string, onEvent: (e: ListenEvent) => void) => {

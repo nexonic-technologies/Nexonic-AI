@@ -7,6 +7,8 @@ import { LiveFace, type FaceAtlas, type Gaze, type Mood } from "./components/Liv
 import { MemoryReview } from "./components/MemoryReview";
 import { VoiceSettings } from "./components/VoiceSettings";
 import { ScreenSheet } from "./components/ScreenSheet";
+import { AvatarsModal } from "./components/AvatarsModal";
+import { useCustomAvatars } from "./lib/avatars";
 import { VideoFace, type ClipFaces, type ClipName, type ClipSet, type FaceBox } from "./components/VideoFace";
 import { MOOD_LABEL, TEMPERAMENT, usePresenceMood } from "./lib/presenceMood";
 import { CountUp, RollText, ScrambleText, SplitText, useCycle } from "./components/MotionText";
@@ -171,6 +173,13 @@ export function App() {
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [voicePrefs, setVoicePrefs] = usePersisted<VoicePrefs>("voice", DEFAULT_VOICE_PREFS);
   const voices = useSystemVoices();
+  const avatars = useCustomAvatars();
+  const [avatarsOpen, setAvatarsOpen] = useState(false);
+  /** The user's own clip replaces the bundled idle video. */
+  const videoFor = (who: Agent): VideoSet | null => {
+    const own = avatars.clips[who === "Sharee" ? "sharee" : "nexa"];
+    return own ? { clips: { idle: own.url }, face: own.face, clipFaces: { idle: own.face } } : CLIPS[who];
+  };
   // One note above the message bar, with an optional action (turn a permission on, open a setting).
   const [notice, setNotice] = useState<Notice | null>(null);
   const missingSaid = useRef(new Set<string>());
@@ -310,7 +319,7 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((p) => !p); }
-      if (e.key === "Escape") { setPalette(false); setNode(null); setAboutOpen(false); setProvidersOpen(false); setIntelOpen(false); setMemOpen(false); setVoiceOpen(false); }
+      if (e.key === "Escape") { setPalette(false); setNode(null); setAboutOpen(false); setProvidersOpen(false); setIntelOpen(false); setMemOpen(false); setVoiceOpen(false); setAvatarsOpen(false); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -345,7 +354,8 @@ export function App() {
     const t = window.setTimeout(() => setQuiet(true), 6000);
     return () => window.clearTimeout(t);
   }, [draft, sentAt]);
-  const chatting = usePartnerChat(PARTNER_CHAT && quiet && !convo.busy && !speaker.talking && !hearing && convo.turns.length === 0, reduced);
+  const partnerChat = PARTNER_CHAT && !avatars.clips.sharee && !avatars.clips.nexa;
+  const chatting = usePartnerChat(partnerChat && quiet && !convo.busy && !speaker.talking && !hearing && convo.turns.length === 0, reduced);
   const clipWant: ClipName = chatting ? "chat" : "idle";
 
   return (
@@ -371,6 +381,7 @@ export function App() {
             reduced={reduced}
             onGreet={() => setGreetAt((g) => ({ ...g, Sharee: performance.now() }))}
             onVoice={() => setVoiceOpen(true)}
+            video={videoFor("Sharee")}
           />
           <div className="core" data-active={coreActivity > 0}>
             <NeuralCore motion={motion} reduced={reduced} activity={coreActivity} focus={coreFocus} />
@@ -429,6 +440,7 @@ export function App() {
             reduced={reduced}
             onGreet={() => setGreetAt((g) => ({ ...g, Nexa: performance.now() }))}
             onVoice={() => setVoiceOpen(true)}
+            video={videoFor("Nexa")}
           />
           <nav className="modes" aria-label="Workspace mode" ref={modesRef}>
             <span className="mode-ink" aria-hidden="true" />
@@ -485,6 +497,7 @@ export function App() {
           onMode={(m) => { setMode(m); setPalette(false); }}
           onAbout={() => { setPalette(false); setAboutOpen(true); }}
           onVoice={() => { setPalette(false); setVoiceOpen(true); }}
+          onAvatars={() => { setPalette(false); setAvatarsOpen(true); }}
         />
       )}
       {providersOpen && (
@@ -499,6 +512,9 @@ export function App() {
           onChanged={refreshMemory}
           onClose={() => { setMemOpen(false); setSection("presence"); }}
         />
+      )}
+      {avatarsOpen && (
+        <AvatarsModal status={avatars.status} onChanged={() => void avatars.refresh()} onClose={() => setAvatarsOpen(false)} />
       )}
       {seen && (
         <ScreenSheet
@@ -564,6 +580,7 @@ export function App() {
             void ipc.checkUpdates().then((u) => { if (u) setUpdateInfo(u); });
           }}
           onClose={() => setAboutOpen(false)}
+          onAvatars={() => { setAboutOpen(false); setAvatarsOpen(true); }}
         />
       )}
     </div>
@@ -703,6 +720,7 @@ function Presence({
   reduced,
   onGreet,
   onVoice,
+  video,
 }: {
   name: Agent;
   side: "left" | "right";
@@ -713,8 +731,8 @@ function Presence({
   reduced: boolean;
   onGreet: () => void;
   onVoice: () => void;
+  video: VideoSet | null;
 }) {
-  const video = CLIPS[name];
   const live = video !== null || ATLAS[name] !== null;
   // The waveform only moves for real audio; hover and moods never fake it.
   const liveMotion = state === "speaking" || state === "listening";
@@ -1215,6 +1233,7 @@ function AboutModal({
   updateInfo,
   onCheckUpdates,
   onClose,
+  onAvatars,
 }: {
   sys: SystemInfo | null;
   autoUpdate: boolean;
@@ -1222,6 +1241,7 @@ function AboutModal({
   updateInfo: UpdateStatus | null;
   onCheckUpdates: () => void;
   onClose: () => void;
+  onAvatars: () => void;
 }) {
   return (
     <div className="scrim" onClick={onClose}>
@@ -1244,6 +1264,15 @@ function AboutModal({
           <dt>Open Source</dt><dd><a href="https://github.com/nexonic-technologies/Nexonic-AI" target="_blank" rel="noreferrer">github.com/nexonic-technologies/Nexonic-AI <Icon name="external" size={12} /></a></dd>
           <dt>Licence</dt><dd>AGPL-3.0-only (character artwork © Nexonic Technologies)</dd>
         </dl>
+        <div className="about-updates">
+          <div>
+            <b>Avatars</b>
+            <small>Use your own video for Sharee or Nexa, or go back to the original.</small>
+          </div>
+          <div className="about-actions">
+            <button className="secondary" onClick={onAvatars}><Icon name="user" size={14} />Avatars…</button>
+          </div>
+        </div>
         <div className="about-updates">
           <div>
             <b>Software Updates</b>
@@ -1270,18 +1299,21 @@ function CommandPalette({
   onMode,
   onAbout,
   onVoice,
+  onAvatars,
 }: {
   onClose: () => void;
   onSection: (s: Section) => void;
   onMode: (m: Mode) => void;
   onAbout: () => void;
   onVoice: () => void;
+  onAvatars: () => void;
 }) {
   const [q, setQ] = useState("");
   const items = [
     ...NAV.map((n) => ({ key: `s-${n.id}`, label: `Go to ${n.title}`, run: () => onSection(n.id) })),
     ...MODES.map((m) => ({ key: `m-${m.id}`, label: `Switch to ${m.label}`, run: () => onMode(m.id) })),
     { key: "voice", label: "Voice: how Sharee and Nexa sound and listen", run: onVoice },
+    { key: "avatars", label: "Avatars: use your own video for Sharee or Nexa", run: onAvatars },
     { key: "about-updates", label: "About Nexonic AI & Check Updates", run: onAbout },
   ].filter((i) => i.label.toLowerCase().includes(q.toLowerCase()));
   return (
