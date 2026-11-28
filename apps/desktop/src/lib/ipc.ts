@@ -143,6 +143,17 @@ export type ListenEvent =
   | { type: "error"; message: string; code: string | null }
   | { type: "end" };
 
+/** What was on screen (services/see): the window the user worked in, read on the Mac. */
+export interface Seen {
+  app: string;
+  title: string;
+  text: string;
+  lines: number;
+  truncated: boolean;
+  /** Small JPEG for the user to check; never stored. */
+  preview: string;
+}
+
 export type ChatRole = "user" | "assistant";
 export interface ChatTurn {
   role: ChatRole;
@@ -207,6 +218,8 @@ export const ipc = {
   brainClearKey: (id: string) => call<BrainStatus>("brain_clear_key", { id }),
   brainStop: () => call<void>("brain_stop"),
   brainSetFallback: (any: boolean) => call<BrainStatus>("brain_set_fallback", { any }),
+  /** Captures the window the user was working in once and reads its text (Screen permission). */
+  seeScreen: () => call<Seen>("see_screen"),
   listenStatus: () => call<ListenStatus>("listen_status"),
   /** Listens in `locale` until the phrase ends; events stream to `onEvent`. */
   listenStart: (locale: string, onEvent: (e: ListenEvent) => void) => {

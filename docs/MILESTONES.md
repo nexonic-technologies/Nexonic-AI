@@ -43,7 +43,9 @@ Status: ✅ done · 🔶 in progress · ⛔ blocked · ⬜ pending
 Camera, microphone, screen and app awareness, file/website context, speech recognition,
 original voices, three-way voice conversations, lip synchronization.
 
-**Voice, first step (28 Nov, owner chose "Mac voices first" and "both now").** Replies are read aloud with the Mac's own voices, and the user can talk through the dock microphone; speech is recognised on the Mac only by the bundled helper (Apple Speech framework). Next: Kokoro voices as Sharee's and Nexa's own voices (planned in `services/presence/personas.json`), lip sync on the video faces, three-way voice conversations.
+**Voice, first step (28 Nov, owner chose "Mac voices first" and "both now").** Replies are read aloud with the Mac's own voices, and the user can talk through the dock microphone; speech is recognised on the Mac only by the bundled helper (Apple Speech framework). **Awareness, first step (28 Nov, owner approved: on demand only, cloud brains only after the user sees what is sent, camera later).** "Look at my screen" reads the window the user works in once, on the Mac, and sends only text the user approved. Next: selected text (Accessibility), files and folders, website context, then the camera.
+
+Next for voice: Kokoro voices as Sharee's and Nexa's own voices (planned in `services/presence/personas.json`), lip sync on the video faces, three-way voice conversations.
 
 ## Phase E — Autonomy and evolution (M32–M40) — ⬜
 Computer control, file search and documents, proactive advice, personality evolution,

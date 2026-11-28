@@ -6,7 +6,7 @@ bundle (`Contents/Resources/helpers/nexonic-listen`) and starts it only while th
 user has the microphone on.
 
 ```
-scripts/build-listen.sh                      # builds apps/desktop/src-tauri/helpers/nexonic-listen
+scripts/build-helpers.sh                     # builds apps/desktop/src-tauri/helpers/nexonic-listen and nexonic-see
 apps/desktop/src-tauri/helpers/nexonic-listen status
 apps/desktop/src-tauri/helpers/nexonic-listen listen en_US   # then type "stop" and Enter
 ```

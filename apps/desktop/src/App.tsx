@@ -6,10 +6,11 @@ import { DataLinks } from "./components/DataLinks";
 import { LiveFace, type FaceAtlas, type Gaze, type Mood } from "./components/LiveFace";
 import { MemoryReview } from "./components/MemoryReview";
 import { VoiceSettings } from "./components/VoiceSettings";
+import { ScreenSheet } from "./components/ScreenSheet";
 import { VideoFace, type ClipFaces, type ClipName, type ClipSet, type FaceBox } from "./components/VideoFace";
 import { MOOD_LABEL, TEMPERAMENT, usePresenceMood } from "./lib/presenceMood";
 import { CountUp, RollText, ScrambleText, SplitText, useCycle } from "./components/MotionText";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type BrainStatus, type Capability, type CompletionResult, type MemorySummary, type MemoryView, type PermissionsView, type ProviderStatus, type SystemInfo, type UpdateStatus } from "./lib/ipc";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type Seen, type BrainStatus, type Capability, type CompletionResult, type MemorySummary, type MemoryView, type PermissionsView, type ProviderStatus, type SystemInfo, type UpdateStatus } from "./lib/ipc";
 import { useConversation, type Turn } from "./lib/conversation";
 import { usePersisted, useReducedMotion } from "./lib/store";
 import { DEFAULT_VOICE_PREFS, useSpeaker, useSystemVoices, type VoicePrefs } from "./lib/voice";
@@ -120,6 +121,8 @@ const NODES: { id: Node; icon: IconName; pos: string; owner: string; status: str
 ];
 
 interface Task { id: string; text: string; done: boolean }
+/** A note above the message bar, with an optional action. */
+type Notice = { text: string; action?: { label: string; run: () => void } };
 
 /** Circuit trace from a node to the ring; follows a node that was dragged somewhere else. */
 function tracePath(n: (typeof NODES)[number], pos?: { x: number; y: number }) {
@@ -168,7 +171,8 @@ export function App() {
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [voicePrefs, setVoicePrefs] = usePersisted<VoicePrefs>("voice", DEFAULT_VOICE_PREFS);
   const voices = useSystemVoices();
-  const [voiceNote, setVoiceNote] = useState<string | null>(null);
+  // One note above the message bar, with an optional action (turn a permission on, open a setting).
+  const [notice, setNotice] = useState<Notice | null>(null);
   const missingSaid = useRef(new Set<string>());
   // The waveform under each of them follows real sound only: their spoken words, or your voice while you talk.
   const pulse = useCallback((who: Agent) => {
@@ -183,7 +187,7 @@ export function App() {
   const speaker = useSpeaker(voicePrefs, voices, pulse, (lang) => {
     if (missingSaid.current.has(lang)) return;
     missingSaid.current.add(lang);
-    setVoiceNote(`This Mac has no ${lang === "ur" ? "Urdu" : "Hindi"} voice, so those sentences are not read aloud. Add one in System Settings → Accessibility → Spoken Content.`);
+    setNotice({ text: `This Mac has no ${lang === "ur" ? "Urdu" : "Hindi"} voice, so those sentences are not read aloud. Add one in System Settings → Accessibility → Spoken Content.` });
   });
   const permsRef = useRef(perms);
   permsRef.current = perms;
@@ -210,16 +214,49 @@ export function App() {
   const talk = useCallback(async () => {
     if (listening.phase !== "idle") { listening.stop(); return; }
     speaker.stop();
-    setVoiceNote(null);
+    setNotice(null);
     listening.clearError();
     if (!micGranted && inDesktop()) {
-      setVoiceNote(perms?.stopped
-        ? "Emergency stop is on. Resume in Awareness & System to use the microphone."
-        : "Microphone is off in Nexonic AI.");
+      setNotice(perms?.stopped
+        ? { text: "Emergency stop is on. Resume in Awareness & System to use the microphone." }
+        : { text: "Microphone is off in Nexonic AI.", action: { label: "Turn on the microphone", run: () => {
+            void ipc.setPermission("Microphone", true).then((p) => { setPerms(p); setNotice(null); void listening.start(); });
+          } } });
       return;
     }
     await listening.start();
   }, [listening, speaker, micGranted, perms]);
+
+  // Look at my screen (Phase D): on request only, behind the Screen permission.
+  const [seen, setSeen] = useState<Seen | null>(null);
+  const [looking, setLooking] = useState(false);
+  const look = useCallback(async () => {
+    if (looking) return;
+    setNotice(null);
+    if (!inDesktop()) { setNotice({ text: "Looking at the screen works in the desktop app." }); return; }
+    if (!granted("Screen")) {
+      setNotice(perms?.stopped
+        ? { text: "Emergency stop is on. Resume in Awareness & System to let them look at the screen." }
+        : { text: "Screen is off in Nexonic AI. They look only when you click this button.", action: { label: "Turn on Screen and look", run: () => {
+            void ipc.setPermission("Screen", true).then((p) => { setPerms(p); setNotice(null); window.setTimeout(() => void lookRef.current(), 0); });
+          } } });
+      return;
+    }
+    setLooking(true);
+    try {
+      const s = await ipc.seeScreen();
+      if (s) setSeen(s);
+    } catch (err) {
+      setNotice({ text: String(err) });
+    } finally {
+      setLooking(false);
+    }
+  }, [looking, perms]);
+  const lookRef = useRef(look);
+  lookRef.current = look;
+  const activeBrain = brain?.active === "local" || !brain
+    ? { name: `${brain?.local.name ?? "the brain"} on this Mac`, cloud: false }
+    : { name: brain.providers.find((p) => p.id === brain.active)?.name ?? brain.active, cloud: true };
 
   const nodes = useMemo(
     () =>
@@ -435,16 +472,9 @@ export function App() {
           heard={heard}
           mic={listening.phase}
           onMic={() => void talk()}
-          micNote={listening.error ?? voiceNote}
-          micOff={inDesktop() && !micGranted && !perms?.stopped}
-          onMicOn={() => {
-            void ipc.setPermission("Microphone", true).then((p) => {
-              setPerms(p);
-              setVoiceNote(null);
-              void listening.start();
-            });
-          }}
-          onVoice={() => setVoiceOpen(true)}
+          notice={listening.error ? { text: listening.error, action: { label: "Open Voice", run: () => setVoiceOpen(true) } } : notice}
+          looking={looking}
+          onLook={() => void look()}
         />
       </main>
       {node && <Inspector node={nodes.find((n) => n.id === node)!} onClose={() => setNode(null)} />}
@@ -468,6 +498,24 @@ export function App() {
         <MemoryReview
           onChanged={refreshMemory}
           onClose={() => { setMemOpen(false); setSection("presence"); }}
+        />
+      )}
+      {seen && (
+        <ScreenSheet
+          seen={seen}
+          question={draft}
+          brain={activeBrain.name}
+          cloud={activeBrain.cloud}
+          onClose={() => setSeen(null)}
+          onAsk={(question, text) => {
+            const label = `Screen · ${seen.title ? `${seen.app} — ${seen.title}` : seen.app}`;
+            setSeen(null);
+            if (!brain?.ready) { setNotice({ text: "Choose a brain in Intelligence to talk to Sharee and Nexa.", action: { label: "Open Intelligence", run: () => setIntelOpen(true) } }); return; }
+            speaker.stop();
+            setHeard({ text: "", at: performance.now() });
+            setSentAt(performance.now());
+            void convo.send(question, { label, text });
+          }}
         />
       )}
       {voiceOpen && (
@@ -881,6 +929,7 @@ function CollabPanel({
           {turns.map((t) => (
             <li key={t.id} className={`chat-turn ${t.who.toLowerCase()}`}>
               <b>{t.who}</b>
+              {t.context && <small className="chat-attach" title={t.context.text.slice(0, 400)}><Icon name="crosshair" size={11} />{t.context.label}</small>}
               {t.text ? <p>{t.text}{t.streaming && <span className="caret" aria-hidden="true" />}</p> : t.streaming ? <p className="muted">Thinking…</p> : null}
               {t.error && <p className="chat-error">{t.error}</p>}
               {t.note && !t.streaming && <small className="chat-note" title={t.note}>The chosen brain was unavailable; this one answered instead.</small>}
@@ -1079,10 +1128,9 @@ function Dock({
   heard,
   mic,
   onMic,
-  micNote,
-  micOff,
-  onMicOn,
-  onVoice,
+  notice,
+  looking,
+  onLook,
 }: {
   onDraft: (text: string) => void;
   onSend: (text: string) => void;
@@ -1093,11 +1141,9 @@ function Dock({
   heard: { text: string; at: number };
   mic: ListenPhase;
   onMic: () => void;
-  micNote: string | null;
-  /** Microphone is off in the app's own permissions. */
-  micOff: boolean;
-  onMicOn: () => void;
-  onVoice: () => void;
+  notice: Notice | null;
+  looking: boolean;
+  onLook: () => void;
 }) {
   const [text, setText] = useState("");
   const [note, setNote] = useState<string | null>(null);
@@ -1129,7 +1175,10 @@ function Dock({
           </span>
           <button type="button" className="mic" data-state={mic} aria-pressed={mic !== "idle"} aria-label={micLabel} title={micLabel} onClick={onMic}><Icon name="mic" size={22} /></button>
         </form>
-        <button className="focus-btn" disabled aria-label="Point at something on screen (arrives with screen awareness)"><Icon name="crosshair" size={22} /></button>
+        <button className="focus-btn" data-state={looking ? "looking" : "idle"} onClick={onLook} disabled={looking}
+          title={looking ? "Looking at your screen…" : "Look at my screen"} aria-label={looking ? "Looking at your screen" : "Look at my screen: Sharee and Nexa read the window you are working in, once"}>
+          <Icon name="crosshair" size={22} />
+        </button>
       </div>
       <div className="quick">
         {([["folder", "Open File"], ["search", "Search"], ["spark", "Create"], ["play", "Automate"]] as [IconName, string][]).map(([i, l]) => (
@@ -1137,11 +1186,9 @@ function Dock({
         ))}
       </div>
       {note && <p className="dock-note" role="status">{note} <button className="link" onClick={() => { setNote(null); onIntel(); }}>Open Intelligence</button></p>}
-      {!note && micNote && (
-        <p className="dock-note" role="status">{micNote}{" "}
-          {micOff
-            ? <button className="link" onClick={onMicOn}>Turn on the microphone</button>
-            : <button className="link" onClick={onVoice}>Open Voice</button>}
+      {!note && notice && (
+        <p className="dock-note" role="status">{notice.text}{" "}
+          {notice.action && <button className="link" onClick={notice.action.run}>{notice.action.label}</button>}
         </p>
       )}
     </footer>
