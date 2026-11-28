@@ -754,3 +754,9 @@ html[data-theme="light"] .stage .modes { margin-bottom: var(--sp-2); }
 /* Voice engines */
 .engine-list { display: grid; gap: 6px; }
 .engine-list .brain-card > input[type="radio"] { margin-top: 3px; accent-color: var(--sharee); }
+
+/* Living colour behind the stage: follows Sharee's and Nexa's voices and yours */
+.stage { isolation: isolate; }
+.stage-aura { position: absolute; left: -2%; top: -6%; width: 104%; height: 110%; z-index: -1; pointer-events: none; filter: blur(18px) saturate(1.25); opacity: 0.95; }
+[data-theme="light"] .stage-aura { opacity: 0.5; }
+
