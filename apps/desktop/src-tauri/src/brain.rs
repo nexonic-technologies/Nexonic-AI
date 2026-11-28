@@ -146,6 +146,10 @@ fn find_embed_model(app: &AppHandle) -> Option<PathBuf> {
     paths.into_iter().find(|p| p.is_file())
 }
 
+/// Memories embedded at most per reply (the rest follow on later replies).
+#[cfg(target_os = "macos")]
+const EMBED_PER_REPLY: usize = 16;
+
 /// Closeness in meaning between the user's message and every memory `agent`
 /// may read. Memories without a vector are embedded once and the vector is
 /// stored encrypted next to them. Empty when the model is unavailable.
@@ -187,7 +191,10 @@ fn similar(
             }
         }
     }
-    for chunk in missing.chunks(32) {
+    // A few per reply, newest first, so a large backlog never delays an
+    // answer; the rest get their vectors over the next replies.
+    missing.truncate(EMBED_PER_REPLY);
+    for chunk in missing.chunks(EMBED_PER_REPLY) {
         let texts: Vec<String> = chunk.iter().map(|(_, t)| as_passage(t)).collect();
         let Ok(vectors) = emb.embed(&texts) else {
             break;
