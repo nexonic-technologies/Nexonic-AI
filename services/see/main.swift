@@ -6,6 +6,8 @@
 //   nexonic-see selection <exclude-pid>  the text selected in that app (Accessibility)
 //   nexonic-see read <file>              the text of a document (txt, md, pdf, docx,
 //                                        rtf, html, …) with PDFKit / AppKit
+//   nexonic-see camera                   one photo from the camera when the user asks
+//                                        (e.g. a page held up), text read with Vision
 //
 // The picture is returned only as a small preview for the user to check; it is
 // never written to disk. Only the recognised text goes to Sharee and Nexa, and
@@ -13,6 +15,7 @@
 
 import AppKit
 import ApplicationServices
+import AVFoundation
 import CoreGraphics
 import Foundation
 import PDFKit
@@ -192,6 +195,71 @@ func readFile(_ path: String) -> Never {
     exit(0)
 }
 
+/// One frame from the default camera, after a moment for exposure to settle.
+final class OneFrame: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+    let session = AVCaptureSession()
+    let queue = DispatchQueue(label: "camera")
+    var frames = 0
+    var done: ((CGImage) -> Void)?
+
+    func start(_ done: @escaping (CGImage) -> Void) {
+        self.done = done
+        guard let device = AVCaptureDevice.default(for: .video),
+              let input = try? AVCaptureDeviceInput(device: device), session.canAddInput(input)
+        else { fail("No camera is available.", code: "noCamera") }
+        session.sessionPreset = .high
+        session.addInput(input)
+        let output = AVCaptureVideoDataOutput()
+        output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+        output.setSampleBufferDelegate(self, queue: queue)
+        guard session.canAddOutput(output) else { fail("The camera could not start.", code: "camera") }
+        session.addOutput(output)
+        session.startRunning()
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
+        frames += 1
+        // About a second of frames lets exposure and focus settle.
+        guard frames == 30, let buffer = CMSampleBufferGetImageBuffer(sample) else { return }
+        let ci = CIImage(cvPixelBuffer: buffer)
+        guard let image = CIContext().createCGImage(ci, from: ci.extent) else { return }
+        session.stopRunning()
+        done?(image)
+    }
+}
+
+var cameraGrab: OneFrame?
+
+/// The user asked to show something to the camera: one photo, its text read on the Mac.
+func camera() {
+    AVCaptureDevice.requestAccess(for: .video) { granted in
+        guard granted else {
+            fail("Camera access is off for Nexonic AI. Allow it in System Settings → Privacy & Security → Camera.", code: "cameraDenied")
+        }
+        DispatchQueue.main.async {
+            let grab = OneFrame()
+            grab.start { image in
+                do {
+                    let lines = try recognise(image)
+                    var text = lines.joined(separator: "\n")
+                    let truncated = text.count > maxChars
+                    if truncated { text = String(text.prefix(maxChars)) }
+                    emit(["type": "camera", "text": text, "lines": lines.count, "truncated": truncated, "preview": preview(image) ?? ""])
+                    exit(0)
+                } catch {
+                    fail("The photo could not be read: \(error.localizedDescription)", code: "camera")
+                }
+            }
+            // Keep the grabber alive until it answers.
+            cameraGrab = grab
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
+                fail("The camera did not deliver a picture.", code: "camera")
+            }
+        }
+    }
+    dispatchMain()
+}
+
 let args = CommandLine.arguments
 switch args.count > 1 ? args[1] : "" {
 case "look":
@@ -200,12 +268,14 @@ case "look":
     dispatchMain()
 case "selection":
     selection(excludePid: pid_t(args.count > 2 ? args[2] : "") ?? -1)
+case "camera":
+    camera()
 case "read" where args.count > 2:
     readFile(args[2])
 case "check":
     // Used by CI: the frameworks load and permission state can be read.
     emit(["type": "check", "screen": CGPreflightScreenCaptureAccess()])
 default:
-    FileHandle.standardError.write("usage: nexonic-see look|selection <exclude-pid> | read <file> | check\n".data(using: .utf8)!)
+    FileHandle.standardError.write("usage: nexonic-see look|selection <exclude-pid> | read <file> | camera | check\n".data(using: .utf8)!)
     exit(2)
 }

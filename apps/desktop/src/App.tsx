@@ -120,7 +120,8 @@ const NODES: { id: Node; icon: IconName; pos: string; owner: string; status: str
 ];
 
 interface Task { id: string; text: string; done: boolean }
-type ContextKind = "screen" | "selection" | "file";
+type ContextKind = "screen" | "selection" | "file" | "camera";
+type ContextAction = "look" | "selection" | "camera" | "search" | "website";
 /** A note above the message bar, with an optional action. */
 type Notice = { text: string; action?: { label: string; run: () => void } };
 
@@ -266,7 +267,7 @@ export function App() {
   };
   const fromText = (icon: IconName, title: string, c: ContextText): PendingContext => {
     const source = c.label.replace(/^[^·]+·\s*/, "");
-    return { icon, title, source, label: c.label, text: c.text, truncated: c.truncated };
+    return { icon, title, source, label: c.label, text: c.text, truncated: c.truncated, preview: c.preview };
   };
   const readAs = async (kind: ContextKind, get: () => Promise<PendingContext | null>) => {
     setReading(kind);
@@ -284,6 +285,7 @@ export function App() {
   const actions = useRef({
     look: () => {},
     selection: () => {},
+    camera: () => {},
     search: () => {},
     website: () => {},
   });
@@ -294,12 +296,19 @@ export function App() {
         const s = await ipc.seeScreen();
         if (!s) return null;
         const where = s.title ? `${s.app} — ${s.title}` : s.app;
-        return { icon: "crosshair", title: "Look at my screen", source: where, label: `Screen · ${where}`, text: s.text, truncated: s.truncated, preview: s.preview };
+        return { icon: "crosshair", title: "Look at my screen", source: where, label: `Screen · ${where}`, text: s.text, truncated: s.truncated, preview: s.preview, ask: "What do you see on my screen? Help me with it." };
       });
     },
     selection: () => {
       if (!need("Applications", "Applications", () => actions.current.selection())) return;
       void readAs("selection", async () => { const c = await ipc.contextSelection(); return c && fromText("apps", "Selected text", c); });
+    },
+    camera: () => {
+      if (!need("Camera", "Camera", () => actions.current.camera())) return;
+      void readAs("camera", async () => {
+        const c = await ipc.contextCamera();
+        return c && { ...fromText("camera", "Show something to the camera", c), source: "One photo, taken just now", ask: "What does this say? Help me with it." };
+      });
     },
     search: () => { if (need("FilesAndFolders", "Files & Folders", () => actions.current.search())) setSearchOpen(true); },
     website: () => { if (need("WebsiteContext", "Website context", () => actions.current.website())) setWebOpen(true); },
@@ -1236,12 +1245,12 @@ function Dock({
   notice: Notice | null;
   /** Which context is being read right now. */
   reading: ContextKind | null;
-  onContext: (k: "look" | "selection" | "search" | "website") => void;
+  onContext: (k: ContextAction) => void;
   onFile: (f: File) => void;
 }) {
   const [menu, setMenu] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const pick = (k: "look" | "selection" | "search" | "website") => { setMenu(false); onContext(k); };
+  const pick = (k: ContextAction) => { setMenu(false); onContext(k); };
   const [text, setText] = useState("");
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
@@ -1284,6 +1293,7 @@ function Dock({
               <button role="menuitem" onClick={() => pick("selection")}><Icon name="apps" size={16} /><span><b>Selected text</b><small>What you selected in another app</small></span></button>
               <button role="menuitem" onClick={() => { setMenu(false); fileRef.current?.click(); }}><Icon name="file" size={16} /><span><b>A file…</b><small>Text, PDF, Word, Markdown</small></span></button>
               <button role="menuitem" onClick={() => pick("website")}><Icon name="world" size={16} /><span><b>A website…</b><small>Paste a link</small></span></button>
+              <button role="menuitem" onClick={() => pick("camera")}><Icon name="camera" size={16} /><span><b>Show something to the camera</b><small>One photo of a page or note, now</small></span></button>
             </div>
           )}
         </div>

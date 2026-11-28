@@ -4,6 +4,8 @@
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Sharee and Nexa listen only while you turn the microphone on, so you can talk to them.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Sharee and Nexa take one photo only when you click "Show something to the camera". It is not saved.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>What you say is turned into text on this Mac, so Sharee and Nexa can answer. Audio never leaves your Mac.</string>
 </dict>
