@@ -17,6 +17,8 @@ import { useConversation, type Turn } from "./lib/conversation";
 import { usePersisted, useReducedMotion } from "./lib/store";
 import { DEFAULT_VOICE_PREFS, useSpeaker, useSystemVoices, withDefaults, type VoicePrefs } from "./lib/voice";
 import { useListening, type ListenPhase } from "./lib/listen";
+import { setLevel } from "./lib/levels";
+import { StageAura } from "./components/StageAura";
 import shareeNeutral from "./assets/characters/sharee.webp";
 import nexaNeutral from "./assets/characters/nexa.webp";
 
@@ -199,9 +201,11 @@ export function App() {
   const missingSaid = useRef(new Set<string>());
   // The waveform under each of them follows real sound only: their spoken words, or your voice while you talk.
   const level = useCallback((who: Agent, v: number) => {
+    setLevel(who === "Sharee" ? "sharee" : "nexa", v);
     document.querySelector<HTMLElement>(`.presence.${who.toLowerCase()} .wave`)?.style.setProperty("--lvl", v.toFixed(2));
   }, []);
   const micLevel = useCallback((v: number) => {
+    setLevel("user", v);
     for (const el of document.querySelectorAll<HTMLElement>(".presence .wave, .dock .mic")) el.style.setProperty("--lvl", v.toFixed(2));
   }, []);
   const speaker = useSpeaker(voicePrefs, voices, level, (lang) => {
@@ -432,6 +436,7 @@ export function App() {
       <Sidebar section={section} onSection={(s) => { setSection(s); if (s === "settings") setAboutOpen(true); if (s === "intelligence") setIntelOpen(true); if (s === "memory") setMemOpen(true); }} sys={sys} />
       <main className="main">
         <section className="stage" aria-label="Presence" data-theme="dark">
+          <StageAura reduced={reduced} />
           <Presence
             name="Sharee"
             side="left"
