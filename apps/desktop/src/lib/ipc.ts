@@ -120,6 +120,29 @@ export interface BrainStatus {
   fallbackAny: boolean;
 }
 
+/** Speech recognition on this Mac (services/listen). */
+export interface ListenLocale {
+  id: string;
+  name: string;
+  onDevice: boolean;
+}
+export interface ListenStatus {
+  available: boolean;
+  reason: string | null;
+  /** macOS permission states: authorized, denied, restricted, notDetermined. */
+  speech: string;
+  microphone: string;
+  locales: ListenLocale[];
+  preferred: string[];
+}
+export type ListenEvent =
+  | { type: "ready"; locale: string }
+  | { type: "level"; value: number }
+  | { type: "partial"; text: string }
+  | { type: "final"; text: string }
+  | { type: "error"; message: string; code: string | null }
+  | { type: "end" };
+
 export type ChatRole = "user" | "assistant";
 export interface ChatTurn {
   role: ChatRole;
@@ -184,6 +207,16 @@ export const ipc = {
   brainClearKey: (id: string) => call<BrainStatus>("brain_clear_key", { id }),
   brainStop: () => call<void>("brain_stop"),
   brainSetFallback: (any: boolean) => call<BrainStatus>("brain_set_fallback", { any }),
+  listenStatus: () => call<ListenStatus>("listen_status"),
+  /** Listens in `locale` until the phrase ends; events stream to `onEvent`. */
+  listenStart: (locale: string, onEvent: (e: ListenEvent) => void) => {
+    const channel = new Channel<ListenEvent>();
+    channel.onmessage = onEvent;
+    return call<void>("listen_start", { locale, onEvent: channel });
+  },
+  /** The user finished talking; the final text follows. */
+  listenStop: () => call<void>("listen_stop"),
+  listenCancel: () => call<void>("listen_cancel"),
   /** Streams one reply from Sharee or Nexa; resolves with the full text. */
   agentReply: (agent: "Sharee" | "Nexa", history: ChatTurn[], onEvent: (e: ReplyEvent) => void) => {
     const channel = new Channel<ReplyEvent>();

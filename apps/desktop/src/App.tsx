@@ -5,12 +5,15 @@ import { NeuralCore, NODE_COLORS } from "./components/NeuralCore";
 import { DataLinks } from "./components/DataLinks";
 import { LiveFace, type FaceAtlas, type Gaze, type Mood } from "./components/LiveFace";
 import { MemoryReview } from "./components/MemoryReview";
+import { VoiceSettings } from "./components/VoiceSettings";
 import { VideoFace, type ClipFaces, type ClipName, type ClipSet, type FaceBox } from "./components/VideoFace";
 import { MOOD_LABEL, TEMPERAMENT, usePresenceMood } from "./lib/presenceMood";
 import { CountUp, RollText, ScrambleText, SplitText, useCycle } from "./components/MotionText";
 import { capabilityLabel, formatBytes, inDesktop, ipc, type BrainStatus, type Capability, type CompletionResult, type MemorySummary, type MemoryView, type PermissionsView, type ProviderStatus, type SystemInfo, type UpdateStatus } from "./lib/ipc";
 import { useConversation, type Turn } from "./lib/conversation";
 import { usePersisted, useReducedMotion } from "./lib/store";
+import { DEFAULT_VOICE_PREFS, useSpeaker, useSystemVoices, type VoicePrefs } from "./lib/voice";
+import { useListening, type ListenPhase } from "./lib/listen";
 import shareeNeutral from "./assets/characters/sharee.webp";
 import nexaNeutral from "./assets/characters/nexa.webp";
 
@@ -162,7 +165,58 @@ export function App() {
     void ipc.memorySummary().then(setMemoryInfo);
     void ipc.memoriesRecent(12).then((items) => { if (items) setMemories(items); });
   }, []);
-  const convo = useConversation(refreshMemory);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [voicePrefs, setVoicePrefs] = usePersisted<VoicePrefs>("voice", DEFAULT_VOICE_PREFS);
+  const voices = useSystemVoices();
+  const [voiceNote, setVoiceNote] = useState<string | null>(null);
+  const missingSaid = useRef(new Set<string>());
+  // The waveform under each of them follows real sound only: their spoken words, or your voice while you talk.
+  const pulse = useCallback((who: Agent) => {
+    const el = document.querySelector<HTMLElement>(`.presence.${who.toLowerCase()} .wave`);
+    if (!el) return;
+    el.style.setProperty("--lvl", "1");
+    window.setTimeout(() => el.style.setProperty("--lvl", "0.35"), 140);
+  }, []);
+  const micLevel = useCallback((v: number) => {
+    for (const el of document.querySelectorAll<HTMLElement>(".presence .wave, .dock .mic")) el.style.setProperty("--lvl", v.toFixed(2));
+  }, []);
+  const speaker = useSpeaker(voicePrefs, voices, pulse, (lang) => {
+    if (missingSaid.current.has(lang)) return;
+    missingSaid.current.add(lang);
+    setVoiceNote(`This Mac has no ${lang === "ur" ? "Urdu" : "Hindi"} voice, so those sentences are not read aloud. Add one in System Settings → Accessibility → Spoken Content.`);
+  });
+  const convo = useConversation(refreshMemory, speaker.feed);
+  const [heard, setHeard] = useState<{ text: string; at: number }>({ text: "", at: 0 });
+  const listening = useListening({
+    locale: voicePrefs.listenLocale,
+    autoSend: voicePrefs.autoSend,
+    onHeard: (text) => setHeard({ text, at: performance.now() }),
+    onFinal: (text) => {
+      if (voicePrefs.autoSend && brain?.ready && !convo.busy) {
+        setHeard({ text: "", at: performance.now() });
+        setSentAt(performance.now());
+        void convo.send(text);
+      } else {
+        setHeard({ text, at: performance.now() });
+      }
+    },
+    onLevel: micLevel,
+  });
+  const hearing = listening.phase === "listening" || listening.phase === "finishing";
+  const micGranted = !!perms && !perms.stopped && perms.items.some((i) => i.capability === "Microphone" && i.granted);
+  const talk = useCallback(async () => {
+    if (listening.phase !== "idle") { listening.stop(); return; }
+    speaker.stop();
+    setVoiceNote(null);
+    listening.clearError();
+    if (!micGranted) {
+      setVoiceNote(perms?.stopped
+        ? "Emergency stop is on. Resume in Awareness & System to use the microphone."
+        : "Microphone is off in Nexonic AI.");
+      return;
+    }
+    await listening.start();
+  }, [listening, speaker, micGranted, perms]);
 
   const nodes = useMemo(
     () =>
@@ -216,7 +270,7 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((p) => !p); }
-      if (e.key === "Escape") { setPalette(false); setNode(null); setAboutOpen(false); setProvidersOpen(false); setIntelOpen(false); setMemOpen(false); }
+      if (e.key === "Escape") { setPalette(false); setNode(null); setAboutOpen(false); setProvidersOpen(false); setIntelOpen(false); setMemOpen(false); setVoiceOpen(false); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -226,6 +280,8 @@ export function App() {
   // Real states only: offline until a brain is ready, then driven by actual replies.
   const stateOf = (who: Agent): PresenceState =>
     !brain?.ready ? "offline"
+    : speaker.talking === who ? "speaking"
+    : hearing ? "listening"
     : convo.speaking === who ? "speaking"
     : convo.waiting === who ? "thinking"
     : convo.busy ? "listening"
@@ -233,7 +289,7 @@ export function App() {
   const activeMode = MODES.find((m) => m.id === mode) ?? MODES[0]!;
   const coreFocus = hoverNode ?? node;
   // Real agent activity arrives with the agent runtimes (M16); cursor play on the core is not activity.
-  const coreActivity = convo.busy ? 1 : 0;
+  const coreActivity = convo.busy || speaker.talking || hearing ? 1 : 0;
   const presence = usePresenceMood({
     draft,
     sentAt,
@@ -249,7 +305,7 @@ export function App() {
     const t = window.setTimeout(() => setQuiet(true), 6000);
     return () => window.clearTimeout(t);
   }, [draft, sentAt]);
-  const chatting = usePartnerChat(PARTNER_CHAT && quiet && !convo.busy && convo.turns.length === 0, reduced);
+  const chatting = usePartnerChat(PARTNER_CHAT && quiet && !convo.busy && !speaker.talking && !hearing && convo.turns.length === 0, reduced);
   const clipWant: ClipName = chatting ? "chat" : "idle";
 
   return (
@@ -274,6 +330,7 @@ export function App() {
             clip={clipWant}
             reduced={reduced}
             onGreet={() => setGreetAt((g) => ({ ...g, Sharee: performance.now() }))}
+            onVoice={() => setVoiceOpen(true)}
           />
           <div className="core" data-active={coreActivity > 0}>
             <NeuralCore motion={motion} reduced={reduced} activity={coreActivity} focus={coreFocus} />
@@ -331,6 +388,7 @@ export function App() {
             clip={clipWant}
             reduced={reduced}
             onGreet={() => setGreetAt((g) => ({ ...g, Nexa: performance.now() }))}
+            onVoice={() => setVoiceOpen(true)}
           />
           <nav className="modes" aria-label="Workspace mode" ref={modesRef}>
             <span className="mode-ink" aria-hidden="true" />
@@ -345,7 +403,7 @@ export function App() {
           {activeMode.panels.map((p) => (
             <div key={`${mode}-${p}`} className="panel-slot">
               {p === "focus" && <FocusPanel />}
-              {p === "collab" && <CollabPanel turns={convo.turns} busy={convo.busy} ready={!!brain?.ready} onStop={convo.stop} onClear={convo.clear} onIntel={() => setIntelOpen(true)} />}
+              {p === "collab" && <CollabPanel turns={convo.turns} busy={convo.busy || !!speaker.talking} ready={!!brain?.ready} onStop={() => { convo.stop(); speaker.stop(); }} onClear={convo.clear} onIntel={() => setIntelOpen(true)} />}
               {p === "memory" && (
                 <MemoryPanel
                   info={memoryInfo}
@@ -370,7 +428,20 @@ export function App() {
           ready={!!brain?.ready}
           busy={convo.busy}
           onIntel={() => setIntelOpen(true)}
-          onSend={(text) => { setSentAt(performance.now()); void convo.send(text); }}
+          onSend={(text) => { speaker.stop(); setSentAt(performance.now()); void convo.send(text); }}
+          heard={heard}
+          mic={listening.phase}
+          onMic={() => void talk()}
+          micNote={listening.error ?? voiceNote}
+          micOff={!micGranted && !perms?.stopped}
+          onMicOn={() => {
+            void ipc.setPermission("Microphone", true).then((p) => {
+              setPerms(p);
+              setVoiceNote(null);
+              void listening.start();
+            });
+          }}
+          onVoice={() => setVoiceOpen(true)}
         />
       </main>
       {node && <Inspector node={nodes.find((n) => n.id === node)!} onClose={() => setNode(null)} />}
@@ -380,6 +451,7 @@ export function App() {
           onSection={(s) => { setSection(s); setPalette(false); if (s === "settings") setAboutOpen(true); if (s === "intelligence") setIntelOpen(true); if (s === "memory") setMemOpen(true); }}
           onMode={(m) => { setMode(m); setPalette(false); }}
           onAbout={() => { setPalette(false); setAboutOpen(true); }}
+          onVoice={() => { setPalette(false); setVoiceOpen(true); }}
         />
       )}
       {providersOpen && (
@@ -393,6 +465,19 @@ export function App() {
         <MemoryReview
           onChanged={refreshMemory}
           onClose={() => { setMemOpen(false); setSection("presence"); }}
+        />
+      )}
+      {voiceOpen && (
+        <VoiceSettings
+          prefs={voicePrefs}
+          onPrefs={setVoicePrefs}
+          voices={voices}
+          lang={speaker.lang}
+          listen={listening.status}
+          onRefreshListen={listening.refresh}
+          micGranted={micGranted}
+          onPreview={speaker.preview}
+          onClose={() => setVoiceOpen(false)}
         />
       )}
       {intelOpen && (
@@ -563,6 +648,7 @@ function Presence({
   clip,
   reduced,
   onGreet,
+  onVoice,
 }: {
   name: Agent;
   side: "left" | "right";
@@ -572,6 +658,7 @@ function Presence({
   clip: ClipName;
   reduced: boolean;
   onGreet: () => void;
+  onVoice: () => void;
 }) {
   const video = CLIPS[name];
   const live = video !== null || ATLAS[name] !== null;
@@ -628,11 +715,11 @@ function Presence({
           <ScrambleText text={statusTag} delay={400} className="mono" />
         </p>
         <div className="voice">
-          {side === "left" && <button className="mic-sm" disabled aria-label={`${name} voice (microphone off)`}><Icon name="mic" size={16} /></button>}
+          {side === "left" && <button className="mic-sm" onClick={onVoice} title={`${name}'s voice`} aria-label={`${name}'s voice settings`}><Icon name="wave" size={16} /></button>}
           <div className="wave" data-live={liveMotion} aria-hidden="true">
             {WAVE.map((h, i) => <i key={i} style={{ height: `${h + 2}px`, ["--wi" as string]: i }} />)}
           </div>
-          {side === "right" && <button className="mic-sm" disabled aria-label={`${name} voice (microphone off)`}><Icon name="mic" size={16} /></button>}
+          {side === "right" && <button className="mic-sm" onClick={onVoice} title={`${name}'s voice`} aria-label={`${name}'s voice settings`}><Icon name="wave" size={16} /></button>}
         </div>
       </div>
     </div>
@@ -983,15 +1070,40 @@ function Dock({
   ready,
   busy,
   onIntel,
+  heard,
+  mic,
+  onMic,
+  micNote,
+  micOff,
+  onMicOn,
+  onVoice,
 }: {
   onDraft: (text: string) => void;
   onSend: (text: string) => void;
   ready: boolean;
   busy: boolean;
   onIntel: () => void;
+  /** Words recognised while the user talks (or the finished phrase to review). */
+  heard: { text: string; at: number };
+  mic: ListenPhase;
+  onMic: () => void;
+  micNote: string | null;
+  /** Microphone is off in the app's own permissions. */
+  micOff: boolean;
+  onMicOn: () => void;
+  onVoice: () => void;
 }) {
   const [text, setText] = useState("");
   const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!heard.at) return;
+    setText(heard.text);
+    onDraft(heard.text);
+  }, [heard, onDraft]);
+  const micLabel = mic === "listening" ? "Listening · click when you are done"
+    : mic === "starting" ? "Starting the microphone…"
+    : mic === "finishing" ? "Finishing what you said…"
+    : "Talk to Sharee and Nexa";
   const hint = useCycle(["Talk to Sharee, Nexa, or both…", "Ask Nexa to plan your morning…", "Ask Sharee to review your project…", "Ask both to debate an idea…"], 4200);
   return (
     <footer className="dock">
@@ -1009,7 +1121,7 @@ function Dock({
             <input value={text} onChange={(e) => { setText(e.target.value); onDraft(e.target.value); setNote(null); }} aria-label="Message to Sharee and Nexa" />
             {!text && <span className="talk-hint" aria-hidden="true"><RollText value={hint} /></span>}
           </span>
-          <button type="button" className="mic" aria-label="Voice (microphone permission off)" disabled><Icon name="mic" size={22} /></button>
+          <button type="button" className="mic" data-state={mic} aria-pressed={mic !== "idle"} aria-label={micLabel} title={micLabel} onClick={onMic}><Icon name="mic" size={22} /></button>
         </form>
         <button className="focus-btn" disabled aria-label="Point at something on screen (arrives with screen awareness)"><Icon name="crosshair" size={22} /></button>
       </div>
@@ -1019,6 +1131,13 @@ function Dock({
         ))}
       </div>
       {note && <p className="dock-note" role="status">{note} <button className="link" onClick={() => { setNote(null); onIntel(); }}>Open Intelligence</button></p>}
+      {!note && micNote && (
+        <p className="dock-note" role="status">{micNote}{" "}
+          {micOff
+            ? <button className="link" onClick={onMicOn}>Turn on the microphone</button>
+            : <button className="link" onClick={onVoice}>Open Voice</button>}
+        </p>
+      )}
     </footer>
   );
 }
@@ -1097,16 +1216,19 @@ function CommandPalette({
   onSection,
   onMode,
   onAbout,
+  onVoice,
 }: {
   onClose: () => void;
   onSection: (s: Section) => void;
   onMode: (m: Mode) => void;
   onAbout: () => void;
+  onVoice: () => void;
 }) {
   const [q, setQ] = useState("");
   const items = [
     ...NAV.map((n) => ({ key: `s-${n.id}`, label: `Go to ${n.title}`, run: () => onSection(n.id) })),
     ...MODES.map((m) => ({ key: `m-${m.id}`, label: `Switch to ${m.label}`, run: () => onMode(m.id) })),
+    { key: "voice", label: "Voice: how Sharee and Nexa sound and listen", run: onVoice },
     { key: "about-updates", label: "About Nexonic AI & Check Updates", run: onAbout },
   ].filter((i) => i.label.toLowerCase().includes(q.toLowerCase()));
   return (

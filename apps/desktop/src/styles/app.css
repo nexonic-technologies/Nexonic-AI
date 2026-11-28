@@ -247,6 +247,10 @@ button:disabled { cursor: default; }
 .wave { display: flex; align-items: center; gap: 2px; height: 14px; }
 .wave i { width: 2px; max-height: 13px; border-radius: 2px; background: rgb(var(--rgb) / 0.55); opacity: 0.55; transition: height 120ms linear, opacity var(--dur-base); }
 .wave[data-live="true"] i { opacity: 1; animation: wave-dance 900ms ease-in-out infinite alternate; animation-delay: calc(var(--wi, 0) * 45ms); }
+/* Live only for real sound: its height follows their spoken words or your voice (--lvl, 0–1). */
+.wave[data-live="true"] { transform: scaleY(calc(0.3 + var(--lvl, 0.6) * 0.9)); transition: transform 120ms var(--ease-out); }
+.mic-sm { cursor: pointer; transition: border-color var(--dur-base), background var(--dur-base); }
+.mic-sm:hover { border-color: rgb(var(--rgb) / 0.6); background: rgb(var(--rgb) / 0.14); }
 @keyframes wave-dance {
   0% { transform: scaleY(0.45); }
   100% { transform: scaleY(1.15); }
@@ -379,6 +383,11 @@ button:disabled { cursor: default; }
 .talk input { flex: 1; height: 100%; border: 0; background: transparent; outline: none; font: 400 16px/1 var(--font-sans); user-select: text; }
 .mic { position: relative; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; color: #fff; background: radial-gradient(circle, #1a1410, #0b0f14); box-shadow: inset 0 0 0 2px rgb(var(--nexa-rgb) / 0.8), 0 0 18px rgb(var(--nexa-rgb) / 0.5); }
 .mic::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 1px solid rgb(var(--nexa-rgb) / 0.4); animation: halo 3.2s var(--ease-out) infinite; }
+.mic { cursor: pointer; transition: box-shadow var(--dur-base), background var(--dur-base); }
+/* While listening the ring grows with your voice; nothing moves when you are silent. */
+.mic[data-state="listening"], .mic[data-state="finishing"], .mic[data-state="starting"] { background: radial-gradient(circle, rgb(var(--nexa-rgb) / 0.55), #1a1410); box-shadow: inset 0 0 0 2px rgb(var(--nexa-rgb)), 0 0 calc(14px + var(--lvl, 0) * 26px) rgb(var(--nexa-rgb) / 0.75); }
+.mic[data-state="listening"]::after { animation: none; transform: scale(calc(1 + var(--lvl, 0) * 0.45)); opacity: calc(0.35 + var(--lvl, 0) * 0.65); transition: transform 90ms linear, opacity 90ms linear; }
+.mic[data-state="finishing"]::after, .mic[data-state="starting"]::after { animation: halo 1.2s var(--ease-out) infinite; }
 .focus-btn { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; border: 1px solid var(--line-strong); background: rgb(255 255 255 / 0.03); }
 .quick { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 22px; background: rgb(255 255 255 / 0.03); border: 1px solid var(--line-strong); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07); }
 .quick-btn { display: flex; align-items: center; gap: 9px; height: 52px; padding: 0 16px; border-radius: 14px; border: 1px solid var(--line-strong); background: rgb(255 255 255 / 0.03); font: 500 14px/1 var(--font-sans); transition: transform var(--dur-base) var(--spring), border-color var(--dur-base); }
@@ -660,3 +669,17 @@ html[data-theme="light"] .stage .modes { margin-bottom: var(--sp-2); }
 .memrev-edit { display: flex; flex-direction: column; gap: 6px; }
 .memrev-edit textarea { width: 100%; resize: vertical; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line-strong); background: rgb(0 0 0 / 0.25); color: var(--text); font: 13px/1.45 var(--font-sans); }
 .memrev-edit .memrev-actions { justify-content: flex-end; }
+
+/* Voice settings */
+.voice-row { display: grid; grid-template-columns: 76px 1fr auto; gap: 12px; align-items: center; padding: 6px 2px; }
+.voice-row.wide { grid-template-columns: 76px 1fr; }
+.voice-row b { font: 600 13px/1.3 var(--font-sans); }
+.voice-row.sharee b { color: var(--sharee); }
+.voice-row.nexa b { color: var(--nexa); }
+.voice-row select, .voice-row input[type="range"] { min-width: 0; width: 100%; }
+.voice-row select { height: 34px; padding: 0 10px; border-radius: var(--r-control); border: 1px solid var(--line-strong); background: rgb(0 0 0 / 0.2); color: var(--text); font: 400 13px/1 var(--font-sans); }
+[data-theme="light"] .voice-row select { background: var(--bg); }
+.voice-row .secondary { display: inline-flex; align-items: center; gap: 6px; }
+.voice-row small { font: 500 12px/1 var(--font-mono); color: var(--text-muted); min-width: 44px; text-align: right; }
+.voice-meta { font-size: 12.5px; }
+.voice-dialog > small.muted { display: block; font: var(--text-body-sm); color: var(--text-faint); }
