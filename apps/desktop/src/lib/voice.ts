@@ -1,15 +1,31 @@
-/** Sharee and Nexa speak their replies with the voices installed on this Mac
- *  (macOS speech synthesis through the web view; offline, nothing is sent
- *  anywhere). Replies are spoken sentence by sentence while they stream in.
+/** Sharee and Nexa speak their replies, sentence by sentence while they
+ *  stream in. Engines:
+ *  - "kokoro": natural voices on this Mac (Kokoro-82M via the bundled helper; default);
+ *  - "elevenlabs" / "openai": the most human voices, with the user's own key
+ *    (only the reply's text goes to that provider);
+ *  - "system": the voices built into macOS.
  *  Nothing is spoken that the brain did not write. */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { inDesktop, ipc } from "./ipc";
+
+export type VoiceEngine = "kokoro" | "elevenlabs" | "openai" | "system";
+/** Default voices per engine: Sharee a man's voice, Nexa a woman's (personas.json). */
+export const ENGINE_DEFAULTS: Record<Exclude<VoiceEngine, "system">, Record<"Sharee" | "Nexa", string>> = {
+  kokoro: { Sharee: "16", Nexa: "3" },
+  openai: { Sharee: "ash", Nexa: "coral" },
+  elevenlabs: { Sharee: "", Nexa: "" },
+};
 
 export type Agent = "Sharee" | "Nexa";
 
 export interface VoicePrefs {
   /** Read replies aloud. */
   speak: boolean;
+  /** Which voices speak. */
+  engine: VoiceEngine;
+  /** Chosen voice per engine and agent (Kokoro speaker id, ElevenLabs voice id, OpenAI voice name). */
+  engineVoice: Partial<Record<VoiceEngine, Partial<Record<Agent, string>>>>;
   /** Chosen system voice per agent (voiceURI); empty = picked automatically. */
   voice: Partial<Record<Agent, string>>;
   /** Speaking rate, 0.8–1.3. */
@@ -20,7 +36,17 @@ export interface VoicePrefs {
   autoSend: boolean;
 }
 
-export const DEFAULT_VOICE_PREFS: VoicePrefs = { speak: true, voice: {}, rate: 1, listenLocale: null, autoSend: true };
+export const DEFAULT_VOICE_PREFS: VoicePrefs = { speak: true, engine: "kokoro", engineVoice: {}, voice: {}, rate: 1, listenLocale: null, autoSend: true };
+
+/** Prefs saved by an older version get the new fields. */
+export function withDefaults(p: Partial<VoicePrefs> | null | undefined): VoicePrefs {
+  return { ...DEFAULT_VOICE_PREFS, ...(p ?? {}), engineVoice: { ...(p?.engineVoice ?? {}) } };
+}
+
+/** The voice id an agent uses with a cloud or on-Mac engine. */
+export function engineVoiceFor(prefs: VoicePrefs, engine: Exclude<VoiceEngine, "system">, agent: Agent): string {
+  return prefs.engineVoice[engine]?.[agent] || ENGINE_DEFAULTS[engine][agent];
+}
 
 export const canSpeak = (): boolean =>
   typeof window !== "undefined" && "speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined";
@@ -123,30 +149,63 @@ export function takeSentences(buffer: string): [string[], string] {
 }
 
 type Reply = { agent: Agent; consumed: number; rest: string };
+type Clip = { agent: Agent; text: string; gen: number; audio?: Promise<ArrayBuffer | null> };
+
+let audioCtx: AudioContext | null = null;
+function analyserFor(el: HTMLAudioElement): AnalyserNode | null {
+  try {
+    audioCtx ??= new AudioContext();
+    const src = audioCtx.createMediaElementSource(el);
+    const an = audioCtx.createAnalyser();
+    an.fftSize = 512;
+    src.connect(an);
+    an.connect(audioCtx.destination);
+    void audioCtx.resume();
+    return an;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Speaks streamed replies in order. `talking` is the agent whose voice is
- * actually playing (from the synthesiser's own start/end events), `onWord`
- * fires on every spoken word, `onMissing` when a sentence is in a language
- * this Mac has no voice for (it is then not read).
+ * actually playing; `onLevel(agent, 0–1)` follows the real sound (or each
+ * spoken word with the Mac's voices); `onMissing` reports a sentence in a
+ * language no available voice can read; `onError` reports an engine problem
+ * (the sentence is then skipped).
  */
-export function useSpeaker(prefs: VoicePrefs, voices: SpeechSynthesisVoice[], onWord: (agent: Agent) => void, onMissing: (lang: string) => void) {
+export function useSpeaker(
+  prefs: VoicePrefs,
+  voices: SpeechSynthesisVoice[],
+  onLevel: (agent: Agent, level: number) => void,
+  onMissing: (lang: string) => void,
+  onError?: (message: string) => void,
+  engineReady?: (engine: VoiceEngine) => boolean,
+) {
   const [talking, setTalking] = useState<Agent | null>(null);
   const replies = useRef(new Map<number, Reply>());
   const pending = useRef(0);
   const generation = useRef(0);
+  const queue = useRef<Clip[]>([]);
+  const playing = useRef<HTMLAudioElement | null>(null);
   const prefsRef = useRef(prefs);
   const voicesRef = useRef(voices);
-  const cb = useRef({ onWord, onMissing });
+  const cb = useRef({ onLevel, onMissing, onError, engineReady });
   prefsRef.current = prefs;
   voicesRef.current = voices;
-  cb.current = { onWord, onMissing };
+  cb.current = { onLevel, onMissing, onError, engineReady };
 
   const lang = useMemo(() => (typeof navigator !== "undefined" ? navigator.language : "en-US") || "en-US", []);
 
-  const say = useCallback((agent: Agent, sentence: string) => {
-    const text = speakable(sentence);
-    if (!text || !canSpeak()) return;
+  /** The engine in use: the chosen one if this build/key has it, else the Mac's voices. */
+  const engineNow = (): VoiceEngine => {
+    const e = prefsRef.current.engine;
+    if (e === "system" || !inDesktop()) return "system";
+    return cb.current.engineReady?.(e) === false ? "system" : e;
+  };
+
+  const sayMac = useCallback((agent: Agent, text: string) => {
+    if (!canSpeak()) return;
     const p = prefsRef.current;
     const script = scriptLang(text);
     let voice = resolveVoice(agent, p, voicesRef.current, lang);
@@ -167,7 +226,11 @@ export function useSpeaker(prefs: VoicePrefs, voices: SpeechSynthesisVoice[], on
     const gen = generation.current;
     pending.current += 1;
     u.onstart = () => { if (gen === generation.current) setTalking(agent); };
-    u.onboundary = (e) => { if (gen === generation.current && e.name !== "sentence") cb.current.onWord(agent); };
+    u.onboundary = (e) => {
+      if (gen !== generation.current || e.name === "sentence") return;
+      cb.current.onLevel(agent, 1);
+      window.setTimeout(() => cb.current.onLevel(agent, 0.35), 140);
+    };
     const done = () => {
       if (gen !== generation.current) return;
       pending.current = Math.max(0, pending.current - 1);
@@ -178,9 +241,76 @@ export function useSpeaker(prefs: VoicePrefs, voices: SpeechSynthesisVoice[], on
     window.speechSynthesis.speak(u);
   }, [lang]);
 
+  const fetchAudio = (clip: Clip): Promise<ArrayBuffer | null> => {
+    const engine = engineNow() as Exclude<VoiceEngine, "system">;
+    const voice = engineVoiceFor(prefsRef.current, engine, clip.agent);
+    return ipc.voiceSay(engine, voice, clip.agent, clip.text, prefsRef.current.rate).catch((err) => {
+      if (clip.gen === generation.current) cb.current.onError?.(String(err));
+      return null;
+    });
+  };
+
+  /** Plays queued sentences one after another, fetching the next while one plays. */
+  const pump = useCallback(async () => {
+    if (playing.current) return;
+    const clip = queue.current[0];
+    if (!clip) {
+      setTalking(null);
+      return;
+    }
+    clip.audio ??= fetchAudio(clip);
+    const next = queue.current[1];
+    if (next && !next.audio) next.audio = fetchAudio(next);
+    const bytes = await clip.audio;
+    if (clip.gen !== generation.current) return;
+    queue.current.shift();
+    if (!bytes) { void pump(); return; }
+    const url = URL.createObjectURL(new Blob([bytes]));
+    const el = new Audio(url);
+    playing.current = el;
+    const an = analyserFor(el);
+    const buf = an ? new Uint8Array(an.fftSize) : null;
+    let raf = 0;
+    const meter = () => {
+      if (!an || !buf) return;
+      an.getByteTimeDomainData(buf);
+      let sum = 0;
+      for (const b of buf) sum += ((b - 128) / 128) ** 2;
+      const rms = Math.sqrt(sum / buf.length);
+      cb.current.onLevel(clip.agent, Math.min(1, rms * 4));
+      raf = requestAnimationFrame(meter);
+    };
+    const finish = () => {
+      cancelAnimationFrame(raf);
+      URL.revokeObjectURL(url);
+      if (playing.current === el) playing.current = null;
+      cb.current.onLevel(clip.agent, 0);
+      if (clip.gen === generation.current) void pump();
+    };
+    el.onplay = () => { if (clip.gen === generation.current) setTalking(clip.agent); meter(); };
+    el.onended = finish;
+    el.onerror = finish;
+    void el.play().catch(finish);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const say = useCallback((agent: Agent, sentence: string) => {
+    const text = speakable(sentence);
+    if (!text) return;
+    const engine = engineNow();
+    // Kokoro reads English; other scripts go to the Mac's voice for that language.
+    if (engine === "system" || (engine === "kokoro" && scriptLang(text))) {
+      sayMac(agent, text);
+      return;
+    }
+    queue.current.push({ agent, text, gen: generation.current });
+    void pump();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sayMac, pump]);
+
   /** Feed the reply text so far; `done` when the reply is complete. */
   const feed = useCallback((agent: Agent, id: number, text: string, done: boolean) => {
-    if (!prefsRef.current.speak || !canSpeak()) return;
+    if (!prefsRef.current.speak) return;
     // Speech must never break the conversation: a failure here only skips the sentence.
     const sayOne = (s: string) => {
       try {
@@ -207,29 +337,46 @@ export function useSpeaker(prefs: VoicePrefs, voices: SpeechSynthesisVoice[], on
     generation.current += 1;
     pending.current = 0;
     replies.current.clear();
+    queue.current = [];
+    if (playing.current) {
+      playing.current.pause();
+      playing.current = null;
+    }
     if (canSpeak()) window.speechSynthesis.cancel();
     setTalking(null);
   }, []);
 
-  /** Plays a short sample of a voice (Voice settings). */
-  const preview = useCallback((agent: Agent, voice: SpeechSynthesisVoice | null) => {
-    if (!canSpeak()) return;
+  /** Plays a short sample (Voice settings). `voice`: a Mac voice, or an engine voice id. */
+  const preview = useCallback((agent: Agent, engine: VoiceEngine, voice: SpeechSynthesisVoice | string | null) => {
     stop();
-    const u = new SpeechSynthesisUtterance(agent === "Sharee"
+    const line = agent === "Sharee"
       ? "Hi, I'm Sharee. This is how I'll sound when I answer you."
-      : "Hi, I'm Nexa. This is how I'll sound when I answer you.");
-    if (voice) {
-      u.voice = voice;
-      u.lang = voice.lang;
+      : "Hi, I'm Nexa. This is how I'll sound when I answer you.";
+    if (engine === "system" || typeof voice !== "string") {
+      if (!canSpeak()) return;
+      const u = new SpeechSynthesisUtterance(line);
+      if (voice && typeof voice !== "string") {
+        u.voice = voice;
+        u.lang = voice.lang;
+      }
+      u.rate = Math.min(1.3, Math.max(0.8, prefsRef.current.rate));
+      const gen = generation.current;
+      u.onstart = () => { if (gen === generation.current) setTalking(agent); };
+      u.onend = u.onerror = () => { if (gen === generation.current) setTalking(null); };
+      window.speechSynthesis.speak(u);
+      return;
     }
-    u.rate = Math.min(1.3, Math.max(0.8, prefsRef.current.rate));
     const gen = generation.current;
-    u.onstart = () => { if (gen === generation.current) setTalking(agent); };
-    u.onboundary = () => { if (gen === generation.current) cb.current.onWord(agent); };
-    u.onend = u.onerror = () => { if (gen === generation.current) setTalking(null); };
-    window.speechSynthesis.speak(u);
-  }, [stop]);
+    const clip: Clip = {
+      agent,
+      text: line,
+      gen,
+      audio: ipc.voiceSay(engine, voice, agent, line, prefsRef.current.rate).catch((err) => { cb.current.onError?.(String(err)); return null; }),
+    };
+    queue.current.push(clip);
+    void pump();
+  }, [stop, pump]);
 
   useEffect(() => stop, [stop]);
-  return { talking, feed, stop, preview, lang };
+  return { talking, feed, stop, preview, lang, engine: engineNow };
 }

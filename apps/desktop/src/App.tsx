@@ -12,10 +12,10 @@ import { useCustomAvatars } from "./lib/avatars";
 import { VideoFace, type ClipFaces, type ClipName, type ClipSet, type FaceBox } from "./components/VideoFace";
 import { MOOD_LABEL, TEMPERAMENT, usePresenceMood } from "./lib/presenceMood";
 import { CountUp, RollText, ScrambleText, SplitText, useCycle } from "./components/MotionText";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type ContextText, type FoundFile, type BrainStatus, type Capability, type CompletionResult, type MemorySummary, type MemoryView, type PermissionsView, type ProviderStatus, type SystemInfo, type UpdateStatus } from "./lib/ipc";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type VoiceStatus, type ContextText, type FoundFile, type BrainStatus, type Capability, type CompletionResult, type MemorySummary, type MemoryView, type PermissionsView, type ProviderStatus, type SystemInfo, type UpdateStatus } from "./lib/ipc";
 import { useConversation, type Turn } from "./lib/conversation";
 import { usePersisted, useReducedMotion } from "./lib/store";
-import { DEFAULT_VOICE_PREFS, useSpeaker, useSystemVoices, type VoicePrefs } from "./lib/voice";
+import { DEFAULT_VOICE_PREFS, useSpeaker, useSystemVoices, withDefaults, type VoicePrefs } from "./lib/voice";
 import { useListening, type ListenPhase } from "./lib/listen";
 import shareeNeutral from "./assets/characters/sharee.webp";
 import nexaNeutral from "./assets/characters/nexa.webp";
@@ -170,7 +170,10 @@ export function App() {
     void ipc.memoriesRecent(12).then((items) => { if (items) setMemories(items); });
   }, []);
   const [voiceOpen, setVoiceOpen] = useState(false);
-  const [voicePrefs, setVoicePrefs] = usePersisted<VoicePrefs>("voice", DEFAULT_VOICE_PREFS);
+  const [storedVoicePrefs, setVoicePrefs] = usePersisted<VoicePrefs>("voice", DEFAULT_VOICE_PREFS);
+  const voicePrefs = useMemo(() => withDefaults(storedVoicePrefs), [storedVoicePrefs]);
+  const [voiceStatus, setVoiceStatus] = useState<VoiceStatus | null>(null);
+  useEffect(() => { void ipc.voiceStatus().then(setVoiceStatus).catch(() => undefined); }, []);
   const voices = useSystemVoices();
   const avatars = useCustomAvatars();
   const [avatarsOpen, setAvatarsOpen] = useState(false);
@@ -195,20 +198,19 @@ export function App() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const missingSaid = useRef(new Set<string>());
   // The waveform under each of them follows real sound only: their spoken words, or your voice while you talk.
-  const pulse = useCallback((who: Agent) => {
-    const el = document.querySelector<HTMLElement>(`.presence.${who.toLowerCase()} .wave`);
-    if (!el) return;
-    el.style.setProperty("--lvl", "1");
-    window.setTimeout(() => el.style.setProperty("--lvl", "0.35"), 140);
+  const level = useCallback((who: Agent, v: number) => {
+    document.querySelector<HTMLElement>(`.presence.${who.toLowerCase()} .wave`)?.style.setProperty("--lvl", v.toFixed(2));
   }, []);
   const micLevel = useCallback((v: number) => {
     for (const el of document.querySelectorAll<HTMLElement>(".presence .wave, .dock .mic")) el.style.setProperty("--lvl", v.toFixed(2));
   }, []);
-  const speaker = useSpeaker(voicePrefs, voices, pulse, (lang) => {
+  const speaker = useSpeaker(voicePrefs, voices, level, (lang) => {
     if (missingSaid.current.has(lang)) return;
     missingSaid.current.add(lang);
     setNotice({ text: `This Mac has no ${lang === "ur" ? "Urdu" : "Hindi"} voice, so those sentences are not read aloud. Add one in System Settings → Accessibility → Spoken Content.` });
-  });
+  }, (message) => setNotice({ text: `The voice could not speak: ${message}`, action: { label: "Open Voice", run: () => setVoiceOpen(true) } }),
+  (engine) => engine === "system" || !voiceStatus || voiceStatus[engine].available);
+
   const permsRef = useRef(perms);
   permsRef.current = perms;
   const granted = (c: Capability, p = perms) => !!p && !p.stopped && p.items.some((i) => i.capability === c && i.granted);
@@ -626,6 +628,8 @@ export function App() {
           banterLocked={!perms || perms.stopped}
           onBanter={(on) => void ipc.setPermission("InterAgentCommunication", on).then(setPerms)}
           onPreview={speaker.preview}
+          status={voiceStatus}
+          onStatus={setVoiceStatus}
           onClose={() => setVoiceOpen(false)}
         />
       )}

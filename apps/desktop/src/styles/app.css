@@ -751,3 +751,6 @@ html[data-theme="light"] .stage .modes { margin-bottom: var(--sp-2); }
   .aware .pill { padding-block: 2px; }
   .aware .local { margin-top: 1px; padding-top: 3px; }
 }
+/* Voice engines */
+.engine-list { display: grid; gap: 6px; }
+.engine-list .brain-card > input[type="radio"] { margin-top: 3px; accent-color: var(--sharee); }
