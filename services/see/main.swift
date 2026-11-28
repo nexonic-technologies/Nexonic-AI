@@ -1,16 +1,21 @@
-// Nexonic AI screen helper: when the user asks, captures the window they were
-// working in (the frontmost window that is not Nexonic AI) once, reads its text
-// with Apple's Vision framework on the Mac, and prints one JSON line.
+// Nexonic AI context helper: when the user asks, reads something they chose
+// and prints one JSON line.
 //
-//   nexonic-see look <exclude-pid>
+//   nexonic-see look <exclude-pid>       the window they were working in: captured
+//                                        once, text read with Apple Vision
+//   nexonic-see selection <exclude-pid>  the text selected in that app (Accessibility)
+//   nexonic-see read <file>              the text of a document (txt, md, pdf, docx,
+//                                        rtf, html, …) with PDFKit / AppKit
 //
 // The picture is returned only as a small preview for the user to check; it is
 // never written to disk. Only the recognised text goes to Sharee and Nexa, and
 // only after the user sends it.
 
 import AppKit
+import ApplicationServices
 import CoreGraphics
 import Foundation
+import PDFKit
 import ScreenCaptureKit
 import Vision
 
@@ -31,6 +36,7 @@ func fail(_ message: String, code: String) -> Never {
 }
 
 struct Target {
+    let pid: pid_t
     let windowID: CGWindowID
     let app: String
     let title: String
@@ -50,7 +56,7 @@ func frontWindow(excluding excludePid: pid_t) -> Target? {
         else { continue }
         let app = w[kCGWindowOwnerName as String] as? String ?? "App"
         if app == "Window Server" || app == "Dock" { continue }
-        return Target(windowID: id, app: app, title: w[kCGWindowName as String] as? String ?? "")
+        return Target(pid: pid, windowID: id, app: app, title: w[kCGWindowName as String] as? String ?? "")
     }
     return nil
 }
@@ -129,16 +135,77 @@ func look(excludePid: pid_t) async {
     }
 }
 
+/// The text selected in the app the user was working in (needs Accessibility).
+func selection(excludePid: pid_t) -> Never {
+    let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+    guard AXIsProcessTrustedWithOptions(prompt) else {
+        fail("Allow Nexonic AI in System Settings → Privacy & Security → Accessibility, then try again.", code: "axDenied")
+    }
+    guard let target = frontWindow(excluding: excludePid) else {
+        fail("There is no other app on screen to read a selection from.", code: "noWindow")
+    }
+    let app = AXUIElementCreateApplication(target.pid)
+    var focused: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+          let element = focused, CFGetTypeID(element) == AXUIElementGetTypeID()
+    else {
+        fail("\(target.app) did not say what is selected. Select some text there and try again.", code: "noSelection")
+    }
+    var selected: CFTypeRef?
+    AXUIElementCopyAttributeValue(element as! AXUIElement, kAXSelectedTextAttribute as CFString, &selected)
+    let text = (selected as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    guard !text.isEmpty else {
+        fail("Nothing is selected in \(target.app). Select some text there and try again.", code: "noSelection")
+    }
+    let truncated = text.count > maxChars
+    emit(["type": "selection", "app": target.app, "title": target.title,
+          "text": truncated ? String(text.prefix(maxChars)) : text, "truncated": truncated])
+    exit(0)
+}
+
+/// The text of a document the user chose.
+func readFile(_ path: String) -> Never {
+    let url = URL(fileURLWithPath: path)
+    let ext = url.pathExtension.lowercased()
+    var text: String?
+    var pages: Int?
+    switch ext {
+    case "pdf":
+        if let doc = PDFDocument(url: url) {
+            pages = doc.pageCount
+            text = doc.string
+        }
+    case "txt", "md", "markdown", "csv", "tsv", "json", "log", "xml", "yaml", "yml":
+        text = (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .isoLatin1))
+    default:
+        // docx, doc, rtf, rtfd, odt, html, webarchive: AppKit's document readers.
+        text = (try? NSAttributedString(url: url, options: [:], documentAttributes: nil))?.string
+    }
+    guard let full = text?.trimmingCharacters(in: .whitespacesAndNewlines), !full.isEmpty else {
+        fail("No text could be read from this file. Scanned PDFs and images are not read yet.", code: "noText")
+    }
+    let truncated = full.count > maxChars
+    var out: [String: Any] = ["type": "file", "name": url.lastPathComponent,
+                              "text": truncated ? String(full.prefix(maxChars)) : full, "truncated": truncated]
+    if let pages { out["pages"] = pages }
+    emit(out)
+    exit(0)
+}
+
 let args = CommandLine.arguments
 switch args.count > 1 ? args[1] : "" {
 case "look":
     let pid = pid_t(args.count > 2 ? args[2] : "") ?? -1
     Task { await look(excludePid: pid) }
     dispatchMain()
+case "selection":
+    selection(excludePid: pid_t(args.count > 2 ? args[2] : "") ?? -1)
+case "read" where args.count > 2:
+    readFile(args[2])
 case "check":
     // Used by CI: the frameworks load and permission state can be read.
     emit(["type": "check", "screen": CGPreflightScreenCaptureAccess()])
 default:
-    FileHandle.standardError.write("usage: nexonic-see look <exclude-pid> | check\n".data(using: .utf8)!)
+    FileHandle.standardError.write("usage: nexonic-see look|selection <exclude-pid> | read <file> | check\n".data(using: .utf8)!)
     exit(2)
 }

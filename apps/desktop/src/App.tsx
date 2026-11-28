@@ -6,13 +6,13 @@ import { DataLinks } from "./components/DataLinks";
 import { LiveFace, type FaceAtlas, type Gaze, type Mood } from "./components/LiveFace";
 import { MemoryReview } from "./components/MemoryReview";
 import { VoiceSettings } from "./components/VoiceSettings";
-import { ScreenSheet } from "./components/ScreenSheet";
+import { ContextSheet, SearchSheet, WebsiteSheet, type PendingContext } from "./components/ContextSheet";
 import { AvatarsModal } from "./components/AvatarsModal";
 import { useCustomAvatars } from "./lib/avatars";
 import { VideoFace, type ClipFaces, type ClipName, type ClipSet, type FaceBox } from "./components/VideoFace";
 import { MOOD_LABEL, TEMPERAMENT, usePresenceMood } from "./lib/presenceMood";
 import { CountUp, RollText, ScrambleText, SplitText, useCycle } from "./components/MotionText";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type Seen, type BrainStatus, type Capability, type CompletionResult, type MemorySummary, type MemoryView, type PermissionsView, type ProviderStatus, type SystemInfo, type UpdateStatus } from "./lib/ipc";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type ContextText, type FoundFile, type BrainStatus, type Capability, type CompletionResult, type MemorySummary, type MemoryView, type PermissionsView, type ProviderStatus, type SystemInfo, type UpdateStatus } from "./lib/ipc";
 import { useConversation, type Turn } from "./lib/conversation";
 import { usePersisted, useReducedMotion } from "./lib/store";
 import { DEFAULT_VOICE_PREFS, useSpeaker, useSystemVoices, type VoicePrefs } from "./lib/voice";
@@ -120,6 +120,7 @@ const NODES: { id: Node; icon: IconName; pos: string; owner: string; status: str
 ];
 
 interface Task { id: string; text: string; done: boolean }
+type ContextKind = "screen" | "selection" | "file";
 /** A note above the message bar, with an optional action. */
 type Notice = { text: string; action?: { label: string; run: () => void } };
 
@@ -245,33 +246,68 @@ export function App() {
     await listening.start();
   }, [listening, speaker, micGranted, perms]);
 
-  // Look at my screen (Phase D): on request only, behind the Screen permission.
-  const [seen, setSeen] = useState<Seen | null>(null);
-  const [looking, setLooking] = useState(false);
-  const look = useCallback(async () => {
-    if (looking) return;
+  // Context (Phase D): only when the user asks, each behind its own switch in
+  // Awareness & System. The user sees and edits everything before it is sent.
+  const [ctx, setCtx] = useState<PendingContext | null>(null);
+  const [reading, setReading] = useState<ContextKind | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [webOpen, setWebOpen] = useState(false);
+  /** True when `cap` is on; otherwise a note offers to turn it on and try again. */
+  const need = (cap: Capability, name: string, retry: () => void): boolean => {
     setNotice(null);
-    if (!inDesktop()) { setNotice({ text: "Looking at the screen works in the desktop app." }); return; }
-    if (!granted("Screen")) {
-      setNotice(perms?.stopped
-        ? { text: "Emergency stop is on. Resume in Awareness & System to let them look at the screen." }
-        : { text: "Screen is off in Nexonic AI. They look only when you click this button.", action: { label: "Turn on Screen and look", run: () => {
-            void ipc.setPermission("Screen", true).then((p) => { setPerms(p); setNotice(null); window.setTimeout(() => void lookRef.current(), 0); });
-          } } });
-      return;
-    }
-    setLooking(true);
+    if (!inDesktop()) { setNotice({ text: "This works in the desktop app." }); return false; }
+    if (granted(cap)) return true;
+    setNotice(perms?.stopped
+      ? { text: "Emergency stop is on. Resume in Awareness & System first." }
+      : { text: `${name} is off in Nexonic AI. It is used only when you ask.`, action: { label: `Turn on ${name}`, run: () => {
+          void ipc.setPermission(cap, true).then((p) => { setPerms(p); setNotice(null); window.setTimeout(retry, 0); });
+        } } });
+    return false;
+  };
+  const fromText = (icon: IconName, title: string, c: ContextText): PendingContext => {
+    const source = c.label.replace(/^[^·]+·\s*/, "");
+    return { icon, title, source, label: c.label, text: c.text, truncated: c.truncated };
+  };
+  const readAs = async (kind: ContextKind, get: () => Promise<PendingContext | null>) => {
+    setReading(kind);
     try {
-      const s = await ipc.seeScreen();
-      if (s) setSeen(s);
+      const c = await get();
+      if (c) setCtx(c);
+      return true;
     } catch (err) {
       setNotice({ text: String(err) });
+      return false;
     } finally {
-      setLooking(false);
+      setReading(null);
     }
-  }, [looking, perms]);
-  const lookRef = useRef(look);
-  lookRef.current = look;
+  };
+  const actions = useRef({
+    look: () => {},
+    selection: () => {},
+    search: () => {},
+    website: () => {},
+  });
+  actions.current = {
+    look: () => {
+      if (!need("Screen", "Screen", () => actions.current.look())) return;
+      void readAs("screen", async () => {
+        const s = await ipc.seeScreen();
+        if (!s) return null;
+        const where = s.title ? `${s.app} — ${s.title}` : s.app;
+        return { icon: "crosshair", title: "Look at my screen", source: where, label: `Screen · ${where}`, text: s.text, truncated: s.truncated, preview: s.preview };
+      });
+    },
+    selection: () => {
+      if (!need("Applications", "Applications", () => actions.current.selection())) return;
+      void readAs("selection", async () => { const c = await ipc.contextSelection(); return c && fromText("apps", "Selected text", c); });
+    },
+    search: () => { if (need("FilesAndFolders", "Files & Folders", () => actions.current.search())) setSearchOpen(true); },
+    website: () => { if (need("WebsiteContext", "Website context", () => actions.current.website())) setWebOpen(true); },
+  };
+  const openFile = (file: File) => {
+    if (!need("FilesAndFolders", "Files & Folders", () => undefined)) return;
+    void readAs("file", async () => { const c = await ipc.contextFile(file); return c && fromText("file", "A file", c); });
+  };
   const activeBrain = brain?.active === "local" || !brain
     ? { name: `${brain?.local.name ?? "the brain"} on this Mac`, cloud: false }
     : { name: brain.providers.find((p) => p.id === brain.active)?.name ?? brain.active, cloud: true };
@@ -499,8 +535,9 @@ export function App() {
           mic={listening.phase}
           onMic={() => void talk()}
           notice={listening.error ? { text: listening.error, action: { label: "Open Voice", run: () => setVoiceOpen(true) } } : notice}
-          looking={looking}
-          onLook={() => void look()}
+          reading={reading}
+          onContext={(k) => actions.current[k]()}
+          onFile={openFile}
         />
       </main>
       {node && <Inspector node={nodes.find((n) => n.id === node)!} onClose={() => setNode(null)} />}
@@ -530,21 +567,40 @@ export function App() {
       {avatarsOpen && (
         <AvatarsModal status={avatars.status} onChanged={() => void avatars.refresh()} onClose={() => setAvatarsOpen(false)} />
       )}
-      {seen && (
-        <ScreenSheet
-          seen={seen}
+      {ctx && (
+        <ContextSheet
+          ctx={ctx}
           question={draft}
           brain={activeBrain.name}
           cloud={activeBrain.cloud}
-          onClose={() => setSeen(null)}
+          onClose={() => setCtx(null)}
           onAsk={(question, text) => {
-            const label = `Screen · ${seen.title ? `${seen.app} — ${seen.title}` : seen.app}`;
-            setSeen(null);
+            const label = ctx.label;
+            setCtx(null);
             if (!brain?.ready) { setNotice({ text: "Choose a brain in Intelligence to talk to Sharee and Nexa.", action: { label: "Open Intelligence", run: () => setIntelOpen(true) } }); return; }
             speaker.stop();
             setHeard({ text: "", at: performance.now() });
             setSentAt(performance.now());
             void convo.send(question, { label, text });
+          }}
+        />
+      )}
+      {searchOpen && (
+        <SearchSheet
+          onClose={() => setSearchOpen(false)}
+          onSearch={(q) => ipc.contextSearch(q)}
+          onOpen={(f: FoundFile) => {
+            setSearchOpen(false);
+            void readAs("file", async () => { const c = await ipc.contextOpenFound(f.path); return c && fromText("file", "A file", c); });
+          }}
+        />
+      )}
+      {webOpen && (
+        <WebsiteSheet
+          onClose={() => setWebOpen(false)}
+          onRead={async (url) => {
+            const c = await ipc.contextWebsite(url);
+            if (c) { setWebOpen(false); setCtx(fromText("world", "A website", c)); }
           }}
         />
       )}
@@ -1122,8 +1178,8 @@ function MemoryPanel({
   );
 }
 
-const AWARE: Capability[] = ["Camera", "Microphone", "Screen", "Applications", "FilesAndFolders"];
-const AWARE_ICON: Record<string, IconName> = { Camera: "camera", Microphone: "mic", Screen: "screen", Applications: "apps", FilesAndFolders: "folder" };
+const AWARE: Capability[] = ["Camera", "Microphone", "Screen", "Applications", "FilesAndFolders", "WebsiteContext"];
+const AWARE_ICON: Record<string, IconName> = { Camera: "camera", Microphone: "mic", Screen: "screen", Applications: "apps", FilesAndFolders: "folder", WebsiteContext: "world" };
 
 function AwarenessPanel({ perms, setPerms, sys }: { perms: PermissionsView | null; setPerms: (p: PermissionsView | null) => void; sys: SystemInfo | null }) {
   const granted = useMemo(() => new Map(perms?.items.map((i) => [i.capability, i.granted])), [perms]);
@@ -1164,8 +1220,9 @@ function Dock({
   mic,
   onMic,
   notice,
-  looking,
-  onLook,
+  reading,
+  onContext,
+  onFile,
 }: {
   onDraft: (text: string) => void;
   onSend: (text: string) => void;
@@ -1177,9 +1234,14 @@ function Dock({
   mic: ListenPhase;
   onMic: () => void;
   notice: Notice | null;
-  looking: boolean;
-  onLook: () => void;
+  /** Which context is being read right now. */
+  reading: ContextKind | null;
+  onContext: (k: "look" | "selection" | "search" | "website") => void;
+  onFile: (f: File) => void;
 }) {
+  const [menu, setMenu] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const pick = (k: "look" | "selection" | "search" | "website") => { setMenu(false); onContext(k); };
   const [text, setText] = useState("");
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
@@ -1210,13 +1272,28 @@ function Dock({
           </span>
           <button type="button" className="mic" data-state={mic} aria-pressed={mic !== "idle"} aria-label={micLabel} title={micLabel} onClick={onMic}><Icon name="mic" size={22} /></button>
         </form>
-        <button className="focus-btn" data-state={looking ? "looking" : "idle"} onClick={onLook} disabled={looking}
-          title={looking ? "Looking at your screen…" : "Look at my screen"} aria-label={looking ? "Looking at your screen" : "Look at my screen: Sharee and Nexa read the window you are working in, once"}>
-          <Icon name="crosshair" size={22} />
-        </button>
+        <div className="focus-wrap">
+          <button className="focus-btn" data-state={reading ? "looking" : "idle"} onClick={() => setMenu((m) => !m)} disabled={reading !== null}
+            aria-haspopup="menu" aria-expanded={menu}
+            title={reading ? "Reading…" : "Give them something to look at"} aria-label={reading ? "Reading what you chose" : "Give Sharee and Nexa something to look at"}>
+            <Icon name="crosshair" size={22} />
+          </button>
+          {menu && (
+            <div className="context-menu" role="menu" onMouseLeave={() => setMenu(false)}>
+              <button role="menuitem" onClick={() => pick("look")}><Icon name="screen" size={16} /><span><b>Look at my screen</b><small>The window you are working in, once</small></span></button>
+              <button role="menuitem" onClick={() => pick("selection")}><Icon name="apps" size={16} /><span><b>Selected text</b><small>What you selected in another app</small></span></button>
+              <button role="menuitem" onClick={() => { setMenu(false); fileRef.current?.click(); }}><Icon name="file" size={16} /><span><b>A file…</b><small>Text, PDF, Word, Markdown</small></span></button>
+              <button role="menuitem" onClick={() => pick("website")}><Icon name="world" size={16} /><span><b>A website…</b><small>Paste a link</small></span></button>
+            </div>
+          )}
+        </div>
+        <input ref={fileRef} type="file" hidden accept=".txt,.md,.markdown,.csv,.tsv,.json,.log,.xml,.yaml,.yml,.pdf,.docx,.doc,.rtf,.odt,.html,.htm"
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onFile(f); }} />
       </div>
       <div className="quick">
-        {([["folder", "Open File"], ["search", "Search"], ["spark", "Create"], ["play", "Automate"]] as [IconName, string][]).map(([i, l]) => (
+        <button className="quick-btn" data-spot onClick={() => fileRef.current?.click()} disabled={reading !== null} title="Give them a document to read"><Icon name="folder" size={20} />Open File</button>
+        <button className="quick-btn" data-spot onClick={() => pick("search")} disabled={reading !== null} title="Find a file with Spotlight"><Icon name="search" size={20} />Search</button>
+        {([["spark", "Create"], ["play", "Automate"]] as [IconName, string][]).map(([i, l]) => (
           <button key={l} className="quick-btn" data-spot disabled title="Arrives with its milestone"><Icon name={i} size={20} />{l}</button>
         ))}
       </div>

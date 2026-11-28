@@ -88,6 +88,15 @@ jobs:
         run: |
           scripts/build-helpers.sh
           apps/desktop/src-tauri/helpers/nexonic-see check
+      - name: Document reading (real files on the Mac runner)
+        run: |
+          D="$RUNNER_TEMP/docs"; mkdir -p "$D"; H=apps/desktop/src-tauri/helpers/nexonic-see
+          printf 'Nexonic test document\nLaunch in December\n' > "$D/t.txt"
+          textutil -convert docx "$D/t.txt" -output "$D/t.docx"
+          textutil -convert html "$D/t.txt" -output "$D/t.html"
+          check='import json,sys; d=json.loads(sys.stdin.readline()); assert d["type"]=="file" and "Nexonic test document" in d["text"], d; print("read:", d["name"], d.get("pages","-"), repr(d["text"][:40]))'
+          for f in t.txt t.docx t.html; do "$H" read "$D/$f" | python3 -c "$check"; done
+          if cupsfilter "$D/t.txt" > "$D/t.pdf" 2>/dev/null && [ -s "$D/t.pdf" ]; then "$H" read "$D/t.pdf" | python3 -c "$check"; else echo "pdf: cupsfilter not available on this runner"; fi
       - name: Custom avatar pipeline (real cut-out on the Mac runner)
         run: |
           command -v ffmpeg >/dev/null || brew install ffmpeg >/dev/null
