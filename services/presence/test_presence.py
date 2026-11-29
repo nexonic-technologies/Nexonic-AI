@@ -85,6 +85,28 @@ class MouthSyncGeometryTests(unittest.TestCase):
         self.assertEqual(out.shape, gen.shape)
         self.assertEqual(out.dtype, np.uint8)
 
+class LipSyncTests(unittest.TestCase):
+    def test_ping_pong_plays_forward_then_back(self):
+        from lipsync import ping_pong
+
+        self.assertEqual([ping_pong(i, 4) for i in range(9)], [0, 1, 2, 3, 2, 1, 0, 1, 2])
+        self.assertEqual(ping_pong(5, 1), 0)
+
+    def test_paste_changes_only_the_mouth(self):
+        import numpy as np
+        from lipsync import Clip, paste
+        from mouth_sync import build_mouth_blend_mask, similarity_matrix_to_canonical
+
+        frame = np.full((400, 300, 3), 100, np.uint8)
+        anc = np.array([[150.0, 150.0], [150.0, 230.0]], np.float32)
+        m = similarity_matrix_to_canonical(anc)
+        crop = np.full((256, 256, 3), 100, np.uint8)
+        clip = Clip(24.0, [frame], [np.full((400, 300), 255, np.uint8)], [m], [crop], None)
+        face = np.full((256, 256, 3), 200, np.uint8)
+        out = paste(clip, 0, face, build_mouth_blend_mask())
+        self.assertEqual(int(out[60, 150, 0]), 100)  # forehead untouched
+        self.assertEqual(int(out[150, 150, 0]), 100)  # eyes untouched
+        self.assertGreater(int(out[232, 150, 0]), 100)  # mouth replaced (skin-tone matched)
 
 if __name__ == "__main__":
     unittest.main()

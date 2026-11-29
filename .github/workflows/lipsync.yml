@@ -1,0 +1,55 @@
+name: Lip sync
+
+# Runs scripts/lipsync-bench.sh on an Apple Silicon runner: Apple Vision face
+# anchors + MuseTalk 1.5 MLX on the bundled resting clips. Checks that the
+# pipeline works end to end; speed on a CI runner is far below a real Mac, so
+# the owner's own run decides whether it is real-time.
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: ["main"]
+    paths: ["services/presence/lipsync.py", "services/presence/anchors.swift", "services/presence/mouth_sync.py", "scripts/lipsync-bench.sh", ".github/workflows/lipsync.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lipsync-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HF_HUB_DISABLE_XET: "1"
+  HF_HUB_DOWNLOAD_TIMEOUT: "60"
+  HF_HUB_DISABLE_TELEMETRY: "1"
+  HF_HUB_DISABLE_PROGRESS_BARS: "1"
+
+jobs:
+  bench:
+    name: Lip sync (Apple Silicon)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          lfs: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/huggingface
+          key: hf-lipsync-ad54104a-v1
+      - name: Unit tests
+        run: |
+          python3 -m pip install -q --break-system-packages opencv-python-headless numpy
+          python3 -m unittest discover -s services/presence -p "test_*.py" -v
+      - name: Lip sync both characters
+        timeout-minutes: 45
+        run: scripts/lipsync-bench.sh
+      - name: Reports and a small preview (printed to the log)
+        run: |
+          cd design-references/lipsync/out
+          cat sharee-report.json nexa-report.json
+          FF=$(~/Library/Caches/NexonicAI/lipsync/venv/bin/python -c "import imageio_ffmpeg as f; print(f.get_ffmpeg_exe())")
+          for n in sharee nexa; do
+            "$FF" -v error -y -i "$n-talking.mp4" -vf "scale=-2:384" -c:v libx264 -preset slow -crf 28 -c:a aac -b:a 48k "$n-preview.mp4"
+            ls -la "$n-preview.mp4"
+            base64 -i "$n-preview.mp4" | fold -w 4000 | sed "s/^/B64:$n:/"
+          done
