@@ -54,8 +54,8 @@ def parler():
     tok = AutoTokenizer.from_pretrained(repo)
     desc_tok = AutoTokenizer.from_pretrained(model.config.text_encoder._name_or_path)
     who = {
-        "sharee": "A male speaker with a deep, warm and friendly voice speaks naturally and calmly at a moderate pace, like a relaxed conversation. The recording is very clear and close-sounding, with no background noise.",
-        "nexa": "A female speaker with a soft, warm and charming voice speaks naturally and expressively at a moderate pace, like a friendly conversation. The recording is very clear and close-sounding, with no background noise.",
+        "sharee": "A young male speaker in his twenties with a clear, bright, warm and charming voice speaks naturally and casually at a moderate pace, smiling, like chatting with a close friend. The recording is very clear and close-sounding, with no background noise.",
+        "nexa": "A young female speaker in her early twenties with a sweet, soft, warm and charming voice speaks naturally and expressively at a moderate pace, smiling, like chatting with a close friend. The recording is very clear and close-sounding, with no background noise.",
     }
     for lang, lines in (("ur", UR), ("en", EN)):
         for agent, text in lines.items():
