@@ -131,6 +131,57 @@ def qwen():
         attempt(f"qwen-en-{agent}", one)
 
 
+# The same Urdu lines in Devanagari: spoken Urdu and Hindi are one language,
+# and these models read Hindi script.
+HI = {
+    "sharee": "जी बिल्कुल, कोई मसला नहीं। आप आराम से बताइए, मैं सुन रहा हूँ। हम मिल कर इसका हल निकाल लेंगे।",
+    "nexa": "अस्सलामु अलैकुम! आज आप कैसे हैं? मैंने आपका काम देखा, सच पूछें तो बहुत अच्छा लगा। चलिए, मिल कर इसे और बेहतर बनाते हैं।",
+}
+YOUNG = {
+    "sharee": "A young man in his twenties, warm, bright and friendly voice, relaxed and casual, smiling",
+    "nexa": "A young woman in her early twenties, sweet, soft and charming voice, warm and expressive, smiling",
+}
+
+
+# --- VoxCPM2 (Apache-2.0; 30 languages incl. Hindi; voice designed from words)
+def voxcpm():
+    import soundfile as sf
+    from voxcpm import VoxCPM
+
+    model = VoxCPM.from_pretrained("openbmb/VoxCPM2", load_denoiser=False)
+    for lang, lines in (("hi", HI), ("en", EN), ("ur", UR)):
+        for agent, text in lines.items():
+            def one(agent=agent, text=text, lang=lang):
+                started = time.time()
+                wav = model.generate(text=f"({YOUNG[agent]}){text}", cfg_value=2.0, inference_timesteps=10)
+                path = f"{OUT}/voxcpm-{lang}-{agent}.wav"
+                sf.write(path, wav, model.tts_model.sample_rate)
+                done(f"voxcpm-{lang}-{agent}", started, path)
+
+            attempt(f"voxcpm-{lang}-{agent}", one)
+
+
+# --- Chatterbox Multilingual v3 (MIT; Hindi + English; built-in voice)
+def chatterbox():
+    import torchaudio as ta
+    from chatterbox.mtl_tts import ChatterboxMultilingualTTS
+
+    try:
+        model = ChatterboxMultilingualTTS.from_pretrained(device="cpu", t3_model="v3")
+    except TypeError:
+        model = ChatterboxMultilingualTTS.from_pretrained(device="cpu")
+    for lang, lines in (("hi", HI), ("en", EN)):
+        for agent, text in lines.items():
+            def one(agent=agent, text=text, lang=lang):
+                started = time.time()
+                wav = model.generate(text, language_id=lang)
+                path = f"{OUT}/chatterbox-{lang}-{agent}.wav"
+                ta.save(path, wav, model.sr)
+                done(f"chatterbox-{lang}-{agent}", started, path)
+
+            attempt(f"chatterbox-{lang}-{agent}", one)
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    {"parler": parler, "piper": piper, "qwen": qwen}[WHICH]()
+    {"parler": parler, "piper": piper, "qwen": qwen, "voxcpm": voxcpm, "chatterbox": chatterbox}[WHICH]()

@@ -29,7 +29,7 @@ jobs:
   audition:
     name: Candidates (Apple Silicon, offline)
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Tools
@@ -37,25 +37,18 @@ jobs:
           brew install uv espeak-ng >/dev/null
           sysctl -n machdep.cpu.brand_string hw.memsize; sw_vers
           mkdir -p "$RUNNER_TEMP/out"
-      - name: Piper Urdu voices
-        timeout-minutes: 10
+      - name: VoxCPM2 (Hindi-script Urdu, English, Urdu script)
+        timeout-minutes: 30
         run: |
-          uv venv -q -p 3.12 "$RUNNER_TEMP/piper" && . "$RUNNER_TEMP/piper/bin/activate"
-          uv pip install -q piper-tts soundfile huggingface_hub
-          python services/voice/audition/audition.py piper "$RUNNER_TEMP/out"
-      - name: Qwen3-TTS English (MLX)
+          uv venv -q -p 3.11 "$RUNNER_TEMP/voxcpm" && . "$RUNNER_TEMP/voxcpm/bin/activate"
+          uv pip install -q voxcpm soundfile
+          python services/voice/audition/audition.py voxcpm "$RUNNER_TEMP/out"
+      - name: Chatterbox Multilingual v3 (Hindi, English)
         timeout-minutes: 20
         run: |
-          uv venv -q -p 3.12 "$RUNNER_TEMP/qwen" && . "$RUNNER_TEMP/qwen/bin/activate"
-          uv pip install -q mlx-audio soundfile
-          python services/voice/audition/audition.py qwen "$RUNNER_TEMP/out"
-      - name: Indic Parler-TTS Urdu + English
-        timeout-minutes: 25
-        run: |
-          if [ -z "$HF_TOKEN" ]; then echo "SKIPPED parler: add an HF_TOKEN secret (account that accepted ai4bharat/indic-parler-tts conditions)"; exit 0; fi
-          uv venv -q -p 3.11 "$RUNNER_TEMP/parler" && . "$RUNNER_TEMP/parler/bin/activate"
-          uv pip install -q "git+https://github.com/huggingface/parler-tts.git@$PARLER_COMMIT" soundfile "sentencepiece==0.2.0"
-          python services/voice/audition/audition.py parler "$RUNNER_TEMP/out"
+          uv venv -q -p 3.11 "$RUNNER_TEMP/cb" && . "$RUNNER_TEMP/cb/bin/activate"
+          uv pip install -q chatterbox-tts soundfile
+          python services/voice/audition/audition.py chatterbox "$RUNNER_TEMP/out"
       - name: Samples
         if: always()
         run: |
