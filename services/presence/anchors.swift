@@ -7,6 +7,7 @@
 //   swiftc -O anchors.swift -o anchors && ./anchors clip.mp4 > anchors.json
 
 import AVFoundation
+import CoreImage
 import Foundation
 import Vision
 
