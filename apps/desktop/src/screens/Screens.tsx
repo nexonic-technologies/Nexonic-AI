@@ -552,13 +552,14 @@ function AmbientScreen({ ctx }: { ctx: ScreenCtx }) {
     <Page id="ambient" actions={<button className="primary-btn" disabled={!inDesktop()} onClick={() => void ipc.ambientToggle()}><Icon name="layers" size={14} />Show ambient window</button>}>
       <div className="page-grid">
         <Card title="Sharee & Nexa beside your work" icon="layers" meta={<Tag kind={inDesktop() ? "live" : "partial"}>{inDesktop() ? "Active" : "Mac app"}</Tag>} wide>
-          <p>A small floating window that stays above your other apps. Ask Sharee something without leaving what you're doing; Nexa still listens and joins in.</p>
+          <p>A small floating window that stays above your other apps. Type or talk to Sharee without leaving what you're doing; Nexa still listens and joins in.</p>
           <div className="kbd-row">{keys.map((k) => <kbd key={k}>{k}</kbd>)}<span className="muted">shows or hides it from any app · Esc hides it</span></div>
           {shortcut === false && inDesktop() && <p className="chat-error">The shortcut is taken by another app (often Spotlight or an input-source switch). Use the button above, or change that app's shortcut in System Settings → Keyboard → Keyboard Shortcuts.</p>}
           <ul className="checks">
             <li><Icon name="check" size={14} />Same brain, voices, memory and permissions as this window.</li>
             <li><Icon name="check" size={14} />"Open Nexonic AI" brings this window back with the full conversation tools.</li>
-            <li><Icon name="check" size={14} />Nothing listens or watches in the background: it only answers what you type.</li>
+            <li><Icon name="check" size={14} />The microphone listens only while you press it (Microphone must be on in Awareness); nothing watches in the background.</li>
+            <li><Icon name="check" size={14} />It works with the main window closed, while Nexonic AI runs in the menu bar.</li>
           </ul>
           <div className="row-actions"><button className="secondary" onClick={() => ctx.go("group")}>Talk here instead</button></div>
         </Card>

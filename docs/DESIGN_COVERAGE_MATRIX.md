@@ -26,7 +26,7 @@ Updated 29 Nov 2026 (later): Personality editing, opening things on the Mac, the
 | 13 | Personality Studio | PersonalityScreen (tone, humour, reply length, language, own words per agent) | kv `personality` → `custom.rs` adds it to the system prompt | Rust tests + audit | ✅ page · 🔶 self-evolving personality (M35) |
 | 14 | Intelligence Center | IntelligenceModal inline | brain_* | layout audit | ✅ page |
 | 15 | Privacy & Permissions Center | PrivacyScreen | permissions, emergency_stop/resume | layout audit | ✅ page |
-| 16 | Ambient Assistant | AmbientScreen + floating window (`Ambient.tsx`, ⌘⇧Space) | `ambient.rs` (global shortcut, always-on-top window) | audit of the window page; macOS CI compile | ✅ page and window · 🔶 voice input in the floating window later |
+| 16 | Ambient Assistant | AmbientScreen + floating window (`Ambient.tsx`, ⌘⇧Space) | `ambient.rs` (global shortcut, always-on-top window) | audit of the window page; macOS CI compile | ✅ page and window (typing and talking) · menu-bar icon |
 | 17 | Your World | home stage in the Your World mode | — | layout audit | ✅ page |
 | 18 | Settings | SettingsScreen + About inline | check_updates, avatars | layout audit | ✅ page |
 | 19 | Customer Onboarding | OnboardingScreen (real setup checklist) | brain, voice, permissions, consent, avatars | layout audit | ✅ page |

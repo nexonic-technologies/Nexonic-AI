@@ -22,7 +22,7 @@ Status: ✅ done · 🔶 in progress · ⛔ blocked · ⬜ pending
 | M11 | Cognitive Memory and Evolution Studios | 🔶 Memory Studio done; Evolution page shows what is live and planned |
 | M12 | Awareness, Activity, Computer Control interfaces | ✅ pages done; Activity runs reminders/routines, Computer Control opens apps, websites and folders |
 | M13 | Voice and Personality Studios | ✅ Voice Studio; Personality Studio edits tone, humour, length, language and own words per agent |
-| M14 | Floating assistants and background interface | 🔶 floating Ambient window (⌘⇧Space, always on top, text chat); voice input there and a menu-bar presence later |
+| M14 | Floating assistants and background interface | 🔶 floating Ambient window (⌘⇧Space, always on top, typing and talking), menu-bar icon; context tools in it later |
 | M15 | Digital-human rendering infrastructure | 🔶 on-device talking probe (LivePortrait + JoyVASA MLX) |
 
 **Custom avatars (owner decision 28 Nov, part of M08/M13) — 🔶 first step done 28 Nov: idle clip per character, cut out on the Mac with Apple Vision (no model download).** Settings → Avatars lets the user replace Sharee's or Nexa's video with their own. Generation stays outside the app: the user makes the clip in Google Flow (or a similar tool) by following an in-app guide with the exact steps and prompts (front-facing portrait, start frame = end frame, silent, 1080p, 9:16). The app only takes the upload, checks it (length, single frontal face, clean loop), cuts out the person, aligns the face on the stage on the Mac, shows a preview, and keeps a "Restore default" option. A consent line asks users to use only their own likeness or one they have rights to.
