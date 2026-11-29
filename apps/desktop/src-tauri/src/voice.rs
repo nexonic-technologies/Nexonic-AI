@@ -265,28 +265,61 @@ pub fn valid_elevenlabs_voice(id: &str) -> bool {
     !id.is_empty() && id.len() <= 40 && id.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
-fn elevenlabs_say(key: &str, voice: &str, text: &str) -> Result<Vec<u8>, String> {
+/// Eleven v4 Turbo: the most human real-time ElevenLabs model (~100 ms, 90+
+/// languages including Urdu). Flash v2.5 is the fallback if an account cannot
+/// use it yet.
+const ELEVEN_MODELS: [&str; 2] = ["eleven_v4_turbo", "eleven_flash_v2_5"];
+
+/// The request body for one sentence. Urdu script is named so the model never
+/// guesses Arabic or Persian; English and Roman Urdu are left to auto-detect.
+pub fn elevenlabs_body(model: &str, text: &str, speed: f32) -> serde_json::Value {
+    let mut body = serde_json::json!({
+        "text": text,
+        "model_id": model,
+        "voice_settings": {
+            "stability": 0.4,
+            "similarity_boost": 0.8,
+            "style": 0.2,
+            "use_speaker_boost": true,
+            "speed": speed.clamp(0.8, 1.2),
+        },
+    });
+    if text.chars().any(|c| ('\u{0600}'..='\u{06FF}').contains(&c)) && model != "eleven_flash_v2_5"
+    {
+        body["language_code"] = "ur".into();
+    }
+    body
+}
+
+fn elevenlabs_say(key: &str, voice: &str, text: &str, speed: f32) -> Result<Vec<u8>, String> {
     if !valid_elevenlabs_voice(voice) {
         return Err("Choose an ElevenLabs voice in Voice.".into());
     }
-    let resp = client()?
-        .post(format!(
-            "https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_128"
-        ))
-        .header("xi-api-key", key)
-        .json(&serde_json::json!({ "text": text, "model_id": "eleven_multilingual_v2" }))
-        .send()
-        .map_err(|e| format!("ElevenLabs could not be reached: {e}"))?;
-    let status = resp.status();
-    let bytes = resp.bytes().map_err(|e| e.to_string())?;
-    if !status.is_success() {
-        return Err(cloud_error(
-            "ElevenLabs",
-            status,
-            &String::from_utf8_lossy(&bytes),
-        ));
+    let mut last = String::new();
+    for model in ELEVEN_MODELS {
+        let resp = client()?
+            .post(format!(
+                "https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_128"
+            ))
+            .header("xi-api-key", key)
+            .json(&elevenlabs_body(model, text, speed))
+            .send()
+            .map_err(|e| format!("ElevenLabs could not be reached: {e}"))?;
+        let status = resp.status();
+        let bytes = resp.bytes().map_err(|e| e.to_string())?;
+        if status.is_success() {
+            return Ok(bytes.to_vec());
+        }
+        last = cloud_error("ElevenLabs", status, &String::from_utf8_lossy(&bytes));
+        // Only a model the account cannot use is worth a second try.
+        let body = String::from_utf8_lossy(&bytes).to_lowercase();
+        if !(status.as_u16() == 400 || status.as_u16() == 403 || status.as_u16() == 422)
+            || !body.contains("model")
+        {
+            break;
+        }
     }
-    Ok(bytes.to_vec())
+    Err(last)
 }
 
 fn openai_say(key: &str, voice: &str, text: &str, style: &str) -> Result<Vec<u8>, String> {
@@ -485,7 +518,7 @@ pub async fn voice_say(
             "elevenlabs" => {
                 let key = keychain::load_provider_key(ELEVENLABS)?
                     .ok_or("Add your ElevenLabs key in Voice.")?;
-                elevenlabs_say(&key, &voice, &text)
+                elevenlabs_say(&key, &voice, &text, speed)
             }
             "openai" => {
                 let key = keychain::load_provider_key(OPENAI)?
@@ -528,5 +561,10 @@ mod tests {
         assert!(valid_elevenlabs_voice("21m00Tcm4TlvDq8ikWAM"));
         assert!(!valid_elevenlabs_voice("../voices"));
         assert!(style_for("Nexa").contains("enthusiasm"));
+        let ur = elevenlabs_body("eleven_v4_turbo", "آپ کیسے ہیں؟", 1.5);
+        assert_eq!(ur["language_code"], "ur");
+        assert_eq!(ur["voice_settings"]["speed"], 1.2f32 as f64);
+        let roman = elevenlabs_body("eleven_v4_turbo", "Kaise hain aap?", 1.0);
+        assert!(roman.get("language_code").is_none());
     }
 }
