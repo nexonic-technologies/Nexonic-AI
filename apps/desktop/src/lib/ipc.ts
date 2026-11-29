@@ -218,6 +218,8 @@ export type ReplyEvent =
 export const inDesktop = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+export interface Learned { id: string; text: string; at: number }
+
 export interface BackgroundSettings { keepRunning: boolean; openAtLogin: boolean }
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
@@ -270,6 +272,11 @@ export const ipc = {
   /** Menu-bar running and Open at login (background reminders). */
   backgroundSettings: () => call<BackgroundSettings>("background_settings"),
   backgroundSet: (p: { keepRunning?: boolean; openAtLogin?: boolean }) => call<BackgroundSettings>("background_set", p),
+  /** With "Learn from our conversations" on: the brain on this Mac notes lasting things about the user. */
+  learnNote: (text: string) => call<number>("learn_note", { text }),
+  learnedList: () => call<Learned[]>("learned_list"),
+  /** Forgets one item, or everything with no id. */
+  learnedForget: (id?: string) => call<Learned[]>("learned_forget", { id: id ?? null }),
   kvGet: (key: string) => call<string | null>("kv_get", { key }),
   kvSet: (key: string, value: string) => call<void>("kv_set", { key, value }),
   checkUpdates: () => call<UpdateStatus>("check_updates"),

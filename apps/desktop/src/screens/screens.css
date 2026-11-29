@@ -199,3 +199,7 @@ kbd { min-width: 30px; height: 28px; padding: 0 8px; display: inline-grid; place
 .action-chip.settled.done { color: var(--success, #34d399); }
 .action-chip.failed { color: var(--danger, #f87171); }
 .open-grid form + .section-h { margin-top: 16px; }
+
+/* Evolution: what they learned */
+.learned-list li { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 8px; }
+.learned-list .icon-btn { width: 26px; height: 26px; }
