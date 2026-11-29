@@ -50,7 +50,7 @@ jobs:
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $f" | sha256sum -c -
           tar -xzf "$f" gitleaks
       - name: Scan
-        run: ./gitleaks detect --source . --config .gitleaks.toml --redact --no-banner --exit-code 1
+        run: ./gitleaks detect --source . --config .gitleaks.toml --redact --no-banner --verbose --exit-code 1
 
   private-files:
     name: No private files tracked
