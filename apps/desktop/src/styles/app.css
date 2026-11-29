@@ -760,3 +760,86 @@ html[data-theme="light"] .stage .modes { margin-bottom: var(--sp-2); }
 .stage-aura { position: absolute; left: -2%; top: -6%; width: 104%; height: 110%; z-index: -1; pointer-events: none; filter: blur(18px) saturate(1.25); opacity: 0.95; }
 [data-theme="light"] .stage-aura { opacity: 0.5; }
 
+
+/* ---------- Mode bar: rests as one chip, pops open on click ---------- */
+.modes { gap: 0; transform-origin: 50% 100%; }
+.mode {
+  margin: 0 3px; max-width: 220px; overflow: hidden; white-space: nowrap;
+  transition: max-width 460ms var(--spring), padding 460ms var(--spring), margin 460ms var(--spring),
+    opacity 240ms var(--ease-out), transform 460ms var(--spring), background var(--dur-base), border-color var(--dur-base);
+}
+.mode-label { display: inline-block; }
+.mode-chev { width: 13px !important; height: 13px !important; opacity: 0.7; transform: rotate(-90deg); transition: transform 360ms var(--spring); }
+.modes[data-open="true"] .mode-chev { transform: rotate(90deg); }
+.modes[data-open="false"] .mode:not([aria-pressed="true"]) {
+  max-width: 0; padding-inline: 0; margin: 0; opacity: 0; transform: translateY(10px) scale(0.85); pointer-events: none; border-width: 0;
+}
+.modes[data-open="false"] .mode-ink { opacity: 0; }
+.modes[data-open="false"] .mode[aria-pressed="true"] {
+  background: rgb(var(--sharee-rgb) / 0.08); border-color: rgb(var(--nexa-rgb) / 0.55);
+  box-shadow: 0 0 18px -8px rgb(var(--nexa-rgb) / 0.6);
+}
+.modes[data-open="true"] { animation: modes-pop 460ms var(--spring) both; }
+.modes[data-open="true"] .mode:nth-child(3) { transition-delay: 0ms, 0ms, 0ms, 40ms, 0ms; }
+.modes[data-open="true"] .mode:nth-child(4) { transition-delay: 0ms, 0ms, 0ms, 80ms, 0ms; }
+.modes[data-open="true"] .mode:nth-child(5) { transition-delay: 0ms, 0ms, 0ms, 120ms, 0ms; }
+.modes[data-open="true"] .mode:nth-child(6) { transition-delay: 0ms, 0ms, 0ms, 160ms, 0ms; }
+@keyframes modes-pop { 0% { transform: translateY(6px) scale(0.96); } 100% { transform: none; } }
+
+/* ---------- Start / Stop Nexonic AI ---------- */
+.session-btn {
+  flex: none; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 14px; border-radius: 999px;
+  font: 600 13.5px/1 var(--font-sans); letter-spacing: -0.005em; color: #04130f;
+  background: linear-gradient(135deg, var(--sharee), color-mix(in srgb, var(--sharee) 60%, var(--nexa)));
+  box-shadow: 0 6px 20px -8px rgb(var(--sharee-rgb) / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.35);
+  transition: transform 260ms var(--spring), box-shadow var(--dur-base), background var(--dur-base), color var(--dur-base);
+}
+.session-btn:hover { transform: translateY(-1px); box-shadow: 0 10px 26px -8px rgb(var(--sharee-rgb) / 0.9), inset 0 1px 0 rgb(255 255 255 / 0.35); }
+.session-btn svg { width: 13px; height: 13px; }
+.session-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: 0.55; }
+.session-btn.on { color: var(--text); background: rgb(239 68 68 / 0.1); box-shadow: inset 0 0 0 1px rgb(239 68 68 / 0.55); }
+.session-btn.on .session-dot { background: var(--success); opacity: 1; box-shadow: 0 0 8px rgb(16 185 129 / 0.9); animation: session-pulse 1.8s var(--ease-in-out) infinite; }
+.session-btn.on svg { color: var(--error); }
+@keyframes session-pulse { 50% { transform: scale(1.5); opacity: 0.5; } }
+@media (max-width: 1180px) { .session-btn span:last-child { display: none; } .session-btn { padding: 0 12px; } }
+
+/* ---------- Live session: presence column on the left, conversation on the right ---------- */
+.app[data-live="true"] .main {
+  grid-template-columns: minmax(280px, 1fr) minmax(0, 2fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.app[data-live="true"] .stage {
+  grid-column: 1; grid-row: 1 / span 2;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1.1fr) minmax(0, 0.8fr) minmax(0, 1.1fr);
+}
+.app[data-live="true"] .stage .modes,
+.app[data-live="true"] .stage .node,
+.app[data-live="true"] .stage .links,
+.app[data-live="true"] .stage .data-links { display: none; }
+.app[data-live="true"] .core-canvas { inset: 0; }
+.app[data-live="true"] .presence { padding: 6px var(--sp-3); }
+.app[data-live="true"] .panels { grid-column: 2; grid-row: 1; grid-template-columns: minmax(0, 1fr); min-height: 0; }
+.app[data-live="true"] .dock { grid-column: 2; grid-row: 2; }
+.app[data-live="true"] .dock .quick { display: none; }
+.chat-slot { min-height: 0; display: flex; }
+.chat-slot .panel { flex: 1; height: auto !important; min-height: 0; padding: var(--sp-4) var(--sp-5); }
+.chat-slot .panel:hover { transform: none; }
+.chat-slot .chat { gap: 12px; }
+.chat-slot .chat-turn { padding: 12px 14px; max-width: 78ch; }
+.chat-slot .chat-turn p { font: 400 15px/1.6 var(--font-sans); }
+.chat-slot .chat-turn.you { justify-self: end; background: rgb(255 255 255 / 0.05); }
+.chat-slot .empty-state p { font-size: 15px; }
+
+/* The move between layouts (View Transitions; instant where unsupported or with reduced motion). */
+.presence.sharee { view-transition-name: nx-sharee; }
+.presence.nexa { view-transition-name: nx-nexa; }
+.core { view-transition-name: nx-core; }
+.panels { view-transition-name: nx-panels; }
+.dock { view-transition-name: nx-dock; }
+::view-transition-group(*) { animation-duration: 620ms; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+::view-transition-old(nx-panels) { animation: vt-out 260ms var(--ease-out) both; }
+::view-transition-new(nx-panels) { animation: vt-in 520ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both; }
+@keyframes vt-out { to { opacity: 0; transform: translateY(12px) scale(0.98); } }
+@keyframes vt-in { from { opacity: 0; transform: translateX(24px); } }
+.chat-slot { animation-delay: 0ms !important; }
