@@ -9,7 +9,6 @@
 
 use std::time::Duration;
 
-use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, NaiveTime};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_notification::NotificationExt;
@@ -38,40 +37,59 @@ pub struct Routine {
     pub last_run: Option<String>,
 }
 
-fn day_key(d: NaiveDate) -> String {
-    d.format("%Y-%m-%d").to_string()
+/// The local moment the check runs at.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Now {
+    /// "YYYY-MM-DD"
+    pub day: String,
+    /// 0 = Sunday … 6 = Saturday
+    pub weekday: u32,
+    /// Seconds since local midnight.
+    pub secs: i64,
 }
 
-/// When `r` is due on the day of `now`, if it is due that day.
-pub fn due_at(r: &Routine, now: NaiveDateTime) -> Option<NaiveDateTime> {
-    let t = NaiveTime::parse_from_str(&r.time, "%H:%M").ok()?;
-    let today = now.date();
-    let wd = today.weekday().num_days_from_sunday();
+impl Now {
+    pub fn local() -> Self {
+        let z = jiff::Zoned::now();
+        Now {
+            day: format!("{:04}-{:02}-{:02}", z.year(), z.month(), z.day()),
+            weekday: z.weekday().to_sunday_zero_offset() as u32,
+            secs: i64::from(z.hour()) * 3600 + i64::from(z.minute()) * 60 + i64::from(z.second()),
+        }
+    }
+}
+
+/// Seconds since midnight when `r` is due on `now`'s day, if it is due that day.
+pub fn due_at(r: &Routine, now: &Now) -> Option<i64> {
+    let (h, m) = r.time.split_once(':')?;
+    let (h, m): (i64, i64) = (h.parse().ok()?, m.parse().ok()?);
+    if !(0..24).contains(&h) || !(0..60).contains(&m) || r.time.len() != 5 {
+        return None;
+    }
     let ok = match r.repeat.as_str() {
-        "once" => r.date.as_deref() == Some(day_key(today).as_str()),
-        "weekdays" => (1..=5).contains(&wd),
-        "weekly" => r.weekday == Some(wd),
+        "once" => r.date.as_deref() == Some(now.day.as_str()),
+        "weekdays" => (1..=5).contains(&now.weekday),
+        "weekly" => r.weekday == Some(now.weekday),
         "daily" => true,
         _ => false,
     };
-    ok.then(|| today.and_time(t))
+    ok.then_some(h * 3600 + m * 60)
 }
 
 /// Routines to run now and routines that were missed; both are marked done
 /// for today in `list` (a one-time routine switches off).
-pub fn check(list: &mut [Routine], now: NaiveDateTime) -> (Vec<Routine>, Vec<Routine>) {
-    let today = day_key(now.date());
+pub fn check(list: &mut [Routine], now: &Now) -> (Vec<Routine>, Vec<Routine>) {
     let (mut run, mut missed) = (Vec::new(), Vec::new());
     for r in list.iter_mut() {
-        if !r.enabled || r.last_run.as_deref() == Some(today.as_str()) {
+        if !r.enabled || r.last_run.as_deref() == Some(now.day.as_str()) {
             continue;
         }
         let Some(at) = due_at(r, now) else { continue };
-        if now < at {
+        if now.secs < at {
             continue;
         }
-        let late = (now - at).num_seconds() > LATE_SECS;
-        r.last_run = Some(today.clone());
+        let late = now.secs - at > LATE_SECS;
+        r.last_run = Some(now.day.clone());
         if r.repeat == "once" {
             r.enabled = false;
         }
@@ -96,7 +114,7 @@ fn tick(app: &AppHandle) {
         let Ok(mut list) = serde_json::from_str::<Vec<Routine>>(&raw) else {
             return;
         };
-        let (run, missed) = check(&mut list, Local::now().naive_local());
+        let (run, missed) = check(&mut list, &Now::local());
         if run.is_empty() && missed.is_empty() {
             return;
         }
@@ -240,40 +258,41 @@ mod tests {
         }
     }
 
-    fn at(d: u32, h: u32, m: u32) -> NaiveDateTime {
+    fn at(d: u32, h: i64, m: i64) -> Now {
         // November 2026: the 30th is a Monday, the 29th a Sunday.
-        NaiveDate::from_ymd_opt(2026, 11, d)
-            .unwrap()
-            .and_hms_opt(h, m, 0)
-            .unwrap()
+        Now {
+            day: format!("2026-11-{d:02}"),
+            weekday: if d == 29 { 0 } else { 1 },
+            secs: h * 3600 + m * 60,
+        }
     }
 
     #[test]
     fn due_routines_run_once_a_day() {
         let mut list = vec![r("daily", "09:00")];
-        let (run, missed) = check(&mut list, at(30, 9, 5));
+        let (run, missed) = check(&mut list, &at(30, 9, 5));
         assert_eq!((run.len(), missed.len()), (1, 0));
         assert_eq!(list[0].last_run.as_deref(), Some("2026-11-30"));
-        assert_eq!(check(&mut list, at(30, 9, 6)).0.len(), 0);
-        assert_eq!(check(&mut list, at(30, 8, 0)).0.len(), 0);
+        assert_eq!(check(&mut list, &at(30, 9, 6)).0.len(), 0);
+        assert_eq!(check(&mut list, &at(30, 8, 0)).0.len(), 0);
     }
 
     #[test]
     fn days_and_lateness() {
-        assert_eq!(check(&mut [r("daily", "09:30")], at(30, 9, 5)).0.len(), 0);
-        assert_eq!(check(&mut [r("daily", "07:00")], at(30, 9, 5)).1.len(), 1);
+        assert_eq!(check(&mut [r("daily", "09:30")], &at(30, 9, 5)).0.len(), 0);
+        assert_eq!(check(&mut [r("daily", "07:00")], &at(30, 9, 5)).1.len(), 1);
         assert_eq!(
-            check(&mut [r("weekdays", "09:00")], at(29, 9, 5)).0.len(),
+            check(&mut [r("weekdays", "09:00")], &at(29, 9, 5)).0.len(),
             0
         );
         let mut weekly = r("weekly", "09:00");
         weekly.weekday = Some(1);
-        assert_eq!(check(&mut [weekly], at(30, 9, 5)).0.len(), 1);
+        assert_eq!(check(&mut [weekly], &at(30, 9, 5)).0.len(), 1);
         let mut once = vec![r("once", "09:00")];
         once[0].date = Some("2026-11-30".into());
-        assert_eq!(check(&mut once, at(30, 9, 5)).0.len(), 1);
+        assert_eq!(check(&mut once, &at(30, 9, 5)).0.len(), 1);
         assert!(!once[0].enabled);
-        assert_eq!(check(&mut [r("daily", "9am")], at(30, 9, 5)).0.len(), 0);
+        assert_eq!(check(&mut [r("daily", "9am")], &at(30, 9, 5)).0.len(), 0);
     }
 
     #[test]
