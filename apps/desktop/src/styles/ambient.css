@@ -1,0 +1,38 @@
+/* The floating Ambient Assistant window. */
+@import "../screens/screens.css";
+
+html, body, #root { height: 100%; }
+body.ambient-body { background: var(--bg); overflow: hidden; }
+.ambient { height: 100%; display: grid; grid-template-rows: auto 1fr auto auto; color: var(--text); background:
+  radial-gradient(420px 260px at 10% 0%, rgb(var(--sharee-rgb) / 0.12), transparent 70%),
+  radial-gradient(420px 260px at 100% 0%, rgb(var(--nexa-rgb) / 0.12), transparent 70%), var(--bg);
+  border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.amb-head { display: flex; align-items: center; gap: 10px; padding: 12px 10px 10px 14px; border-bottom: 1px solid var(--line); cursor: grab; user-select: none; }
+.amb-faces { display: flex; }
+.amb-faces img { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; object-position: 50% 18%; border: 2px solid var(--bg); box-shadow: 0 0 0 1px var(--line); transition: box-shadow .25s, transform .25s; }
+.amb-faces img + img { margin-left: -10px; }
+.amb-faces img.on { box-shadow: 0 0 0 2px rgb(var(--sharee-rgb) / 0.9); transform: translateY(-1px); }
+.amb-faces img:last-child.on { box-shadow: 0 0 0 2px rgb(var(--nexa-rgb) / 0.9); }
+.amb-title { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.amb-title b { font: 600 13.5px/1.2 var(--font-sans); }
+.amb-title small { color: var(--text-muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.amb-head .icon-btn { width: 30px; height: 30px; }
+.amb-head .icon-btn:hover { background: rgb(148 163 184 / 0.12); }
+.amb-chat { list-style: none; margin: 0; padding: 12px 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.amb-empty { margin: auto 0; text-align: center; display: grid; gap: 6px; color: var(--text-muted); }
+.amb-empty p { color: var(--text); font: 500 15px/1.4 var(--font-sans); }
+.amb-turn { display: grid; gap: 3px; max-width: 92%; }
+.amb-turn b { font: 600 11px/1 var(--font-sans); letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
+.amb-turn.sharee b { color: var(--sharee); }
+.amb-turn.nexa b { color: var(--nexa); }
+.amb-turn p { font: 400 13.5px/1.5 var(--font-sans); white-space: pre-wrap; user-select: text; }
+.amb-turn.you { align-self: flex-end; text-align: right; }
+.amb-turn.you p { padding: 7px 11px; border-radius: 12px 12px 4px 12px; background: rgb(148 163 184 / 0.14); text-align: left; }
+.amb-note { padding: 6px 14px; font-size: 12px; color: var(--text-muted); }
+.amb-input { display: flex; align-items: flex-end; gap: 8px; margin: 0 10px 10px; padding: 6px 6px 6px 12px; border-radius: 14px; border: 1px solid var(--line-strong); background: rgb(0 0 0 / 0.18); }
+[data-theme="light"] .amb-input { background: var(--surface); }
+.amb-input textarea { flex: 1; resize: none; border: 0; outline: none; background: transparent; color: var(--text); font: 400 14px/1.4 var(--font-sans); padding: 6px 0; max-height: 120px; user-select: text; }
+.amb-input .icon-btn { width: 32px; height: 32px; flex: 0 0 auto; }
+.amb-input .icon-btn.send:not(:disabled) { color: #04130f; background: var(--sharee); }
+.amb-input .icon-btn:disabled { opacity: 0.4; }
+.chat-error { color: var(--danger, #f87171); font-size: 12px; }

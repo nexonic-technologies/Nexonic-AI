@@ -463,6 +463,35 @@ pub async fn agent_reply(
         .map_err(|e| format!("reply worker failed: {e}"))?
 }
 
+/// The user's Personality Studio settings and, while Computer automation is
+/// on, the instruction to propose an ACTION line, ahead of what is recalled.
+fn with_custom(state: &AppState, agent: &str, memory: Option<String>) -> Option<String> {
+    let style = state
+        .memory
+        .lock()
+        .ok()
+        .and_then(|m| m.get_value(crate::custom::PERSONALITY_KEY).ok().flatten())
+        .and_then(|v| crate::custom::style_note(&v, agent));
+    let can_open = state.permissions.lock().is_ok_and(|mut p| {
+        matches!(
+            p.check(
+                &nexonic_permissions::Actor::User,
+                nexonic_permissions::Capability::ComputerAutomation,
+                None
+            ),
+            nexonic_permissions::Decision::Allowed
+        )
+    });
+    let mut out = style.unwrap_or_default();
+    if can_open {
+        out.push_str(crate::custom::ACTION_NOTE);
+    }
+    if let Some(m) = memory {
+        out.push_str(&m);
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 fn reply_blocking(
     app: &AppHandle,
     agent: &str,
@@ -498,7 +527,7 @@ fn reply_blocking(
         }
         None => Vec::new(),
     };
-    let section = crate::recall::memory_section(&remembered);
+    let section = with_custom(&state, agent, crate::recall::memory_section(&remembered));
 
     let local_ready = st.local.installed && st.local.supported;
     let keyed: Vec<&str> = st

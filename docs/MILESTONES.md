@@ -20,9 +20,9 @@ Status: ✅ done · 🔶 in progress · ⛔ blocked · ⬜ pending
 | M09 | Adaptive Visual Hub | 🔶 workspaces + every-screen hub |
 | M10 | Collective Intelligence neural core | 🔶 v2 motion + interaction done; real event wiring with M16 |
 | M11 | Cognitive Memory and Evolution Studios | 🔶 Memory Studio done; Evolution page shows what is live and planned |
-| M12 | Awareness, Activity, Computer Control interfaces | 🔶 pages done; computer control itself is M32 |
-| M13 | Voice and Personality Studios | 🔶 Voice Studio done; Personality editing with M35 |
-| M14 | Floating assistants and background interface | ⬜ (Ambient Assistant page explains it) |
+| M12 | Awareness, Activity, Computer Control interfaces | ✅ pages done; Activity runs reminders/routines, Computer Control opens apps, websites and folders |
+| M13 | Voice and Personality Studios | ✅ Voice Studio; Personality Studio edits tone, humour, length, language and own words per agent |
+| M14 | Floating assistants and background interface | 🔶 floating Ambient window (⌘⇧Space, always on top, text chat); voice input there and a menu-bar presence later |
 | M15 | Digital-human rendering infrastructure | 🔶 on-device talking probe (LivePortrait + JoyVASA MLX) |
 
 **Custom avatars (owner decision 28 Nov, part of M08/M13) — 🔶 first step done 28 Nov: idle clip per character, cut out on the Mac with Apple Vision (no model download).** Settings → Avatars lets the user replace Sharee's or Nexa's video with their own. Generation stays outside the app: the user makes the clip in Google Flow (or a similar tool) by following an in-app guide with the exact steps and prompts (front-facing portrait, start frame = end frame, silent, 1080p, 9:16). The app only takes the upload, checks it (length, single frontal face, clean loop), cuts out the person, aligns the face on the stage on the Mac, shows a preview, and keeps a "Restore default" option. A consent line asks users to use only their own likeness or one they have rights to.
@@ -47,9 +47,11 @@ original voices, three-way voice conversations, lip synchronization.
 
 **Voice, 29 Nov (owner):** the on-Mac voices (Kokoro, macOS) were removed as too robotic; Sharee and Nexa speak with their own designed ElevenLabs voices (young, English and Urdu, Eleven v4 Turbo) or OpenAI, and answer in text when offline. Next for voice: an offline voice that matches ElevenLabs (auditions in `services/voice-audition`), lip sync on the video faces.
 
-## Phase E — Autonomy and evolution (M32–M40) — ⬜
+## Phase E — Autonomy and evolution (M32–M40) — 🔶 first steps
 Computer control, file search and documents, proactive advice, personality evolution,
 behavioral learning, skill acquisition, mutual learning, local fine-tuning, background runtime.
+
+**29 Nov (owner chose all four):** M32 first step: open installed apps, http(s) websites and files/folders in the home folder, from Computer Control or by asking Sharee (he proposes, the user confirms; Computer automation switch). M35-lite: the user sets each agent's tone, humour, reply length, language and own words. M40-lite: reminders and routines run while the app is open (missed ones are listed, not run late). Clicking/typing for the user, self-evolving personality and a true background runtime remain.
 
 ## Phase F — Commercial architecture and production quality (M41–M50) — ⬜ (M47 packaging started: v0.1.0 preview DMG published by the release workflow)
 Personalization, licensing foundation, hardening, performance, design review, end-to-end tests,

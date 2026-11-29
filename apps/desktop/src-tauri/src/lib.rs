@@ -4,9 +4,12 @@
 //! permission set and the encrypted SQLite memory store. Nothing is hardcoded or
 //! simulated.
 
+mod ambient;
 mod avatar;
 mod brain;
+mod computer;
 mod context;
+mod custom;
 mod keychain;
 mod listen;
 mod recall;
@@ -789,6 +792,13 @@ async fn test_completion(
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(ambient::plugin())
+        .on_window_event(|w, e| {
+            // The floating window must not keep the app alive on its own.
+            if w.label() == "main" && matches!(e, tauri::WindowEvent::Destroyed) {
+                w.app_handle().exit(0);
+            }
+        })
         .setup(|app| {
             let dir = app
                 .path()
@@ -799,6 +809,7 @@ pub fn run() {
             app.manage(brain::BrainState::default());
             app.manage(listen::ListenState::default());
             app.manage(context::Found::default());
+            ambient::register(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -855,7 +866,13 @@ pub fn run() {
             avatar::avatar_upload,
             avatar::avatar_prepare,
             avatar::avatar_clip,
-            avatar::avatar_restore
+            avatar::avatar_restore,
+            computer::computer_apps,
+            computer::computer_open,
+            ambient::ambient_toggle,
+            ambient::ambient_hide,
+            ambient::ambient_open_main,
+            ambient::ambient_shortcut_ok
         ])
         .run(tauri::generate_context!())
         .expect("error while running Nexonic AI");

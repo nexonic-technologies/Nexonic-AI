@@ -31,3 +31,6 @@
 - Apple Silicon Macs start at 8 GB of memory, so the 4 GB case does not arise on macOS; the context window shrinks automatically on smaller Macs.
 - Fallback between brains happens only before a reply starts: once part of a reply has arrived, a failure is shown instead of starting again with another brain. OpenRouter switches to another eligible model when one is busy (429).
 - Default cloud model ids are editable because providers rename models over time.
+| Computer Control is open-only | Status | Sharee and Nexa can open installed apps, web links and places in the home folder after the user confirms; they cannot click, type, fill forms or run multi-step workflows yet | M32 later steps |
+| Reminders need the app open | Status | Reminders and routines run while Nexonic AI is open (it can be in the background); one missed for over an hour is listed, not run. No macOS notification centre banners yet: the Dock icon bounces and the note shows in the app | Background runtime (M40), notifications |
+| Ambient window is text only | Status | The floating window answers typed messages; the microphone, screen and file tools stay in the main window. ⌘⇧Space may be taken by another app (the Ambient page says so) | Voice input in the ambient window |

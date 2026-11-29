@@ -9,12 +9,14 @@ import { MemoryReview } from "./components/MemoryReview";
 import { VoiceSettings } from "./components/VoiceSettings";
 import { ContextSheet, SearchSheet, WebsiteSheet, type PendingContext } from "./components/ContextSheet";
 import { AvatarsModal } from "./components/AvatarsModal";
+import { ActionChip } from "./components/ActionChip";
+import { useRoutines, useScheduler, type Routine } from "./lib/routines";
 import { useCustomAvatars } from "./lib/avatars";
 import { VideoFace, type ClipFaces, type ClipName, type ClipSet, type FaceBox } from "./components/VideoFace";
 import { MOOD_LABEL, TEMPERAMENT, usePresenceMood } from "./lib/presenceMood";
 import { CountUp, RollText, ScrambleText, SplitText, useCycle } from "./components/MotionText";
 import { capabilityLabel, formatBytes, inDesktop, ipc, type VoiceStatus, type ContextText, type FoundFile, type BrainStatus, type Capability, type CompletionResult, type MemorySummary, type MemoryView, type PermissionsView, type ProviderStatus, type SystemInfo, type UpdateStatus } from "./lib/ipc";
-import { useConversation, type Turn } from "./lib/conversation";
+import { useConversation, type Turn, type TurnAction } from "./lib/conversation";
 import { usePersisted, useReducedMotion } from "./lib/store";
 import { DEFAULT_VOICE_PREFS, useSpeaker, withDefaults, type VoicePrefs } from "./lib/voice";
 import { useListening, type ListenPhase } from "./lib/listen";
@@ -93,7 +95,7 @@ const NODES: { id: Node; icon: IconName; pos: string; owner: string; status: str
   { id: "Memory", icon: "memory", pos: "n-ml", owner: "Memory engine (M20)", status: "Isolation active · in-memory store", path: "M 122 200 H 194", pin: [122, 200], hub: [194, 200] },
   { id: "Planning", icon: "target", pos: "n-mr", owner: "Agent runtime (M16)", status: "Waiting for a model provider", path: "M 478 200 H 406", pin: [478, 200], hub: [406, 200] },
   { id: "Learning", icon: "evolution", pos: "n-bl", owner: "Learning (M36–M39)", status: "Not started", path: "M 134 344 H 196 L 236 282", pin: [134, 344], hub: [236, 282] },
-  { id: "Action", icon: "play", pos: "n-br", owner: "Computer control (M32)", status: "Automation permission is off", path: "M 466 344 H 404 L 364 282", pin: [466, 344], hub: [364, 282] },
+  { id: "Action", icon: "play", pos: "n-br", owner: "Computer control (M32, first step)", status: "Computer automation is off", path: "M 466 344 H 404 L 364 282", pin: [466, 344], hub: [364, 282] },
 ];
 
 interface Task { id: string; text: string; done: boolean }
@@ -234,6 +236,29 @@ export function App() {
     },
     onLevel: micLevel,
   });
+  // Reminders and routines (Activity Center), run while the app is open.
+  const routines = useRoutines();
+  const reminderId = useRef(-1);
+  const fireRoutine = (r: Routine): boolean => {
+    if (r.kind === "ask") {
+      if (!brain?.ready || convo.busy) return false; // tried again on the next check
+      log("bell", `Routine: asked Sharee "${r.text}"`);
+      setSentAt(performance.now());
+      void convo.send(r.text);
+    } else {
+      log("bell", `Reminder: ${r.text}`);
+      setNotice({ text: `Reminder: ${r.text}`, action: { label: "Done", run: () => setNotice(null) } });
+      if (granted("ProactiveVoice", permsRef.current)) speaker.feed("Sharee", reminderId.current--, `Reminder: ${r.text}`, true);
+    }
+    void import("@tauri-apps/api/window").then(({ getCurrentWindow, UserAttentionType }) =>
+      getCurrentWindow().requestUserAttention(UserAttentionType.Informational)).catch(() => undefined);
+    return true;
+  };
+  useScheduler(routines.list, routines.update, fireRoutine, (r) => log("bell", `Missed while the app was closed: ${r.text}`));
+  const settleAction = (id: number, a: TurnAction) => {
+    convo.settle(id, a);
+    if (a.state === "done") log("computer", `Opened ${a.result ?? a.target}`);
+  };
   const hearing = listening.phase === "listening" || listening.phase === "finishing";
   const micGranted = granted("Microphone");
   const talk = useCallback(async () => {
@@ -340,9 +365,12 @@ export function App() {
                   ? "Isolation active · encrypted SQLite"
                   : "Browser preview · desktop storage unavailable",
             }
+          : n.id === "Action"
+          ? { ...n, status: granted("ComputerAutomation") ? "Opens apps, websites, files and folders when you confirm" : "Computer automation is off" }
           : n,
       ),
-    [memoryInfo],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [memoryInfo, perms],
   );
 
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
@@ -504,6 +532,10 @@ export function App() {
     memoryReview: <MemoryReview onChanged={refreshMemory} onClose={home} />,
     aboutPage: <AboutModal sys={sys} autoUpdate={autoUpdate} onAutoUpdate={setAutoUpdate} updateInfo={updateInfo} onCheckUpdates={checkUpdates} onClose={home} onAvatars={() => setAvatarsOpen(true)} />,
     openAvatars: () => setAvatarsOpen(true),
+    routines: routines.list,
+    updateRoutines: routines.update,
+    runRoutine: (r) => { if (!fireRoutine(r)) setNotice({ text: r.kind === "ask" ? "Sharee needs a brain and a free moment to run that." : "Could not run it now." }); },
+    log,
   };
 
   return (
@@ -618,7 +650,7 @@ export function App() {
           {panelList.map((p) => (
             <div key={live ? "live-chat" : `${mode}-${p}`} className={`panel-slot ${live ? "chat-slot" : ""}`}>
               {p === "focus" && <FocusPanel />}
-              {p === "collab" && <CollabPanel turns={convo.turns} busy={convo.busy || !!speaker.talking} ready={!!brain?.ready} onStop={() => { convo.stop(); speaker.stop(); }} onClear={convo.clear} onIntel={() => setIntelOpen(true)} />}
+              {p === "collab" && <CollabPanel onAction={settleAction} turns={convo.turns} busy={convo.busy || !!speaker.talking} ready={!!brain?.ready} onStop={() => { convo.stop(); speaker.stop(); }} onClear={convo.clear} onIntel={() => setIntelOpen(true)} />}
               {p === "memory" && (
                 <MemoryPanel
                   info={memoryInfo}
@@ -1091,6 +1123,7 @@ function FocusPanel() {
 }
 
 function CollabPanel({
+  onAction,
   turns,
   busy,
   ready,
@@ -1098,6 +1131,7 @@ function CollabPanel({
   onClear,
   onIntel,
 }: {
+  onAction: (id: number, a: TurnAction) => void;
   turns: Turn[];
   busy: boolean;
   ready: boolean;
@@ -1137,6 +1171,7 @@ function CollabPanel({
               <b>{t.who}</b>
               {t.context && <small className="chat-attach" title={t.context.text.slice(0, 400)}><Icon name="crosshair" size={11} />{t.context.label}</small>}
               {t.text ? <p>{t.text}{t.streaming && <span className="caret" aria-hidden="true" />}</p> : t.streaming ? <p className="muted">Thinking…</p> : null}
+              {t.action && t.who !== "You" && <ActionChip who={t.who} action={t.action} onSettle={(a) => onAction(t.id, a)} />}
               {t.error && <p className="chat-error">{t.error}</p>}
               {t.note && !t.streaming && <small className="chat-note" title={t.note}>The chosen brain was unavailable; this one answered instead.</small>}
               {t.brain && !t.streaming && <small>{t.brain}{t.remembered ? ` · remembered ${t.remembered} ${t.remembered === 1 ? "thing" : "things"}` : ""}</small>}
