@@ -1,7 +1,8 @@
 // Face anchors for lip sync: for every frame of a packed clip (colour | alpha
-// side by side), the centre of the eyes and the centre of the lips, found by
-// Apple Vision on this Mac. Prints JSON:
-//   {"width": W, "height": H, "fps": F, "anchors": [[ex, ey, lx, ly] | null, ...]}
+// side by side), the points MuseTalk frames a face by, found by Apple Vision
+// on this Mac. Prints JSON:
+//   {"width": W, "height": H, "fps": F,
+//    "anchors": [[jawLeft, jawRight, noseY, chinY, lipX, lipY] | null, ...]}
 // in pixels of the colour half, top-left origin.
 //
 //   swiftc -O anchors.swift -o anchors && ./anchors clip.mp4 > anchors.json
@@ -14,6 +15,12 @@ import Vision
 func fail(_ msg: String) -> Never {
     FileHandle.standardError.write((msg + "\n").data(using: .utf8)!)
     exit(1)
+}
+
+func points(_ r: VNFaceLandmarkRegion2D?, _ size: CGSize) -> [CGPoint] {
+    guard let r, r.pointCount > 0 else { return [] }
+    // Vision's image points have a bottom-left origin.
+    return r.pointsInImage(imageSize: size).map { CGPoint(x: $0.x, y: size.height - $0.y) }
 }
 
 func centre(_ r: VNFaceLandmarkRegion2D?, _ size: CGSize) -> CGPoint? {
@@ -50,10 +57,15 @@ while let sample = output.copyNextSampleBuffer(), let buf = CMSampleBufferGetIma
     // The largest face (there is one person in each clip).
     let face = (request.results ?? []).max { $0.boundingBox.width < $1.boundingBox.width }
     if let face, let lm = face.landmarks,
-       let le = centre(lm.leftEye, colour), let re = centre(lm.rightEye, colour),
        let lips = centre(lm.outerLips, colour) {
-        let ex = (le.x + re.x) / 2, ey = (le.y + re.y) / 2
-        rows.append(String(format: "[%.2f,%.2f,%.2f,%.2f]", ex, ey, lips.x, lips.y))
+        let jaw = points(lm.faceContour, colour)
+        let crest = points(lm.noseCrest, colour)
+        if let left = jaw.map(\.x).min(), let right = jaw.map(\.x).max(),
+           let chin = jaw.map(\.y).max(), let nose = crest.map(\.y).max() {
+            rows.append(String(format: "[%.2f,%.2f,%.2f,%.2f,%.2f,%.2f]", left, right, nose, chin, lips.x, lips.y))
+        } else {
+            rows.append("null")
+        }
     } else {
         rows.append("null")
     }

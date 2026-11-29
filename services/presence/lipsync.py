@@ -29,13 +29,12 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from mouth_sync import (
-    MUSETALK_SIZE,
-    build_mouth_blend_mask,
-    match_skin_tone,
-    similarity_matrix_to_canonical,
-    smooth_anchors,
-)
+from mouth_sync import MUSETALK_SIZE, match_skin_tone, smooth_anchors
+
+# MuseTalk 1.5 frames a face from its landmarks: the nose sits on the middle
+# line (the half-mask split), the box reaches as far below the nose as the chin
+# is (plus a small margin) and as far above, and as wide as the jaw.
+CHIN_MARGIN = 10.0
 
 
 @dataclass
@@ -67,15 +66,39 @@ def read_packed(path: Path) -> tuple[float, list[np.ndarray], list[np.ndarray]]:
     return fps, colour, alpha
 
 
-def anchors_from(json_path: Path, n: int) -> list[np.ndarray | None]:
+def musetalk_box(left: float, right: float, nose_y: float, chin_y: float) -> np.ndarray:
+    """[[x1, y1], [x2, y2]] of the MuseTalk 1.5 face crop."""
+    half = max(chin_y - nose_y, 1.0)
+    return np.array([[left, nose_y - half], [right, chin_y + CHIN_MARGIN]], dtype=np.float32)
+
+
+def box_matrix(box: np.ndarray) -> np.ndarray:
+    """2x3 affine taking the box to the 256x256 crop (like MuseTalk's resize)."""
+    (x1, y1), (x2, y2) = box
+    sx = MUSETALK_SIZE / max(x2 - x1, 1.0)
+    sy = MUSETALK_SIZE / max(y2 - y1, 1.0)
+    return np.array([[sx, 0.0, -x1 * sx], [0.0, sy, -y1 * sy]], dtype=np.float32)
+
+
+def mouth_mask(size: int = MUSETALK_SIZE) -> np.ndarray:
+    """Soft (H, W, 1) mask over the mouth, chin and jaw; the upper face stays the clip's own."""
+    mask = np.zeros((size, size), np.float32)
+    cv2.ellipse(mask, (size // 2, int(size * 0.70)), (int(size * 0.30), int(size * 0.21)), 0, 0, 360, 1.0, -1)
+    mask[: int(size * 0.52), :] = 0.0
+    k = (size // 10) | 1
+    mask = cv2.GaussianBlur(mask, (k, k), 0)
+    return (mask / max(float(mask.max()), 1e-6))[..., None]
+
+
+def anchors_from(json_path: Path, n: int) -> list[np.ndarray]:
     data = json.loads(Path(json_path).read_text())
-    out: list[np.ndarray | None] = []
+    boxes: list[np.ndarray | None] = []
     for a in data["anchors"][:n]:
-        out.append(None if a is None else np.array([[a[0], a[1]], [a[2], a[3]]], dtype=np.float32))
-    out += [None] * (n - len(out))
-    if all(a is None for a in out):
+        boxes.append(None if a is None else musetalk_box(a[0], a[1], a[2], a[3]))
+    boxes += [None] * (n - len(boxes))
+    if all(b is None for b in boxes):
         raise SystemExit("no face found in the clip")
-    return smooth_anchors(out)
+    return smooth_anchors(boxes)
 
 
 def ping_pong(i: int, n: int) -> int:
@@ -94,8 +117,8 @@ def prepare(pipe, clip_path: Path, anchors_path: Path) -> Clip:
     anchors = anchors_from(anchors_path, len(colour))
     matrices, crops, lats = [], [], []
     for frame, anc in zip(colour, anchors):
-        m = similarity_matrix_to_canonical(anc)
-        crop = cv2.warpAffine(frame, m, (MUSETALK_SIZE, MUSETALK_SIZE), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REPLICATE)
+        m = box_matrix(anc)
+        crop = cv2.warpAffine(frame, m, (MUSETALK_SIZE, MUSETALK_SIZE), flags=cv2.INTER_AREA, borderMode=cv2.BORDER_REPLICATE)
         matrices.append(m)
         crops.append(crop)
         lats.append(pipe.get_latents_for_unet(crop))
@@ -109,7 +132,7 @@ def paste(clip: Clip, idx: int, face: np.ndarray, mask: np.ndarray) -> np.ndarra
     h, w = frame.shape[:2]
     inv = cv2.invertAffineTransform(clip.matrices[idx])
     face = match_skin_tone(face, clip.crops[idx], mask)
-    patch = cv2.warpAffine(face, inv, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    patch = cv2.warpAffine(face, inv, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
     m = cv2.warpAffine(mask[..., 0], inv, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0.0)[..., None]
     return np.clip(patch.astype(np.float32) * m + frame.astype(np.float32) * (1.0 - m), 0, 255).astype(np.uint8)
 
@@ -125,7 +148,7 @@ def render(pipe, clip: Clip, audio: Path, batch: int = 8):
     stats["audio_features_s"] = round(time.perf_counter() - t, 3)
     n = int(chunks.shape[0])
     order = [ping_pong(i, len(clip.colour)) for i in range(n)]
-    mask = build_mouth_blend_mask()
+    mask = mouth_mask()
     gen = pst = 0.0
     first = None
     frames = []

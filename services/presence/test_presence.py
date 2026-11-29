@@ -92,21 +92,28 @@ class LipSyncTests(unittest.TestCase):
         self.assertEqual([ping_pong(i, 4) for i in range(9)], [0, 1, 2, 3, 2, 1, 0, 1, 2])
         self.assertEqual(ping_pong(5, 1), 0)
 
+    def test_musetalk_box_centres_the_nose(self):
+        from lipsync import box_matrix, musetalk_box
+
+        box = musetalk_box(100, 300, 250, 350)
+        m = box_matrix(box)
+        nose = m @ np.array([200.0, 250.0, 1.0])
+        self.assertAlmostEqual(float(nose[0]), 128.0, places=3)
+        self.assertLess(abs(float(nose[1]) - 128.0), 7.0)  # middle line, less the chin margin
+
     def test_paste_changes_only_the_mouth(self):
-        import numpy as np
-        from lipsync import Clip, paste
-        from mouth_sync import build_mouth_blend_mask, similarity_matrix_to_canonical
+        from lipsync import Clip, box_matrix, mouth_mask, musetalk_box, paste
 
         frame = np.full((400, 300, 3), 100, np.uint8)
-        anc = np.array([[150.0, 150.0], [150.0, 230.0]], np.float32)
-        m = similarity_matrix_to_canonical(anc)
+        m = box_matrix(musetalk_box(70, 230, 220, 320))
         crop = np.full((256, 256, 3), 100, np.uint8)
         clip = Clip(24.0, [frame], [np.full((400, 300), 255, np.uint8)], [m], [crop], None)
         face = np.full((256, 256, 3), 200, np.uint8)
-        out = paste(clip, 0, face, build_mouth_blend_mask())
-        self.assertEqual(int(out[60, 150, 0]), 100)  # forehead untouched
+        out = paste(clip, 0, face, mouth_mask())
         self.assertEqual(int(out[150, 150, 0]), 100)  # eyes untouched
-        self.assertGreater(int(out[232, 150, 0]), 100)  # mouth replaced (skin-tone matched)
+        self.assertEqual(int(out[215, 150, 0]), 100)  # nose untouched
+        self.assertGreater(int(out[275, 150, 0]), 100)  # mouth replaced (skin-tone matched)
+
 
 if __name__ == "__main__":
     unittest.main()
