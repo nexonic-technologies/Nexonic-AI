@@ -1,5 +1,12 @@
 Early preview of Nexonic AI for Macs with Apple Silicon (M1 or later, macOS 13 or newer).
 
+## New in 0.1.4
+
+- **Reminders with the window closed.** Closing the window keeps Nexonic AI in the menu bar, so reminders and routines still run. A due reminder shows a Mac notification. The menu-bar icon opens the window or the Ambient Assistant, or quits. Turn this off, or turn on **Open at login**, in **Settings → Background**.
+- **Talk in the Ambient window.** The floating window (⌘⇧Space) now has a microphone as well as the message box.
+- **They can look at pictures.** With a brain that can see (GPT-4o and newer, Claude, or an OpenRouter model that reads images), "Look at my screen" and the camera can send the picture with your question. You see the picture first and can untick **Let them look at the picture too**. Pictures are never stored.
+- **Typing, keys and clicks.** With **Computer automation** on, you can ask Sharee to type something, press keys (for example cmd+s) or click a button or menu item in the app you were using. He asks first every time, and nothing happens until you press the button. macOS asks once to allow Accessibility.
+
 ## New in 0.1.3
 
 - **Their own voices.** Sharee and Nexa now speak with their own young, natural voices in English and Urdu (ElevenLabs), or with OpenAI voices, using your own key. Paste the key in **Voice Studio**. Without a key or internet they answer in text. The older Mac voices were removed because they sounded robotic.
@@ -31,10 +38,8 @@ Early preview of Nexonic AI for Macs with Apple Silicon (M1 or later, macOS 13 o
 
 - Lip sync on the video faces.
 - An offline voice as good as the cloud voices.
-- Clicking and typing for you.
-- Reminders when the app is closed, and macOS notification banners.
-- Voice input in the Ambient window.
-- Understanding pictures (today only the text in them is read).
+- Multi-step tasks on their own (each step is confirmed by you for now).
+- Pictures with the brain on your Mac (it reads the text in them only).
 
 ## Installing
 
