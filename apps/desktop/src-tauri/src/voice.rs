@@ -1,62 +1,20 @@
-//! Natural voices for Sharee and Nexa.
+//! Lifelike voices for Sharee and Nexa, with the user's own key.
 //!
-//! - **On this Mac (default):** Kokoro-82M (Apache-2.0) run by the bundled
-//!   helper `nexonic-voice` (services/voice, sherpa-onnx). The model stays
-//!   loaded; each sentence comes back as WAV audio. Nothing leaves the Mac.
-//! - **Your own key (optional):** ElevenLabs or OpenAI text-to-speech for the
-//!   most human sound. Only the reply's text is sent to the provider the user
-//!   chose; keys live in the macOS Keychain (OpenAI reuses the brain's key).
+//! ElevenLabs (Eleven v4 Turbo, English and Urdu) or OpenAI text-to-speech.
+//! Only the reply's text is sent to the provider the user chose; keys live in
+//! the macOS Keychain (OpenAI reuses the brain's key). There is no on-Mac
+//! fallback voice (owner 29 Nov: the robotic ones were removed); without a
+//! key, internet or credits Sharee and Nexa answer in text only.
 //!
 //! The interface plays the audio, so the waveform and the talking clip follow
 //! the real sound.
 
-use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc;
-use std::sync::Mutex;
 use std::time::Duration;
 
-use base64::Engine as _;
 use serde::Serialize;
 use tauri::ipc::Response;
-use tauri::{AppHandle, Manager};
 
 use crate::keychain;
-
-/// Kokoro speaker IDs (model metadata), with a label for the interface.
-pub const KOKORO_VOICES: &[(i32, &str, &str)] = &[
-    (16, "am_michael", "Michael · warm, calm (US)"),
-    (14, "am_fenrir", "Fenrir · deep (US)"),
-    (15, "am_liam", "Liam · friendly (US)"),
-    (13, "am_eric", "Eric · clear (US)"),
-    (17, "am_onyx", "Onyx · low (US)"),
-    (18, "am_puck", "Puck · lively (US)"),
-    (11, "am_adam", "Adam (US)"),
-    (26, "bm_george", "George · British"),
-    (27, "bm_lewis", "Lewis · British"),
-    (24, "bm_daniel", "Daniel · British"),
-    (25, "bm_fable", "Fable · British"),
-    (3, "af_heart", "Heart · warm (US)"),
-    (2, "af_bella", "Bella · bright (US)"),
-    (6, "af_nicole", "Nicole · soft (US)"),
-    (9, "af_sarah", "Sarah (US)"),
-    (7, "af_nova", "Nova (US)"),
-    (4, "af_jessica", "Jessica (US)"),
-    (8, "af_river", "River (US)"),
-    (5, "af_kore", "Kore (US)"),
-    (10, "af_sky", "Sky (US)"),
-    (0, "af_alloy", "Alloy (US)"),
-    (1, "af_aoede", "Aoede (US)"),
-    (21, "bf_emma", "Emma · British"),
-    (22, "bf_isabella", "Isabella · British"),
-    (20, "bf_alice", "Alice · British"),
-    (23, "bf_lily", "Lily · British"),
-    (31, "hf_alpha", "Alpha · Hindi"),
-    (32, "hf_beta", "Beta · Hindi"),
-    (33, "hm_omega", "Omega · Hindi"),
-    (34, "hm_psi", "Psi · Hindi"),
-];
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -76,7 +34,6 @@ pub struct EngineStatus {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VoiceStatus {
-    pub kokoro: EngineStatus,
     pub elevenlabs: EngineStatus,
     pub openai: EngineStatus,
 }
@@ -97,145 +54,6 @@ pub const OPENAI_VOICES: &[(&str, &str)] = &[
 
 const ELEVENLABS: &str = "elevenlabs";
 const OPENAI: &str = "openai";
-
-// ---------- Kokoro (on this Mac) ----------
-
-struct Kokoro {
-    child: Child,
-    input: ChildStdin,
-    answers: mpsc::Receiver<serde_json::Value>,
-    next: u64,
-}
-
-/// The running Kokoro helper; started on first use and kept.
-#[derive(Default)]
-pub struct VoiceState(Mutex<Option<Kokoro>>);
-
-fn resource(app: &AppHandle, env: &str, rel: &str) -> Option<PathBuf> {
-    if let Ok(p) = std::env::var(env) {
-        let p = PathBuf::from(p);
-        if p.exists() {
-            return Some(p);
-        }
-    }
-    let p = app.path().resource_dir().ok()?.join(rel);
-    p.exists().then_some(p)
-}
-
-fn kokoro_paths(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
-    if !cfg!(target_os = "macos") {
-        return Err("Natural voices on this Mac need macOS.".into());
-    }
-    let helper = resource(app, "NEXONIC_VOICE_HELPER", "helpers/nexonic-voice");
-    let model = resource(app, "NEXONIC_VOICE_MODEL", "voice/kokoro");
-    match (helper, model) {
-        (Some(h), Some(m)) if m.join("model.int8.onnx").is_file() => Ok((h, m)),
-        _ => Err("Natural voices are not included in this build (development build). Release builds ship them inside the app.".into()),
-    }
-}
-
-fn start_kokoro(app: &AppHandle) -> Result<Kokoro, String> {
-    let (helper, model) = kokoro_paths(app)?;
-    let mut child = Command::new(helper)
-        .arg(model)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("The voice helper could not start: {e}"))?;
-    let stdout = child.stdout.take().ok_or("no voice output")?;
-    let input = child.stdin.take().ok_or("no voice input")?;
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            let Ok(line) = line else { break };
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) {
-                if tx.send(v).is_err() {
-                    break;
-                }
-            }
-        }
-    });
-    // The model takes a moment to load.
-    match rx.recv_timeout(Duration::from_secs(60)) {
-        Ok(v) if v["type"] == "ready" => Ok(Kokoro {
-            child,
-            input,
-            answers: rx,
-            next: 1,
-        }),
-        Ok(v) => Err(v["message"]
-            .as_str()
-            .unwrap_or("The voice helper did not start.")
-            .to_string()),
-        Err(_) => Err("The voice helper did not start in time.".into()),
-    }
-}
-
-/// Reads a helper answer: the WAV bytes, or its error.
-pub fn parse_audio(v: &serde_json::Value, id: u64) -> Option<Result<Vec<u8>, String>> {
-    if v["id"].as_u64() != Some(id) {
-        return None;
-    }
-    Some(match v["type"].as_str() {
-        Some("audio") => base64::engine::general_purpose::STANDARD
-            .decode(v["wav"].as_str().unwrap_or(""))
-            .map_err(|e| e.to_string())
-            .and_then(|b| {
-                if b.starts_with(b"RIFF") {
-                    Ok(b)
-                } else {
-                    Err("not WAV audio".into())
-                }
-            }),
-        _ => Err(v["message"]
-            .as_str()
-            .unwrap_or("The voice could not speak this.")
-            .to_string()),
-    })
-}
-
-fn kokoro_say(
-    app: &AppHandle,
-    state: &VoiceState,
-    text: &str,
-    voice: i32,
-    speed: f32,
-) -> Result<Vec<u8>, String> {
-    if !KOKORO_VOICES.iter().any(|(id, _, _)| *id == voice) {
-        return Err(format!("unknown voice {voice}"));
-    }
-    let mut guard = state.0.lock().map_err(|e| e.to_string())?;
-    // Restart the helper if it stopped.
-    let alive = guard
-        .as_mut()
-        .is_some_and(|k| matches!(k.child.try_wait(), Ok(None)));
-    if !alive {
-        *guard = Some(start_kokoro(app)?);
-    }
-    let k = guard.as_mut().ok_or("voice helper unavailable")?;
-    let id = k.next;
-    k.next += 1;
-    let ask = serde_json::json!({ "id": id, "text": text, "voice": voice, "speed": speed });
-    if writeln!(k.input, "{ask}").is_err() {
-        *guard = None;
-        return Err("The voice helper stopped; it restarts with the next sentence.".into());
-    }
-    loop {
-        match k.answers.recv_timeout(Duration::from_secs(60)) {
-            Ok(v) => {
-                if let Some(result) = parse_audio(&v, id) {
-                    return result;
-                }
-            }
-            Err(_) => {
-                let _ = k.child.kill();
-                *guard = None;
-                return Err("The voice took too long to answer.".into());
-            }
-        }
-    }
-}
 
 // ---------- Cloud voices (own key) ----------
 
@@ -369,19 +187,7 @@ fn has_key(provider: &str) -> bool {
 }
 
 #[tauri::command]
-pub fn voice_status(app: AppHandle) -> VoiceStatus {
-    let kokoro = match kokoro_paths(&app) {
-        Ok(_) => EngineStatus {
-            available: true,
-            reason: None,
-            voices: kokoro_options(),
-        },
-        Err(e) => EngineStatus {
-            available: false,
-            reason: Some(e),
-            voices: kokoro_options(),
-        },
-    };
+pub fn voice_status() -> VoiceStatus {
     let key_status = |provider: &str, voices: Vec<VoiceOption>| {
         let ok = has_key(provider);
         EngineStatus {
@@ -391,7 +197,6 @@ pub fn voice_status(app: AppHandle) -> VoiceStatus {
         }
     };
     VoiceStatus {
-        kokoro,
         elevenlabs: key_status(ELEVENLABS, Vec::new()),
         openai: key_status(
             OPENAI,
@@ -404,16 +209,6 @@ pub fn voice_status(app: AppHandle) -> VoiceStatus {
                 .collect(),
         ),
     }
-}
-
-fn kokoro_options() -> Vec<VoiceOption> {
-    KOKORO_VOICES
-        .iter()
-        .map(|(id, _, label)| VoiceOption {
-            id: id.to_string(),
-            label: (*label).into(),
-        })
-        .collect()
 }
 
 /// The voices in the user's ElevenLabs library (needs their key).
@@ -467,11 +262,7 @@ pub async fn voice_elevenlabs_voices() -> Result<Vec<VoiceOption>, String> {
 
 /// Saves the ElevenLabs key in the Keychain (OpenAI uses the brain's key).
 #[tauri::command]
-pub fn voice_save_key(
-    app: AppHandle,
-    provider: String,
-    key: String,
-) -> Result<VoiceStatus, String> {
+pub fn voice_save_key(provider: String, key: String) -> Result<VoiceStatus, String> {
     if provider != ELEVENLABS && provider != OPENAI {
         return Err(format!("unknown voice provider: {provider}"));
     }
@@ -480,24 +271,23 @@ pub fn voice_save_key(
         return Err("that does not look like an API key".into());
     }
     keychain::save_provider_key(&provider, &key)?;
-    Ok(voice_status(app))
+    Ok(voice_status())
 }
 
 #[tauri::command]
-pub fn voice_clear_key(app: AppHandle, provider: String) -> Result<VoiceStatus, String> {
+pub fn voice_clear_key(provider: String) -> Result<VoiceStatus, String> {
     if provider != ELEVENLABS {
         return Err(
             "Only the ElevenLabs key is managed here; the OpenAI key is in Intelligence.".into(),
         );
     }
     keychain::delete_provider_key(&provider)?;
-    Ok(voice_status(app))
+    Ok(voice_status())
 }
 
-/// One sentence, spoken: WAV (on this Mac) or MP3 (cloud) bytes.
+/// One sentence, spoken: MP3 bytes from the chosen provider.
 #[tauri::command]
 pub async fn voice_say(
-    app: AppHandle,
     engine: String,
     voice: String,
     agent: String,
@@ -510,11 +300,6 @@ pub async fn voice_say(
     }
     let bytes = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<u8>, String> {
         match engine.as_str() {
-            "kokoro" => {
-                let state = app.state::<VoiceState>();
-                let voice: i32 = voice.parse().map_err(|_| "unknown voice".to_string())?;
-                kokoro_say(&app, &state, &text, voice, speed.clamp(0.7, 1.4))
-            }
             "elevenlabs" => {
                 let key = keychain::load_provider_key(ELEVENLABS)?
                     .ok_or("Add your ElevenLabs key in Voice.")?;
@@ -538,26 +323,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn helper_audio_is_matched_by_id_and_checked() {
-        let wav = base64::engine::general_purpose::STANDARD.encode(b"RIFF....WAVE");
-        let ok = serde_json::json!({"id": 3, "type": "audio", "wav": wav, "seconds": 1.0});
-        assert_eq!(parse_audio(&ok, 3).unwrap().unwrap()[..4], *b"RIFF");
-        assert!(parse_audio(&ok, 4).is_none());
-        let bad = serde_json::json!({"id": 3, "type": "audio", "wav": base64::engine::general_purpose::STANDARD.encode(b"nope")});
-        assert!(parse_audio(&bad, 3).unwrap().is_err());
-        let err = serde_json::json!({"id": 3, "type": "error", "message": "nothing to say"});
-        assert_eq!(parse_audio(&err, 3).unwrap().unwrap_err(), "nothing to say");
-    }
-
-    #[test]
     fn voices_are_known() {
-        assert!(KOKORO_VOICES
-            .iter()
-            .any(|(id, name, _)| *id == 16 && *name == "am_michael"));
-        assert!(KOKORO_VOICES
-            .iter()
-            .any(|(id, name, _)| *id == 3 && *name == "af_heart"));
-        assert!(KOKORO_VOICES.iter().all(|(id, _, _)| (0..54).contains(id)));
+        assert!(OPENAI_VOICES.iter().any(|(id, _)| *id == "ash"));
         assert!(valid_elevenlabs_voice("21m00Tcm4TlvDq8ikWAM"));
         assert!(!valid_elevenlabs_voice("../voices"));
         assert!(style_for("Nexa").contains("enthusiasm"));

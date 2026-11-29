@@ -15,7 +15,7 @@ import { CountUp, RollText, ScrambleText, SplitText, useCycle } from "./componen
 import { capabilityLabel, formatBytes, inDesktop, ipc, type VoiceStatus, type ContextText, type FoundFile, type BrainStatus, type Capability, type CompletionResult, type MemorySummary, type MemoryView, type PermissionsView, type ProviderStatus, type SystemInfo, type UpdateStatus } from "./lib/ipc";
 import { useConversation, type Turn } from "./lib/conversation";
 import { usePersisted, useReducedMotion } from "./lib/store";
-import { DEFAULT_VOICE_PREFS, useSpeaker, useSystemVoices, withDefaults, type VoicePrefs } from "./lib/voice";
+import { DEFAULT_VOICE_PREFS, useSpeaker, withDefaults, type VoicePrefs } from "./lib/voice";
 import { useListening, type ListenPhase } from "./lib/listen";
 import { setLevel } from "./lib/levels";
 import { StageAura } from "./components/StageAura";
@@ -176,7 +176,6 @@ export function App() {
   const voicePrefs = useMemo(() => withDefaults(storedVoicePrefs), [storedVoicePrefs]);
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus | null>(null);
   useEffect(() => { void ipc.voiceStatus().then(setVoiceStatus).catch(() => undefined); }, []);
-  const voices = useSystemVoices();
   const avatars = useCustomAvatars();
   const [avatarsOpen, setAvatarsOpen] = useState(false);
   /** The user's own clips replace the bundled ones. With their own idle clip,
@@ -208,12 +207,13 @@ export function App() {
     setLevel("user", v);
     for (const el of document.querySelectorAll<HTMLElement>(".presence .wave, .dock .mic")) el.style.setProperty("--lvl", v.toFixed(2));
   }, []);
-  const speaker = useSpeaker(voicePrefs, voices, level, (lang) => {
-    if (missingSaid.current.has(lang)) return;
-    missingSaid.current.add(lang);
-    setNotice({ text: `This Mac has no ${lang === "ur" ? "Urdu" : "Hindi"} voice, so those sentences are not read aloud. Add one in System Settings → Accessibility → Spoken Content.` });
-  }, (message) => setNotice({ text: `The voice could not speak: ${message}`, action: { label: "Open Voice", run: () => setVoiceOpen(true) } }),
-  (engine) => engine === "system" || !voiceStatus || voiceStatus[engine].available);
+  const speaker = useSpeaker(voicePrefs, level, (reason) => {
+    // Said once per session: without a voice they simply answer in text.
+    if (missingSaid.current.has(reason)) return;
+    missingSaid.current.add(reason);
+    setNotice({ text: `Sharee and Nexa are answering in text. ${reason}`, action: { label: "Open Voice", run: () => setVoiceOpen(true) } });
+  }, (message) => setNotice({ text: `The voice could not speak, so the reply stays as text: ${message}`, action: { label: "Open Voice", run: () => setVoiceOpen(true) } }),
+  (engine) => !voiceStatus || voiceStatus[engine].available);
 
   const permsRef = useRef(perms);
   permsRef.current = perms;
@@ -624,8 +624,6 @@ export function App() {
         <VoiceSettings
           prefs={voicePrefs}
           onPrefs={setVoicePrefs}
-          voices={voices}
-          lang={speaker.lang}
           listen={listening.status}
           onRefreshListen={listening.refresh}
           micGranted={micGranted}

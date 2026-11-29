@@ -24,7 +24,6 @@ nexonic-permissions = { path = "../../../crates/permissions" }
 nexonic-memory-engine = { path = "../../../crates/memory-engine" }
 nexonic-model-router = { path = "../../../crates/model-router" }
 zeroize = "1"
-base64 = "0.22"
 # Website context: one page fetched when the user asks (same client as the brains).
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 

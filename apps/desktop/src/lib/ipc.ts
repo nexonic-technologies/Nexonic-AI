@@ -187,7 +187,7 @@ export interface FoundFile {
   name: string;
   folder: string;
 }
-/** Voices: Kokoro on this Mac, or the user's own ElevenLabs / OpenAI key. */
+/** Voices: the user's own ElevenLabs / OpenAI key. */
 export interface VoiceOption {
   id: string;
   label: string;
@@ -198,7 +198,6 @@ export interface VoiceEngineStatus {
   voices: VoiceOption[];
 }
 export interface VoiceStatus {
-  kokoro: VoiceEngineStatus;
   elevenlabs: VoiceEngineStatus;
   openai: VoiceEngineStatus;
 }
@@ -301,7 +300,7 @@ export const ipc = {
   /** One clip, or every clip of that character when `kind` is omitted. */
   avatarRestore: (agent: "sharee" | "nexa", kind?: AvatarKind) => call<void>("avatar_restore", { agent, kind: kind ?? null }),
   voiceStatus: () => call<VoiceStatus>("voice_status"),
-  /** One sentence as audio (WAV from Kokoro, MP3 from a cloud voice). */
+  /** One sentence as MP3 audio from the cloud voice. */
   voiceSay: (engine: string, voice: string, agent: string, text: string, speed: number) =>
     call<ArrayBuffer>("voice_say", { engine, voice, agent, text, speed }),
   voiceElevenlabsVoices: () => call<VoiceOption[]>("voice_elevenlabs_voices"),

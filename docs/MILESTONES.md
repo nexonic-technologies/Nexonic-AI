@@ -45,7 +45,7 @@ original voices, three-way voice conversations, lip synchronization.
 
 **Voice, first step (28 Nov, owner chose "Mac voices first" and "both now").** Replies are read aloud with the Mac's own voices, and the user can talk through the dock microphone; speech is recognised on the Mac only by the bundled helper (Apple Speech framework). **Awareness, first step (28 Nov, owner approved: on demand only, cloud brains only after the user sees what is sent, camera later).** "Look at my screen" reads the window the user works in once, on the Mac, and sends only text the user approved. 28 Nov (later): selected text (Accessibility), files (Open File, Spotlight Search) and websites added, each behind its own switch. Camera added last the same day (one photo on request, text read on the Mac). Phase D next: an image-capable brain so pictures (not only their text) can be understood; three-way voice is in place.
 
-Next for voice: Kokoro voices as Sharee's and Nexa's own voices (planned in `services/presence/personas.json`), lip sync on the video faces, three-way voice conversations.
+**Voice, 29 Nov (owner):** the on-Mac voices (Kokoro, macOS) were removed as too robotic; Sharee and Nexa speak with their own designed ElevenLabs voices (young, English and Urdu, Eleven v4 Turbo) or OpenAI, and answer in text when offline. Next for voice: an offline voice that matches ElevenLabs (auditions in `services/voice-audition`), lip sync on the video faces.
 
 ## Phase E — Autonomy and evolution (M32–M40) — ⬜
 Computer control, file search and documents, proactive advice, personality evolution,
