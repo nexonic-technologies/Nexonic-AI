@@ -1,0 +1,68 @@
+name: Voice audition
+
+# Speaks the same English and Urdu lines with each candidate offline voice
+# model on Apple Silicon, so the owner can choose by ear. Nothing here ships.
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: ["main"]
+    paths: ["services/voice/audition/**", ".github/workflows/voice-audition.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voice-audition-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HF_HUB_DISABLE_XET: "1"
+  HF_HUB_DOWNLOAD_TIMEOUT: "60"
+  HF_HUB_DISABLE_TELEMETRY: "1"
+  HF_HUB_DISABLE_PROGRESS_BARS: "1"
+  # Indic Parler-TTS is gated on Hugging Face: a read token from an account that
+  # accepted its conditions. Without it that candidate is skipped.
+  HF_TOKEN: ${{ secrets.HF_TOKEN }}
+  PARLER_COMMIT: d108732cd57788ec86bc857d99a6cabd66663d68
+
+jobs:
+  audition:
+    name: Candidates (Apple Silicon, offline)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tools
+        run: |
+          brew install uv espeak-ng >/dev/null
+          sysctl -n machdep.cpu.brand_string hw.memsize; sw_vers
+          mkdir -p "$RUNNER_TEMP/out"
+      - name: Piper Urdu voices
+        timeout-minutes: 10
+        run: |
+          uv venv -q -p 3.12 "$RUNNER_TEMP/piper" && . "$RUNNER_TEMP/piper/bin/activate"
+          uv pip install -q piper-tts soundfile huggingface_hub
+          python services/voice/audition/audition.py piper "$RUNNER_TEMP/out"
+      - name: Qwen3-TTS English (MLX)
+        timeout-minutes: 20
+        run: |
+          uv venv -q -p 3.12 "$RUNNER_TEMP/qwen" && . "$RUNNER_TEMP/qwen/bin/activate"
+          uv pip install -q mlx-audio soundfile
+          python services/voice/audition/audition.py qwen "$RUNNER_TEMP/out"
+      - name: Indic Parler-TTS Urdu + English
+        timeout-minutes: 25
+        run: |
+          if [ -z "$HF_TOKEN" ]; then echo "SKIPPED parler: add an HF_TOKEN secret (account that accepted ai4bharat/indic-parler-tts conditions)"; exit 0; fi
+          uv venv -q -p 3.11 "$RUNNER_TEMP/parler" && . "$RUNNER_TEMP/parler/bin/activate"
+          uv pip install -q "git+https://github.com/huggingface/parler-tts.git@$PARLER_COMMIT" soundfile
+          python services/voice/audition/audition.py parler "$RUNNER_TEMP/out"
+      - name: Samples
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/out"
+          for w in *.wav; do
+            [ -f "$w" ] || continue
+            n="${w%.wav}"
+            afconvert -f m4af -d aac -b 64000 "$w" "$n.m4a"
+            echo "AUDITION-$n-BEGIN"; base64 -i "$n.m4a"; echo "AUDITION-$n-END"
+          done
