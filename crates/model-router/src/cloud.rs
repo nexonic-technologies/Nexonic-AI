@@ -224,7 +224,7 @@ mod tests {
         let msgs = vec![Message::new(Role::User, "What is this?")
             .with_images(vec!["data:image/jpeg;base64,QUJD".into()])];
         let o = request_body(
-            &crate::provider("openai").unwrap(),
+            crate::provider("openai").unwrap(),
             "gpt-4o",
             &msgs,
             GenOptions::default(),
@@ -235,7 +235,7 @@ mod tests {
             "data:image/jpeg;base64,QUJD"
         );
         let a = request_body(
-            &crate::provider("anthropic").unwrap(),
+            crate::provider("anthropic").unwrap(),
             "claude-sonnet-4-5",
             &msgs,
             GenOptions::default(),
@@ -247,7 +247,7 @@ mod tests {
         assert_eq!(a["messages"][0]["content"][0]["source"]["data"], "QUJD");
         assert_eq!(a["messages"][0]["content"][1]["text"], "What is this?");
         let plain = request_body(
-            &crate::provider("openai").unwrap(),
+            crate::provider("openai").unwrap(),
             "gpt-4o",
             &[Message::new(Role::User, "hi")],
             GenOptions::default(),
