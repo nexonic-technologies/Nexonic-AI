@@ -20,10 +20,11 @@ import { DEFAULT_VOICE_PREFS, useSpeaker, withDefaults, type VoicePrefs } from "
 import { useListening, type ListenPhase } from "./lib/listen";
 import { setLevel } from "./lib/levels";
 import { StageAura } from "./components/StageAura";
+import { SCREENS, ScreenView, type ActivityItem, type Screen, type ScreenCtx } from "./screens/Screens";
 import shareeNeutral from "./assets/characters/sharee.webp";
 import nexaNeutral from "./assets/characters/nexa.webp";
 
-type Section = "presence" | "hub" | "memory" | "evolution" | "activity" | "computer" | "intelligence" | "settings";
+type Section = Screen;
 type Mode = "world" | "collaborate" | "analyze" | "create" | "automate";
 type Node = "Reasoning" | "Memory" | "Learning" | "Perception" | "Planning" | "Action";
 type Agent = "Sharee" | "Nexa";
@@ -131,6 +132,17 @@ export function App() {
       setLive(on);
     }
   }, [reduced]);
+  /** Opens a screen. Group Conversation is the live layout; Your World is the home stage in that mode. */
+  const go = useCallback((s: Screen) => {
+    if (s === "group") { setSection("presence"); goLive(true); return; }
+    if (s === "world") { setMode("world"); setSection("presence"); return; }
+    setSection(s);
+  }, [goLive, setMode]);
+  // What happened this session, for the Activity Center (kept in memory only).
+  const [activity, setActivity] = useState<ActivityItem[]>([]);
+  const log = useCallback((icon: IconName, text: string) => setActivity((a) => [...a.slice(-199), { at: Date.now(), icon, text }]), []);
+  const [prefill, setPrefill] = useState<{ text: string; at: number }>({ text: "", at: 0 });
+  const screenFile = useRef<HTMLInputElement>(null);
   const [node, setNode] = useState<Node | null>(null);
   // Nodes can be dragged anywhere in the core area; positions are % of the core box.
   const [nodePos, setNodePos] = usePersisted<Partial<Record<Node, { x: number; y: number }>>>("node-pos", {});
@@ -419,20 +431,86 @@ export function App() {
   // A new message (typed, spoken or with context) opens the live layout.
   const seenTurns = useRef(convo.turns.length);
   useEffect(() => {
-    if (convo.turns.length > seenTurns.current && !live) goLive(true);
+    if (convo.turns.length > seenTurns.current) {
+      for (const t of convo.turns.slice(seenTurns.current)) {
+        log(t.who === "You" ? "user" : "users", t.who === "You" ? `You: ${t.text.slice(0, 80)}${t.context ? ` (with ${t.context.label.toLowerCase()})` : ""}` : `${t.who} ${t.who === "Nexa" ? "spoke" : "answered"}`);
+      }
+      setSection("presence");
+      if (!live) goLive(true);
+    }
     seenTurns.current = convo.turns.length;
   }, [convo.turns.length, live, goLive]);
   const endSession = () => {
+    log("stop", "Session ended");
     convo.stop();
     speaker.stop();
     listening.cancel();
     goLive(false);
   };
   const panelList = live ? (["collab"] as const) : activeMode.panels;
+  const checkUpdates = () => {
+    if (!inDesktop()) {
+      setUpdateInfo({
+        currentVersion: "0.1.0",
+        latestVersion: null,
+        updateAvailable: false,
+        releaseUrl: "https://github.com/nexonic-technologies/Nexonic-AI/releases",
+        websiteUrl: "https://nexonictechnologies.com/",
+        message: "Browser preview · launch desktop app for live release checks",
+      });
+      return;
+    }
+    void ipc.checkUpdates().then((u) => { if (u) setUpdateInfo(u); });
+  };
+  const home = () => setSection("presence");
+  const screenCtx: ScreenCtx = {
+    go,
+    sys,
+    perms,
+    setPerms: (p) => { setPerms(p); if (p) log("shield", p.stopped ? "Emergency stop" : "Permissions changed"); },
+    brain,
+    brainName: activeBrain.name,
+    memoryInfo,
+    memConsent,
+    onConsent: (on) => void ipc.memorySetConsent(on).then((v) => { setMemConsent(v); log("memory", `Remember conversations ${on ? "on" : "off"}`); }),
+    turns: convo.turns,
+    voicePrefs,
+    voiceStatus,
+    live,
+    goLive: () => { log("play", "Session started"); go("group"); },
+    setMode,
+    modes: MODES,
+    talkTo: (agent) => { go("group"); setPrefill({ text: agent === "both" ? "Both of you, " : `${agent}, `, at: performance.now() }); },
+    context: (k) => { setSection("presence"); actions.current[k](); },
+    openFile: () => screenFile.current?.click(),
+    activity,
+    theme,
+    onTheme: () => setTheme(theme === "dark" ? "light" : "dark"),
+    avatarsReady: Boolean(avatars.status && (avatars.status.sharee.idle || avatars.status.nexa.idle)),
+    face: (who) => {
+      const v = videoFor(who);
+      return v
+        ? <VideoFace clips={v.clips} face={v.face} clipFaces={v.clipFaces} fallback={FALLBACK[who]} want={speaker.talking === who && v.clips.talk ? "talk" : "idle"} reduced={reduced} label={`${who} portrait`} />
+        : <img src={FALLBACK[who]} alt={`${who} portrait`} />;
+    },
+    focusPanel: <FocusPanel />,
+    voicePage: (
+      <VoiceSettings prefs={voicePrefs} onPrefs={setVoicePrefs} listen={listening.status} onRefreshListen={listening.refresh} micGranted={micGranted}
+        banter={granted("InterAgentCommunication")} banterLocked={!perms || perms.stopped}
+        onBanter={(on) => void ipc.setPermission("InterAgentCommunication", on).then(setPerms)}
+        onPreview={speaker.preview} status={voiceStatus} onStatus={setVoiceStatus} onClose={home} />
+    ),
+    intelPage: <IntelligenceModal status={brain} sys={sys} onStatus={setBrain} onOpenRouter={() => setProvidersOpen(true)} onClose={home} />,
+    memoryReview: <MemoryReview onChanged={refreshMemory} onClose={home} />,
+    aboutPage: <AboutModal sys={sys} autoUpdate={autoUpdate} onAutoUpdate={setAutoUpdate} updateInfo={updateInfo} onCheckUpdates={checkUpdates} onClose={home} onAvatars={() => setAvatarsOpen(true)} />,
+    openAvatars: () => setAvatarsOpen(true),
+  };
 
   return (
-    <div className="app" data-mode={mode} data-live={live}>
+    <div className="app" data-mode={mode} data-live={live && section === "presence"}>
       <div className="titlebar" data-tauri-drag-region />
+      <input ref={screenFile} type="file" hidden accept=".txt,.md,.csv,.json,.pdf,.docx,.doc,.rtf,.odt,.html,.htm"
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) { setSection("presence"); openFile(f); } }} />
       <Header
         onSearch={() => setPalette(true)}
         onAbout={() => setAboutOpen(true)}
@@ -443,8 +521,9 @@ export function App() {
         onStart={() => goLive(true)}
         onStop={endSession}
       />
-      <Sidebar section={section} onSection={(s) => { setSection(s); if (s === "settings") setAboutOpen(true); if (s === "intelligence") setIntelOpen(true); if (s === "memory") setMemOpen(true); }} sys={sys} live={live} />
-      <main className="main">
+      <Sidebar section={section} onSection={go} sys={sys} live={live} />
+      <main className="main" data-page={section !== "presence"}>
+        {section !== "presence" ? <ScreenView screen={section} ctx={screenCtx} /> : <>
         <section className="stage" aria-label="Presence" data-theme="dark">
           <StageAura reduced={reduced} />
           <Presence
@@ -559,7 +638,9 @@ export function App() {
             </div>
           ))}
         </section>
+        </>}
         <Dock
+          prefill={prefill}
           onDraft={setDraft}
           ready={!!brain?.ready}
           busy={convo.busy}
@@ -578,7 +659,7 @@ export function App() {
       {palette && (
         <CommandPalette
           onClose={() => setPalette(false)}
-          onSection={(s) => { setSection(s); setPalette(false); if (s === "settings") setAboutOpen(true); if (s === "intelligence") setIntelOpen(true); if (s === "memory") setMemOpen(true); }}
+          onSection={(s) => { go(s); setPalette(false); }}
           onMode={(m) => { setMode(m); setPalette(false); }}
           onAbout={() => { setPalette(false); setAboutOpen(true); }}
           onVoice={() => { setPalette(false); setVoiceOpen(true); }}
@@ -669,20 +750,7 @@ export function App() {
           autoUpdate={autoUpdate}
           onAutoUpdate={setAutoUpdate}
           updateInfo={updateInfo}
-          onCheckUpdates={() => {
-            if (!inDesktop()) {
-              setUpdateInfo({
-                currentVersion: "0.1.0",
-                latestVersion: null,
-                updateAvailable: false,
-                releaseUrl: "https://github.com/nexonic-technologies/Nexonic-AI/releases",
-                websiteUrl: "https://nexonictechnologies.com/",
-                message: "Browser preview · launch desktop app for live release checks",
-              });
-              return;
-            }
-            void ipc.checkUpdates().then((u) => { if (u) setUpdateInfo(u); });
-          }}
+          onCheckUpdates={checkUpdates}
           onClose={() => setAboutOpen(false)}
           onAvatars={() => { setAboutOpen(false); setAvatarsOpen(true); }}
         />
@@ -1258,6 +1326,7 @@ function AwarenessPanel({ perms, setPerms, sys }: { perms: PermissionsView | nul
 }
 
 function Dock({
+  prefill,
   onDraft,
   onSend,
   ready,
@@ -1271,6 +1340,8 @@ function Dock({
   onContext,
   onFile,
 }: {
+  /** Text put into the message box from elsewhere (e.g. "Talk to Nexa"). */
+  prefill: { text: string; at: number };
   onDraft: (text: string) => void;
   onSend: (text: string) => void;
   ready: boolean;
@@ -1291,6 +1362,12 @@ function Dock({
   const pick = (k: ContextAction) => { setMenu(false); onContext(k); };
   const [text, setText] = useState("");
   const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!prefill.at) return;
+    setText(prefill.text);
+    onDraft(prefill.text);
+    window.setTimeout(() => document.querySelector<HTMLInputElement>(".talk input")?.focus(), 60);
+  }, [prefill, onDraft]);
   useEffect(() => {
     if (!heard.at) return;
     setText(heard.text);
@@ -1452,7 +1529,7 @@ function CommandPalette({
 }) {
   const [q, setQ] = useState("");
   const items = [
-    ...NAV.map((n) => ({ key: `s-${n.id}`, label: `Go to ${n.title}`, run: () => onSection(n.id) })),
+    ...SCREENS.map((n) => ({ key: `s-${n.id}`, label: `Go to ${n.title}`, run: () => onSection(n.id) })),
     ...MODES.map((m) => ({ key: `m-${m.id}`, label: `Switch to ${m.label}`, run: () => onMode(m.id) })),
     { key: "voice", label: "Voice: how Sharee and Nexa sound and listen", run: onVoice },
     { key: "avatars", label: "Avatars: use your own video for Sharee or Nexa", run: onAvatars },
