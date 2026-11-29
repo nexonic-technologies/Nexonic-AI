@@ -1,7 +1,7 @@
 //! Cloud providers: OpenAI-compatible chat completions (OpenRouter, OpenAI,
 //! DeepSeek) and Anthropic messages, both streamed as server-sent events.
 
-use crate::{GenOptions, Message, Provider, Role, RouterError, StopFlag, Wire};
+use crate::{split_data_url, GenOptions, Message, Provider, Role, RouterError, StopFlag, Wire};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader};
 use std::time::Duration;
@@ -12,7 +12,7 @@ pub fn request_body(p: &Provider, model: &str, messages: &[Message], opts: GenOp
         Wire::OpenAiCompatible => {
             let msgs: Vec<Value> = messages
                 .iter()
-                .map(|m| json!({ "role": m.role.as_str(), "content": m.content }))
+                .map(|m| json!({ "role": m.role.as_str(), "content": openai_content(m) }))
                 .collect();
             let mut body = json!({
                 "model": model,
@@ -38,7 +38,7 @@ pub fn request_body(p: &Provider, model: &str, messages: &[Message], opts: GenOp
             let msgs: Vec<Value> = messages
                 .iter()
                 .filter(|m| m.role != Role::System)
-                .map(|m| json!({ "role": m.role.as_str(), "content": m.content }))
+                .map(|m| json!({ "role": m.role.as_str(), "content": anthropic_content(m) }))
                 .collect();
             let mut body = json!({
                 "model": model,
@@ -53,6 +53,35 @@ pub fn request_body(p: &Provider, model: &str, messages: &[Message], opts: GenOp
             body
         }
     }
+}
+
+/// Plain text, or text plus pictures in the OpenAI format.
+fn openai_content(m: &Message) -> Value {
+    if m.images.is_empty() {
+        return json!(m.content);
+    }
+    let mut parts = vec![json!({ "type": "text", "text": m.content })];
+    parts.extend(
+        m.images
+            .iter()
+            .map(|url| json!({ "type": "image_url", "image_url": { "url": url } })),
+    );
+    json!(parts)
+}
+
+/// Plain text, or pictures then text in the Anthropic format.
+fn anthropic_content(m: &Message) -> Value {
+    if m.images.is_empty() {
+        return json!(m.content);
+    }
+    let mut parts: Vec<Value> = m
+        .images
+        .iter()
+        .filter_map(|url| split_data_url(url))
+        .map(|(media, data)| json!({ "type": "image", "source": { "type": "base64", "media_type": media, "data": data } }))
+        .collect();
+    parts.push(json!({ "type": "text", "text": m.content }));
+    json!(parts)
 }
 
 /// Text carried by one SSE `data:` payload, if any.
@@ -188,6 +217,21 @@ mod tests {
         let b = request_body(p, "gpt-6-luna", &msgs(), GenOptions::default());
         assert!(b.get("max_tokens").is_none());
         assert_eq!(b["max_completion_tokens"], 700);
+    }
+
+    #[test]
+    fn pictures_go_in_each_providers_format() {
+        let msgs = vec![Message::new(Role::User, "What is this?")
+            .with_images(vec!["data:image/jpeg;base64,QUJD".into()])];
+        let o = request_body(&crate::provider("openai").unwrap(), "gpt-4o", &msgs, GenOptions::default());
+        assert_eq!(o["messages"][0]["content"][0]["text"], "What is this?");
+        assert_eq!(o["messages"][0]["content"][1]["image_url"]["url"], "data:image/jpeg;base64,QUJD");
+        let a = request_body(&crate::provider("anthropic").unwrap(), "claude-sonnet-4-5", &msgs, GenOptions::default());
+        assert_eq!(a["messages"][0]["content"][0]["source"]["media_type"], "image/jpeg");
+        assert_eq!(a["messages"][0]["content"][0]["source"]["data"], "QUJD");
+        assert_eq!(a["messages"][0]["content"][1]["text"], "What is this?");
+        let plain = request_body(&crate::provider("openai").unwrap(), "gpt-4o", &[Message::new(Role::User, "hi")], GenOptions::default());
+        assert_eq!(plain["messages"][0]["content"], "hi");
     }
 
     #[test]

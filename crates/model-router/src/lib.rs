@@ -97,6 +97,10 @@ impl Role {
 pub struct Message {
     pub role: Role,
     pub content: String,
+    /// Pictures the user attached (JPEG or PNG `data:` URLs), for brains
+    /// that can see. Empty for everything else.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
 }
 
 impl Message {
@@ -104,8 +108,35 @@ impl Message {
         Self {
             role,
             content: content.into(),
+            images: Vec::new(),
         }
     }
+
+    pub fn with_images(mut self, images: Vec<String>) -> Self {
+        self.images = images;
+        self
+    }
+}
+
+/// Whether a provider's model takes pictures as well as text. OpenRouter
+/// models are judged by the catalogue instead (`ModelEntry::images`).
+pub fn accepts_images(provider_id: &str, model: &str) -> bool {
+    let m = model.to_ascii_lowercase();
+    match provider_id {
+        "openai" => ["gpt-4o", "gpt-4.1", "gpt-4.5", "gpt-5", "o1", "o3", "o4"]
+            .iter()
+            .any(|p| m.starts_with(p)),
+        "anthropic" => m.starts_with("claude-"),
+        _ => false,
+    }
+}
+
+/// Splits a `data:image/…;base64,` URL into its media type and data.
+pub fn split_data_url(url: &str) -> Option<(&str, &str)> {
+    let rest = url.strip_prefix("data:")?;
+    let (meta, data) = rest.split_once(',')?;
+    let media = meta.strip_suffix(";base64")?;
+    media.starts_with("image/").then_some((media, data))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -289,6 +320,17 @@ impl Utf8Stream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_which_brains_see_pictures() {
+        assert!(accepts_images("openai", "gpt-4o-mini"));
+        assert!(accepts_images("anthropic", "claude-sonnet-4-5"));
+        assert!(!accepts_images("deepseek", "deepseek-chat"));
+        assert!(!accepts_images("openai", "gpt-3.5-turbo"));
+        assert_eq!(split_data_url("data:image/png;base64,AAA"), Some(("image/png", "AAA")));
+        assert_eq!(split_data_url("data:text/plain;base64,AAA"), None);
+        assert_eq!(split_data_url("https://x/y.png"), None);
+    }
 
     #[test]
     fn providers_have_unique_ids_and_https() {

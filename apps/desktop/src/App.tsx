@@ -720,15 +720,16 @@ export function App() {
           question={draft}
           brain={activeBrain.name}
           cloud={activeBrain.cloud}
+          pictures={!!brain?.pictures}
           onClose={() => setCtx(null)}
-          onAsk={(question, text) => {
+          onAsk={(question, text, image) => {
             const label = ctx.label;
             setCtx(null);
             if (!brain?.ready) { setNotice({ text: "Choose a brain in Intelligence to talk to Sharee and Nexa.", action: { label: "Open Intelligence", run: () => setIntelOpen(true) } }); return; }
             speaker.stop();
             setHeard({ text: "", at: performance.now() });
             setSentAt(performance.now());
-            void convo.send(question, { label, text });
+            void convo.send(question, { label, text, image });
           }}
         />
       )}
@@ -1170,6 +1171,7 @@ function CollabPanel({
             <li key={t.id} className={`chat-turn ${t.who.toLowerCase()}`}>
               <b>{t.who}</b>
               {t.context && <small className="chat-attach" title={t.context.text.slice(0, 400)}><Icon name="crosshair" size={11} />{t.context.label}</small>}
+              {t.context?.image && <img className="chat-pic" src={t.context.image} alt={`${t.context.label}: the picture sent`} />}
               {t.text ? <p>{t.text}{t.streaming && <span className="caret" aria-hidden="true" />}</p> : t.streaming ? <p className="muted">Thinking…</p> : null}
               {t.action && t.who !== "You" && <ActionChip who={t.who} action={t.action} onSettle={(a) => onAction(t.id, a)} />}
               {t.error && <p className="chat-error">{t.error}</p>}
