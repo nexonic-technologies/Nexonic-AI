@@ -799,7 +799,6 @@ pub fn run() {
             app.manage(brain::BrainState::default());
             app.manage(listen::ListenState::default());
             app.manage(context::Found::default());
-            app.manage(voice::VoiceState::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

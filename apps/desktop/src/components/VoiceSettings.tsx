@@ -1,14 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "./Icon";
-import { canSpeak, engineVoiceFor, resolveVoice, voiceQuality, type Agent, type VoiceEngine, type VoicePrefs } from "../lib/voice";
+import { engineVoiceFor, type Agent, type VoiceEngine, type VoicePrefs } from "../lib/voice";
 import { pickLocale } from "../lib/listen";
 import { ipc, type ListenStatus, type VoiceOption, type VoiceStatus } from "../lib/ipc";
 
 const ENGINES: { id: VoiceEngine; title: string; note: string }[] = [
-  { id: "kokoro", title: "Natural voices on this Mac", note: "Human-sounding neural voices (Kokoro) that run on your Mac. Nothing is sent anywhere." },
-  { id: "elevenlabs", title: "ElevenLabs · your key", note: "The most lifelike voices, including your own voice library. Replies' text goes to ElevenLabs." },
+  { id: "elevenlabs", title: "ElevenLabs · your key", note: "Young, lifelike voices in English and Urdu (Eleven v4 Turbo), including the ones in your voice library. Replies' text goes to ElevenLabs." },
   { id: "openai", title: "OpenAI · your key", note: "Natural, expressive voices (gpt-4o-mini-tts). Replies' text goes to OpenAI." },
-  { id: "system", title: "Mac voices", note: "The voices built into macOS." },
 ];
 
 const PERMISSION: Record<string, string> = {
@@ -22,8 +20,6 @@ const PERMISSION: Record<string, string> = {
 export function VoiceSettings({
   prefs,
   onPrefs,
-  voices,
-  lang,
   listen,
   onRefreshListen,
   micGranted,
@@ -37,8 +33,6 @@ export function VoiceSettings({
 }: {
   prefs: VoicePrefs;
   onPrefs: (p: VoicePrefs) => void;
-  voices: SpeechSynthesisVoice[];
-  lang: string;
   listen: ListenStatus | null;
   onRefreshListen: () => void;
   micGranted: boolean;
@@ -46,7 +40,7 @@ export function VoiceSettings({
   banter: boolean;
   banterLocked: boolean;
   onBanter: (on: boolean) => void;
-  onPreview: (agent: Agent, engine: VoiceEngine, voice: SpeechSynthesisVoice | string | null) => void;
+  onPreview: (agent: Agent, engine: VoiceEngine, voice: string) => void;
   status: VoiceStatus | null;
   onStatus: (s: VoiceStatus) => void;
   onClose: () => void;
@@ -72,15 +66,6 @@ export function VoiceSettings({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefs.engine, status?.elevenlabs.available]);
   useEffect(() => { onRefreshListen(); }, [onRefreshListen]);
-  const sorted = useMemo(
-    () => [...voices].sort((a, b) => a.lang.localeCompare(b.lang) || voiceQuality(b) - voiceQuality(a) || a.name.localeCompare(b.name)),
-    [voices],
-  );
-  const groups = useMemo(() => {
-    const g = new Map<string, SpeechSynthesisVoice[]>();
-    for (const v of sorted) g.set(v.lang, [...(g.get(v.lang) ?? []), v]);
-    return [...g.entries()];
-  }, [sorted]);
   const set = (p: Partial<VoicePrefs>) => onPrefs({ ...prefs, ...p });
   const locale = pickLocale(listen, prefs.listenLocale);
   const onDevice = (listen?.locales ?? []).filter((l) => l.onDevice);
@@ -108,16 +93,14 @@ export function VoiceSettings({
         </label>
         <div className="engine-list" role="radiogroup" aria-label="Voices">
           {ENGINES.map(({ id, title, note }) => {
-            const st = id === "system" ? null : status?.[id];
-            const off = id !== "system" && !!status && !st?.available;
+            const st = status?.[id];
             return (
               <label key={id} className={`brain-card ${prefs.engine === id ? "on" : ""}`}>
                 <input type="radio" name="voice-engine" checked={prefs.engine === id} onChange={() => set({ engine: id })} />
                 <div>
-                  <b>{title}{id === "kokoro" && <span className="free-tag">Free · offline</span>}{(id === "elevenlabs" || id === "openai") && st?.available && <span className="key-tag">Key saved</span>}</b>
+                  <b>{title}{st?.available && <span className="key-tag">Key saved</span>}</b>
                   <small>{note}</small>
-                  {id === "kokoro" && off && <small className="warn">{st?.reason} Until then the Mac's voices speak.</small>}
-                  {(id === "elevenlabs" || id === "openai") && prefs.engine === id && (
+                  {prefs.engine === id && (
                     <div className="brain-row">
                       <input type="password" autoComplete="off" spellCheck={false} aria-label={`${title} API key`}
                         placeholder={st?.available ? "Replace key…" : id === "openai" ? "Paste OpenAI key (or add it in Intelligence)" : "Paste ElevenLabs key"}
@@ -127,7 +110,7 @@ export function VoiceSettings({
                       {id === "elevenlabs" && st?.available && <button className="ghost" onClick={() => void ipc.voiceClearKey("elevenlabs").then((s) => s && onStatus(s))}>Remove</button>}
                     </div>
                   )}
-                  {(id === "elevenlabs" || id === "openai") && prefs.engine === id && !st?.available && <small className="warn">Until a key is saved, the {status?.kokoro.available ? "natural voices on this Mac" : "Mac's voices"} speak.</small>}
+                  {prefs.engine === id && !st?.available && <small className="warn">Until a key is saved, Sharee and Nexa answer in text only.</small>}
                 </div>
               </label>
             );
@@ -135,26 +118,6 @@ export function VoiceSettings({
         </div>
         {error && <p className="chat-error" role="alert">{error}</p>}
         {(["Sharee", "Nexa"] as Agent[]).map((agent) => {
-          if (prefs.engine === "system") {
-            const current = resolveVoice(agent, prefs, voices, lang);
-            return (
-              <div key={agent} className={`voice-row ${agent.toLowerCase()}`}>
-                <b>{agent}</b>
-                <select aria-label={`${agent}'s voice`} value={prefs.voice[agent] ?? ""}
-                  onChange={(e) => set({ voice: { ...prefs.voice, [agent]: e.target.value || undefined } })}>
-                  <option value="">Automatic{current ? ` · ${current.name}` : ""}</option>
-                  {groups.map(([l, vs]) => (
-                    <optgroup key={l} label={l}>
-                      {vs.map((v) => <option key={v.voiceURI} value={v.voiceURI}>{v.name}</option>)}
-                    </optgroup>
-                  ))}
-                </select>
-                <button className="secondary" onClick={() => onPreview(agent, "system", current)} disabled={!current || !canSpeak()}>
-                  <Icon name="play" size={12} />Listen
-                </button>
-              </div>
-            );
-          }
           const engine = prefs.engine;
           const list = engine === "elevenlabs" ? elevenVoices : (status?.[engine].voices ?? []);
           const value = engineVoiceFor(prefs, engine, agent);
@@ -176,16 +139,12 @@ export function VoiceSettings({
         })}
         <div className="voice-row">
           <b>Speed</b>
-          <input type="range" min={0.8} max={1.3} step={0.05} value={prefs.rate} aria-label="Speaking speed"
+          <input type="range" min={0.8} max={1.2} step={0.05} value={prefs.rate} aria-label="Speaking speed"
             onChange={(e) => set({ rate: Number(e.target.value) })} />
           <small>{prefs.rate.toFixed(2)}×</small>
         </div>
         <small className="muted">
-          {prefs.engine === "kokoro"
-            ? "Natural voices run on this Mac and read English; Urdu and Hindi sentences use a Mac voice for that language if one is installed."
-            : prefs.engine === "system"
-              ? "The voices built into macOS. Premium or Enhanced voices (System Settings → Accessibility → Spoken Content → Manage Voices) sound best."
-              : `Only the text of each reply is sent to ${prefs.engine === "openai" ? "OpenAI" : "ElevenLabs"}, which charges for it on your account. The key stays in your Keychain.`}
+          {`Only the text of each reply is sent to ${prefs.engine === "openai" ? "OpenAI" : "ElevenLabs"}, which charges for it on your account. The key stays in your Keychain. Without internet, a key or credits, they answer in text only.`}
         </small>
 
         <h4 className="intel-h">Conversation</h4>

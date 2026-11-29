@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches-ignore: ["main"]
-    paths: ["services/voice/audition/**", ".github/workflows/voice-audition.yml"]
+    paths: ["services/voice-audition/**", ".github/workflows/voice-audition.yml"]
 
 permissions:
   contents: read
@@ -42,13 +42,13 @@ jobs:
         run: |
           uv venv -q -p 3.11 "$RUNNER_TEMP/voxcpm" && . "$RUNNER_TEMP/voxcpm/bin/activate"
           uv pip install -q voxcpm soundfile
-          python services/voice/audition/audition.py voxcpm "$RUNNER_TEMP/out"
+          python services/voice-audition/audition.py voxcpm "$RUNNER_TEMP/out"
       - name: Chatterbox Multilingual v3 (Hindi, English)
         timeout-minutes: 20
         run: |
           uv venv -q -p 3.11 "$RUNNER_TEMP/cb" && . "$RUNNER_TEMP/cb/bin/activate"
           uv pip install -q chatterbox-tts soundfile
-          python services/voice/audition/audition.py chatterbox "$RUNNER_TEMP/out"
+          python services/voice-audition/audition.py chatterbox "$RUNNER_TEMP/out"
       - name: Samples
         if: always()
         run: |
