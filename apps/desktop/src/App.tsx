@@ -65,33 +65,6 @@ function loadClips(who: Agent): VideoSet | null {
 }
 const CLIPS: Record<Agent, VideoSet | null> = { Sharee: loadClips("Sharee"), Nexa: loadClips("Nexa") };
 
-/**
- * When nobody is talking to them, Sharee and Nexa now and then turn to each
- * other and chat, then face the user again. Decorative body language only:
- * no words are generated and it is never shown as activity.
- */
-function usePartnerChat(quiet: boolean, reduced: boolean): boolean {
-  const [chatting, setChatting] = useState(false);
-  useEffect(() => {
-    if (!quiet || reduced) {
-      setChatting(false);
-      return;
-    }
-    let t = 0;
-    const plan = () => {
-      t = window.setTimeout(() => {
-        setChatting(true);
-        t = window.setTimeout(() => {
-          setChatting(false);
-          plan();
-        }, 8200);
-      }, 14000 + Math.random() * 12000);
-    };
-    plan();
-    return () => window.clearTimeout(t);
-  }, [quiet, reduced]);
-  return chatting;
-}
 
 const NAV: { id: Section; icon: IconName; title: string; sub: string }[] = [
   { id: "presence", icon: "presence", title: "Presence", sub: "Sharee, Nexa & You" },
@@ -436,21 +409,12 @@ export function App() {
     agentEl: (who) => document.querySelector<HTMLElement>(`.presence.${who.toLowerCase()} .portrait-stage`),
     inputEl: () => document.querySelector<HTMLElement>(".talk-field"),
   });
-  const [quiet, setQuiet] = useState(true);
-  useEffect(() => {
-    setQuiet(false);
-    if (draft.trim()) return;
-    const t = window.setTimeout(() => setQuiet(true), 6000);
-    return () => window.clearTimeout(t);
-  }, [draft, sentAt]);
   const shareeVideo = videoFor("Sharee");
   const nexaVideo = videoFor("Nexa");
-  // They turn to each other only when both have a chat clip of the face on stage.
-  const partnerChat = Boolean(shareeVideo?.clips.chat && nexaVideo?.clips.chat);
-  const chatting = usePartnerChat(partnerChat && quiet && !convo.busy && !speaker.talking && !hearing && convo.turns.length === 0, reduced);
-  // A talking clip loops while that one is actually speaking aloud.
+  // Owner, 29 Nov: when nobody is talking they stay in listening/watching mode
+  // (the calm resting clip); the talking clip loops only while that one speaks.
   const clipFor = (who: Agent, video: VideoSet | null | undefined): ClipName =>
-    speaker.talking === who && video?.clips.talk ? "talk" : chatting ? "chat" : "idle";
+    speaker.talking === who && video?.clips.talk ? "talk" : "idle";
 
   // A new message (typed, spoken or with context) opens the live layout.
   const seenTurns = useRef(convo.turns.length);
@@ -1088,7 +1052,7 @@ function CollabPanel({
           <div className="duo"><span className="c-sharee">S</span><span className="c-nexa">N</span></div>
           {ready ? (
             <>
-              <p>Say something below. Both answer, Sharee first, unless you name one of them.</p>
+              <p>Say something below. Sharee answers; Nexa listens and joins in when she has something to say. Name Nexa to talk to her, or ask "both".</p>
               <small>Replies come from the brain chosen in Intelligence, streamed as they are written.</small>
             </>
           ) : (
