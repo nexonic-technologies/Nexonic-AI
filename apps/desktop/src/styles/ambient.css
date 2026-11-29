@@ -36,3 +36,5 @@ body.ambient-body { background: var(--bg); overflow: hidden; }
 .amb-input .icon-btn.send:not(:disabled) { color: #04130f; background: var(--sharee); }
 .amb-input .icon-btn:disabled { opacity: 0.4; }
 .chat-error { color: var(--danger, #f87171); font-size: 12px; }
+.amb-input .icon-btn.mic { color: var(--text-muted); }
+.amb-input .icon-btn.mic.on { color: #fff; background: var(--nexa); box-shadow: 0 0 0 calc(2px + var(--lvl, 0) * 8px) rgb(var(--nexa-rgb) / 0.25); transition: box-shadow .08s; }

@@ -7,6 +7,7 @@ import { Icon } from "./components/Icon";
 import { ActionChip } from "./components/ActionChip";
 import { inDesktop, ipc, type BrainStatus, type PermissionsView, type VoiceStatus } from "./lib/ipc";
 import { useConversation } from "./lib/conversation";
+import { useListening } from "./lib/listen";
 import { usePersisted } from "./lib/store";
 import { DEFAULT_VOICE_PREFS, useSpeaker, withDefaults, type VoicePrefs } from "./lib/voice";
 import shareeNeutral from "./assets/characters/sharee.webp";
@@ -37,7 +38,7 @@ export function Ambient() {
   useEffect(() => {
     refresh();
     window.addEventListener("focus", refresh);
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") void ipc.ambientHide(); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { void ipc.listenCancel().catch(() => undefined); void ipc.ambientHide(); } };
     window.addEventListener("keydown", esc);
     return () => { window.removeEventListener("focus", refresh); window.removeEventListener("keydown", esc); };
   }, [refresh]);
@@ -48,15 +49,40 @@ export function Ambient() {
   const banter = () => !!permsRef.current && !permsRef.current.stopped && permsRef.current.items.some((i) => i.capability === "InterAgentCommunication" && i.granted);
   const convo = useConversation(undefined, speaker.feed, banter);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [convo.turns]);
+  // The message box grows with what is typed or heard (up to its max height).
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [draft]);
 
-  const send = () => {
-    const t = draft.trim();
+  const sendText = (text: string) => {
+    const t = text.trim();
     if (!t || convo.busy) return;
     if (!brain?.ready) { setNote("Choose a brain in the main window (Intelligence) first."); return; }
     setNote("");
     speaker.stop();
     setDraft("");
     void convo.send(t);
+  };
+  const send = () => sendText(draft);
+  const [level, setLevel] = useState(0);
+  const listening = useListening({
+    locale: prefs.listenLocale,
+    autoSend: prefs.autoSend,
+    onHeard: (text) => setDraft(text),
+    onFinal: (text) => { if (prefs.autoSend) sendText(text); else setDraft(text); },
+    onLevel: setLevel,
+  });
+  const micOn = !!perms && !perms.stopped && perms.items.some((i) => i.capability === "Microphone" && i.granted);
+  const hearing = listening.phase === "listening" || listening.phase === "finishing" || listening.phase === "starting";
+  const talk = () => {
+    if (hearing) { listening.stop(); return; }
+    if (!micOn) { setNote("Turn on the Microphone in Awareness (main window) to talk here."); return; }
+    setNote("");
+    speaker.stop();
+    void listening.start();
   };
   const who = convo.speaking ?? convo.waiting;
 
@@ -93,9 +119,12 @@ export function Ambient() {
         <li ref={end} aria-hidden="true" />
       </ul>
 
-      {note && <p className="amb-note" role="status">{note}</p>}
+      {(note || listening.error) && <p className="amb-note" role="status">{listening.error ?? note}</p>}
       <form className="amb-input" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <textarea ref={input} rows={1} value={draft} placeholder="Ask Sharee…" aria-label="Message"
+        <button type="button" className={`icon-btn mic ${hearing ? "on" : ""}`} aria-pressed={hearing}
+          aria-label={hearing ? "Stop listening" : "Talk"} title={hearing ? "Stop listening" : "Talk"} onClick={talk}
+          style={{ ["--lvl" as string]: level.toFixed(2) }}><Icon name="mic" size={14} /></button>
+        <textarea ref={input} rows={1} value={draft} placeholder={hearing ? "Listening…" : "Ask Sharee…"} aria-label="Message"
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
         {convo.busy || speaker.talking
