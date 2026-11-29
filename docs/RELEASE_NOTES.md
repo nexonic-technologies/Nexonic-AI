@@ -5,6 +5,7 @@ Early preview of Nexonic AI for Macs with Apple Silicon (M1 or later, macOS 13 o
 - **Reminders with the window closed.** Closing the window keeps Nexonic AI in the menu bar, so reminders and routines still run. A due reminder shows a Mac notification. The menu-bar icon opens the window or the Ambient Assistant, or quits. Turn this off, or turn on **Open at login**, in **Settings → Background**.
 - **Talk in the Ambient window.** The floating window (⌘⇧Space) now has a microphone as well as the message box.
 - **They can look at pictures.** With a brain that can see (GPT-4o and newer, Claude, or an OpenRouter model that reads images), "Look at my screen" and the camera can send the picture with your question. You see the picture first and can untick **Let them look at the picture too**. Pictures are never stored.
+- **They learn about you, if you want.** Turn on **Learn from our conversations** in **Evolution & Learning**. Now and then, the brain on your Mac notes lasting things you tell them, such as preferences, routines and goals. Nothing leaves your Mac for this. You see every item and can delete any of them.
 - **Typing, keys and clicks.** With **Computer automation** on, you can ask Sharee to type something, press keys (for example cmd+s) or click a button or menu item in the app you were using. He asks first every time, and nothing happens until you press the button. macOS asks once to allow Accessibility.
 
 ## New in 0.1.3
