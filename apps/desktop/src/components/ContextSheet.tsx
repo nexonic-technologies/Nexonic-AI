@@ -29,6 +29,7 @@ export function ContextSheet({
   question,
   brain,
   cloud,
+  pictures,
   onAsk,
   onClose,
 }: {
@@ -36,13 +37,18 @@ export function ContextSheet({
   question: string;
   brain: string;
   cloud: boolean;
-  onAsk: (question: string, text: string) => void;
+  /** The brain can look at pictures. */
+  pictures?: boolean;
+  onAsk: (question: string, text: string, image?: string) => void;
   onClose: () => void;
 }) {
   const [q, setQ] = useState(question);
   const [text, setText] = useState(ctx.text);
+  const canSee = !!ctx.preview && !!pictures;
+  const [withPicture, setWithPicture] = useState(canSee);
+  const sendPicture = canSee && withPicture;
   const fallbackQ = ctx.ask ?? "What do you make of this? Help me with it.";
-  const ask = () => onAsk(q.trim() || fallbackQ, text);
+  const ask = () => { if (text.trim() || sendPicture) onAsk(q.trim() || fallbackQ, text, sendPicture ? ctx.preview : undefined); };
   return (
     <div className="scrim" onClick={onClose}>
       <div className="about-dialog intel-dialog screen-dialog" role="dialog" aria-label={ctx.title} onClick={(e) => e.stopPropagation()}>
@@ -64,14 +70,21 @@ export function ContextSheet({
           <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Your question about it"
             placeholder={fallbackQ} autoFocus onKeyDown={(e) => { if (e.key === "Enter") ask(); }} />
         </div>
+        {canSee && (
+          <label className="picture-choice">
+            <input type="checkbox" checked={withPicture} onChange={(e) => setWithPicture(e.target.checked)} />
+            Let them look at the picture too
+          </label>
+        )}
         <p className={cloud ? "screen-note warn" : "screen-note"}>
           {cloud
-            ? `Sharee and Nexa use ${brain}: the text above will be sent to ${brain}.${ctx.preview ? " The picture is not sent." : ""}`
+            ? `Sharee and Nexa use ${brain}: the text above${sendPicture ? " and the picture" : ""} will be sent to ${brain}.${ctx.preview && !sendPicture ? " The picture is not sent." : ""}`
             : `Sharee and Nexa use ${brain}: the text stays on this Mac.${ctx.preview ? " The picture is not sent anywhere." : ""}`}
+          {ctx.preview && !pictures && cloud ? ` ${brain} reads text only; choose a brain that sees pictures (e.g. GPT-4o, Claude, or a free OpenRouter vision model) to send pictures.` : ""}
         </p>
         <div className="screen-actions">
           <button className="ghost" onClick={onClose}>Cancel</button>
-          <button className="secondary" onClick={ask} disabled={!text.trim()}>
+          <button className="secondary" onClick={ask} disabled={!text.trim() && !sendPicture}>
             {cloud ? `Send to ${brain}` : "Ask Sharee and Nexa"}
           </button>
         </div>

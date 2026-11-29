@@ -16,7 +16,7 @@ export interface Turn {
   /** How many remembered items the agent was given for this reply. */
   remembered?: number;
   /** Something the user attached for this message, e.g. text read from the screen. */
-  context?: { label: string; text: string };
+  context?: { label: string; text: string; image?: string };
   /** Set when the chosen brain failed and another one answered. */
   note?: string;
   error?: string;
@@ -67,19 +67,23 @@ export function responders(text: string): Agent[] {
 /** History from one agent's point of view: its own replies are "assistant",
  *  the user's and the partner's lines are "user" (the partner's are labelled). */
 export function historyFor(agent: Agent, turns: Turn[]): ChatTurn[] {
+  // A picture goes only with the newest message that has one (it is large).
+  const lastPic = [...turns].reverse().find((t) => t.who === "You" && t.context?.image)?.id;
   return turns
-    .filter((t) => !t.error && t.text.trim())
+    .filter((t) => !t.error && (t.text.trim() || t.context?.image))
     .slice(-16)
-    .map((t) =>
+    .map((t): ChatTurn =>
       t.who === agent
         ? { role: "assistant", content: t.text }
-        : { role: "user", content: t.who === "You" ? withContext(t) : `[${t.who}]: ${t.text}` },
+        : t.who === "You" && t.id === lastPic && t.context?.image
+          ? { role: "user", content: withContext(t), images: [t.context.image] }
+          : { role: "user", content: t.who === "You" ? withContext(t) : `[${t.who}]: ${t.text}` },
     );
 }
 
 /** The user's words plus what they attached, as the brain reads it. */
 export function withContext(t: Pick<Turn, "text" | "context">): string {
-  if (!t.context?.text.trim()) return t.text;
+  if (!t.context?.text.trim()) return t.context?.image ? `${t.text}\n\n[${t.context.label}: picture attached]` : t.text;
   return `${t.text}\n\n[${t.context.label}]\n${t.context.text.trim()}`;
 }
 

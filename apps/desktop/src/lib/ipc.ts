@@ -118,6 +118,8 @@ export interface BrainStatus {
   providers: BrainProvider[];
   /** If the chosen brain fails, also try other connected cloud providers. */
   fallbackAny: boolean;
+  /** The active brain can look at pictures too. */
+  pictures: boolean;
 }
 
 /** Speech recognition on this Mac (services/listen). */
@@ -206,6 +208,8 @@ export type ChatRole = "user" | "assistant";
 export interface ChatTurn {
   role: ChatRole;
   content: string;
+  /** A picture sent with this message (data URL), for brains that can see. */
+  images?: string[];
 }
 export type ReplyEvent =
   | { kind: "start"; brain: string; remembered: number; note: string | null }

@@ -61,6 +61,9 @@ pub struct ModelEntry {
     pub name: String,
     pub is_free: bool,
     pub context_length: u32,
+    /// Takes pictures as input (catalogue `architecture.input_modalities`).
+    #[serde(default)]
+    pub images: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -137,6 +140,8 @@ pub fn builtin_free_models() -> Vec<ModelEntry> {
         name: name.to_string(),
         is_free: true,
         context_length,
+        // Mistral Small 3.1 and Gemma 3 read pictures.
+        images: id.starts_with("mistralai/") || id.starts_with("google/"),
     })
     .collect()
 }
@@ -181,11 +186,17 @@ pub fn parse_openrouter_catalogue(json: &str) -> Result<Vec<ModelEntry>, RouterE
             .and_then(|n| u32::try_from(n).ok())
             .unwrap_or(8_192);
 
+        let images = item
+            .pointer("/architecture/input_modalities")
+            .and_then(|v| v.as_array())
+            .is_some_and(|a| a.iter().any(|m| m.as_str() == Some("image")));
+
         models.push(ModelEntry {
             id: id.to_string(),
             name,
             is_free,
             context_length,
+            images,
         });
     }
 
@@ -576,6 +587,14 @@ mod tests {
     }
 
     #[test]
+    fn catalogue_marks_models_that_see_pictures() {
+        let json = r#"{"data":[{"id":"a/vision:free","name":"V","context_length":8192,"pricing":{"prompt":"0","completion":"0"},"architecture":{"input_modalities":["text","image"]}},{"id":"b/text:free","name":"T","context_length":8192,"pricing":{"prompt":"0","completion":"0"},"architecture":{"input_modalities":["text"]}}]}"#;
+        let m = parse_openrouter_catalogue(json).unwrap();
+        assert!(m.iter().find(|e| e.id == "a/vision:free").unwrap().images);
+        assert!(!m.iter().find(|e| e.id == "b/text:free").unwrap().images);
+    }
+
+    #[test]
     fn rate_limit_puts_model_on_cooldown_and_falls_back_cleanly() {
         let mut router = ModelRouter::default();
         router.update_catalogue(vec![
@@ -584,12 +603,14 @@ mod tests {
                 name: "A".into(),
                 is_free: true,
                 context_length: 8192,
+                images: false,
             },
             ModelEntry {
                 id: "free/model-b:free".into(),
                 name: "B".into(),
                 is_free: true,
                 context_length: 8192,
+                images: false,
             },
         ]);
         router.set_policy(false, Some("free/model-a:free".into()));

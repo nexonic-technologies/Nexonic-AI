@@ -9,8 +9,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use nexonic_model_router::{
-    cloud, provider, GenOptions, Message, Role, RouterError, StopFlag, BUNDLED_MODEL, EMBED_MODEL,
-    PROVIDERS,
+    accepts_images, cloud, provider, GenOptions, Message, Role, RouterError, StopFlag,
+    BUNDLED_MODEL, EMBED_MODEL, PROVIDERS,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
@@ -116,6 +116,7 @@ pub fn build_messages(
             Some(last) if last.role == m.role => {
                 last.content.push_str("\n\n");
                 last.content.push_str(&m.content);
+                last.images.extend(m.images);
             }
             _ => out.push(m),
         }
@@ -293,6 +294,8 @@ pub struct BrainStatus {
     /// If the chosen brain fails, also try other connected cloud providers
     /// (the on-device brain is always tried first).
     pub fallback_any: bool,
+    /// The active brain can look at pictures (screen or camera) too.
+    pub pictures: bool,
 }
 
 fn status(app: &AppHandle, state: &AppState, brain: &BrainState) -> BrainStatus {
@@ -328,6 +331,7 @@ fn status(app: &AppHandle, state: &AppState, brain: &BrainState) -> BrainStatus 
         "openrouter"
     };
     let active = kv(state, ACTIVE_KEY).unwrap_or_else(|| default_active.to_string());
+    let pictures = sees_pictures(state, &active);
     let ready = if active == LOCAL {
         installed && supported
     } else {
@@ -348,6 +352,7 @@ fn status(app: &AppHandle, state: &AppState, brain: &BrainState) -> BrainStatus 
         },
         providers,
         fallback_any: fallback_any(state),
+        pictures,
     }
 }
 
@@ -448,6 +453,9 @@ pub enum ReplyEvent {
 pub struct HistoryItem {
     pub role: Role,
     pub content: String,
+    /// A picture the user chose to send with this message (data URL).
+    #[serde(default)]
+    pub images: Vec<String>,
 }
 
 /// One reply from Sharee or Nexa, streamed. Returns the full text.
@@ -505,7 +513,7 @@ fn reply_blocking(
 
     let history: Vec<Message> = history
         .into_iter()
-        .map(|h| Message::new(h.role, h.content))
+        .map(|h| Message::new(h.role, h.content).with_images(h.images))
         .collect();
     let st = status(app, &state, &brain);
     let opts = GenOptions::default();
@@ -631,6 +639,54 @@ impl From<String> for BrainError {
     }
 }
 
+/// Whether `id` (with its chosen model) can look at pictures.
+fn sees_pictures(state: &AppState, id: &str) -> bool {
+    if id == LOCAL {
+        return false;
+    }
+    let model = model_for(state, id);
+    if id == "openrouter" {
+        return openrouter_picture_models(state).0 || model_sees(state, &model);
+    }
+    accepts_images(id, &model)
+}
+
+/// OpenRouter's router models choose a model that fits the request; any
+/// other model is judged by the catalogue.
+fn model_sees(state: &AppState, model: &str) -> bool {
+    model.starts_with("openrouter/")
+        || state
+            .router
+            .lock()
+            .map(|r| r.catalogue().iter().any(|m| m.id == model && m.images))
+            .unwrap_or(false)
+}
+
+/// (any eligible model sees pictures, those models' ids).
+fn openrouter_picture_models(state: &AppState) -> (bool, Vec<String>) {
+    let now = crate::now_secs();
+    let ids: Vec<String> = state
+        .router
+        .lock()
+        .map(|r| {
+            r.eligible_models(now)
+                .iter()
+                .filter(|m| m.images)
+                .map(|m| m.id.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    (!ids.is_empty(), ids)
+}
+
+/// Drops pictures for a brain that cannot see them (their text stays).
+fn without_pictures(messages: Vec<Message>) -> Vec<Message> {
+    messages
+        .into_iter()
+        .map(|m| m.with_images(Vec::new()))
+        .collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn try_brain(
     app: &AppHandle,
@@ -647,7 +703,7 @@ fn try_brain(
     send: &mut dyn FnMut(&str),
 ) -> Result<String, BrainError> {
     if id == LOCAL {
-        let messages = build_messages(agent, history, 6_000, section)?;
+        let messages = without_pictures(build_messages(agent, history, 6_000, section)?);
         let _ = on_event.send(ReplyEvent::Start {
             brain: format!("{} · on this Mac", BUNDLED_MODEL.name),
             remembered,
@@ -665,7 +721,11 @@ fn try_brain(
         )
         .into());
     }
-    let messages = build_messages(agent, history, 24_000, section)?;
+    let mut messages = build_messages(agent, history, 24_000, section)?;
+    let pictures = messages.iter().any(|m| !m.images.is_empty());
+    if pictures && p.id != "openrouter" && !accepts_images(p.id, &model) {
+        messages = without_pictures(messages);
+    }
     if p.id != "openrouter" {
         let _ = on_event.send(ReplyEvent::Start {
             brain: format!("{model} · {}", p.name),
@@ -693,9 +753,23 @@ fn try_brain(
         let eligible: Vec<String> = r
             .eligible_models(now)
             .iter()
+            .filter(|m| !pictures || m.images)
             .map(|m| m.id.clone())
             .collect();
-        openrouter_attempts(&model, r.is_on_cooldown(&model, now), &eligible)
+        let chosen_ok = !pictures
+            || model.starts_with("openrouter/")
+            || r.catalogue().iter().any(|m| m.id == model && m.images);
+        openrouter_attempts(
+            &model,
+            r.is_on_cooldown(&model, now) || !chosen_ok,
+            &eligible,
+        )
+    };
+    // No free model can see the picture right now: answer from its text.
+    let messages = if pictures && models.iter().all(|m| !model_sees(state, m)) {
+        without_pictures(messages)
+    } else {
+        messages
     };
     let mut busy: Vec<String> = Vec::new();
     let mut last: Option<RouterError> = None;
@@ -873,6 +947,18 @@ mod tests {
 
     fn m(role: Role, s: &str) -> Message {
         Message::new(role, s)
+    }
+
+    #[test]
+    fn pictures_stay_with_the_users_message() {
+        let h = vec![
+            m(Role::User, "Look at this"),
+            m(Role::User, "What is it?").with_images(vec!["data:image/jpeg;base64,QQ==".into()]),
+        ];
+        let out = build_messages("Sharee", &h, 10_000, None).unwrap();
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[1].images.len(), 1);
+        assert!(without_pictures(out).iter().all(|x| x.images.is_empty()));
     }
 
     #[test]
