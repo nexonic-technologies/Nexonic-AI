@@ -26,7 +26,8 @@ export interface Turn {
 }
 
 export interface TurnAction {
-  kind: "app" | "url" | "file" | "folder";
+  /** Open something, or act in the app the user was working in. */
+  kind: "app" | "url" | "file" | "folder" | "type" | "press" | "click";
   target: string;
   state: "ask" | "done" | "declined" | "failed";
   result?: string;
@@ -41,9 +42,12 @@ export function splitAction(text: string, done: boolean): { text: string; action
   const kept: string[] = [];
   lines.forEach((line, i) => {
     const l = line.trim();
-    const m = /^ACTION:\s*open\s+(app|url|file|folder)\s+(.+)$/i.exec(l);
+    const m = /^ACTION:\s*open\s+(app|url|file|folder)\s+(.+)$/i.exec(l) ?? /^ACTION:\s*(type|press|click)\s+(.+)$/i.exec(l);
     if (m) {
-      if (!action) action = { kind: m[1]!.toLowerCase() as TurnAction["kind"], target: m[2]!.trim().replace(/^["'<]|["'>.]$/g, ""), state: "ask" };
+      const kind = m[1]!.toLowerCase() as TurnAction["kind"];
+      // Text to type is kept as written (only surrounding quotes go).
+      const target = kind === "type" ? m[2]!.trim().replace(/^["“](.*)["”]$/s, "$1") : m[2]!.trim().replace(/^["'<“]|["'>.”]$/g, "");
+      if (!action) action = { kind, target, state: "ask" };
       return;
     }
     if (/^ACTION:/i.test(l)) return;

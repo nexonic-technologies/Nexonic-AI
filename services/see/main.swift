@@ -8,6 +8,11 @@
 //                                        rtf, html, …) with PDFKit / AppKit
 //   nexonic-see camera                   one photo from the camera when the user asks
 //                                        (e.g. a page held up), text read with Vision
+//   nexonic-see act <exclude-pid> type <text>   types the text into the app the
+//   nexonic-see act <exclude-pid> keys <combo>  user was working in, presses a key
+//   nexonic-see act <exclude-pid> click <name>  combination there, or clicks the
+//                                        button or menu item with that name
+//                                        (Computer Control; the user confirmed it)
 //
 // The picture is returned only as a small preview for the user to check; it is
 // never written to disk. Only the recognised text goes to Sharee and Nexa, and
@@ -260,6 +265,142 @@ func camera() {
     dispatchMain()
 }
 
+// MARK: - Computer Control: typing, keys and clicking (only after the user confirmed)
+
+func needAccessibility() {
+    let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+    guard AXIsProcessTrustedWithOptions(prompt) else {
+        fail("Allow Nexonic AI in System Settings → Privacy & Security → Accessibility, then try again.", code: "axDenied")
+    }
+}
+
+/// Brings the app the user was working in to the front and returns it.
+func activateTarget(excludePid: pid_t) -> Target {
+    guard let target = frontWindow(excluding: excludePid),
+          let app = NSRunningApplication(processIdentifier: target.pid)
+    else { fail("There is no other app on screen to act in.", code: "noWindow") }
+    app.activate(options: [.activateIgnoringOtherApps])
+    Thread.sleep(forTimeInterval: 0.35)
+    return target
+}
+
+let keyCodes: [String: CGKeyCode] = [
+    "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12,
+    "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23,
+    "9": 25, "7": 26, "8": 28, "0": 29, "o": 31, "u": 32, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40,
+    "n": 45, "m": 46, "return": 36, "enter": 36, "tab": 48, "space": 49, "delete": 51, "backspace": 51,
+    "escape": 53, "esc": 53, "left": 123, "right": 124, "down": 125, "up": 126, ",": 43, ".": 47, "/": 44,
+    "-": 27, "=": 24, "[": 33, "]": 30, ";": 41, "'": 39,
+]
+
+/// "cmd+shift+s" → (key code, flags), or nil if it is not a key we know.
+func parseCombo(_ combo: String) -> (CGKeyCode, CGEventFlags)? {
+    var flags: CGEventFlags = []
+    var key: CGKeyCode?
+    for raw in combo.lowercased().split(separator: "+") {
+        let part = raw.trimmingCharacters(in: .whitespaces)
+        switch part {
+        case "cmd", "command", "⌘": flags.insert(.maskCommand)
+        case "shift", "⇧": flags.insert(.maskShift)
+        case "alt", "option", "opt", "⌥": flags.insert(.maskAlternate)
+        case "ctrl", "control", "⌃": flags.insert(.maskControl)
+        default:
+            guard key == nil, let code = keyCodes[part] else { return nil }
+            key = code
+        }
+    }
+    guard let key else { return nil }
+    return (key, flags)
+}
+
+func post(_ code: CGKeyCode, _ flags: CGEventFlags) {
+    let src = CGEventSource(stateID: .combinedSessionState)
+    for down in [true, false] {
+        let e = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: down)
+        e?.flags = flags
+        e?.post(tap: .cghidEventTap)
+        usleep(12_000)
+    }
+}
+
+func typeText(_ text: String) {
+    let src = CGEventSource(stateID: .combinedSessionState)
+    for ch in text {
+        if ch == "\n" { post(36, []); continue }
+        let units = Array(String(ch).utf16)
+        for down in [true, false] {
+            let e = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: down)
+            e?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+            e?.post(tap: .cghidEventTap)
+        }
+        usleep(6_000)
+    }
+}
+
+func axString(_ el: AXUIElement, _ attr: String) -> String? {
+    var v: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(el, attr as CFString, &v) == .success else { return nil }
+    return v as? String
+}
+
+/// The first pressable element called `name` (buttons, menu items, links, …),
+/// searched breadth-first in the app's windows and menu bar.
+func findPressable(in app: AXUIElement, named name: String) -> AXUIElement? {
+    let want = name.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+    let roles: Set<String> = ["AXButton", "AXMenuItem", "AXMenuBarItem", "AXCheckBox", "AXRadioButton",
+                              "AXLink", "AXPopUpButton", "AXMenuButton", "AXTab", "AXDisclosureTriangle"]
+    var queue: [AXUIElement] = []
+    for attr in [kAXFocusedWindowAttribute, kAXMainWindowAttribute, kAXMenuBarAttribute] {
+        var v: CFTypeRef?
+        if AXUIElementCopyAttributeValue(app, attr as CFString, &v) == .success, let v, CFGetTypeID(v) == AXUIElementGetTypeID() {
+            queue.append(v as! AXUIElement)
+        }
+    }
+    var seen = 0
+    while !queue.isEmpty && seen < 4000 {
+        let el = queue.removeFirst()
+        seen += 1
+        if let role = axString(el, kAXRoleAttribute), roles.contains(role) {
+            for attr in [kAXTitleAttribute, kAXDescriptionAttribute, "AXIdentifier"] {
+                if let t = axString(el, attr), t.lowercased().trimmingCharacters(in: .whitespaces) == want { return el }
+            }
+        }
+        var kids: CFTypeRef?
+        if AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &kids) == .success,
+           let arr = kids as? [AXUIElement] { queue.append(contentsOf: arr) }
+    }
+    return nil
+}
+
+func act(excludePid: pid_t, kind: String, value: String) -> Never {
+    needAccessibility()
+    switch kind {
+    case "type":
+        guard !value.isEmpty, value.count <= 2000 else { fail("Nothing to type, or too much (2,000 characters at most).", code: "bad") }
+        let target = activateTarget(excludePid: excludePid)
+        typeText(value)
+        emit(["type": "act", "app": target.app, "did": "Typed \(value.count) characters in \(target.app)"])
+    case "keys":
+        guard let (code, flags) = parseCombo(value) else { fail("\(value) is not a key combination I know.", code: "bad") }
+        let target = activateTarget(excludePid: excludePid)
+        post(code, flags)
+        emit(["type": "act", "app": target.app, "did": "Pressed \(value) in \(target.app)"])
+    case "click":
+        let target = activateTarget(excludePid: excludePid)
+        let app = AXUIElementCreateApplication(target.pid)
+        guard let el = findPressable(in: app, named: value) else {
+            fail("There is no button or menu item called \"\(value)\" in \(target.app).", code: "notFound")
+        }
+        guard AXUIElementPerformAction(el, kAXPressAction as CFString) == .success else {
+            fail("\(target.app) did not let me click \"\(value)\".", code: "press")
+        }
+        emit(["type": "act", "app": target.app, "did": "Clicked \"\(value)\" in \(target.app)"])
+    default:
+        fail("unknown action \(kind)", code: "bad")
+    }
+    exit(0)
+}
+
 let args = CommandLine.arguments
 switch args.count > 1 ? args[1] : "" {
 case "look":
@@ -272,10 +413,12 @@ case "camera":
     camera()
 case "read" where args.count > 2:
     readFile(args[2])
+case "act" where args.count > 4:
+    act(excludePid: pid_t(args[2]) ?? -1, kind: args[3], value: args[4...].joined(separator: " "))
 case "check":
     // Used by CI: the frameworks load and permission state can be read.
     emit(["type": "check", "screen": CGPreflightScreenCaptureAccess()])
 default:
-    FileHandle.standardError.write("usage: nexonic-see look|selection <exclude-pid> | read <file> | camera | check\n".data(using: .utf8)!)
+    FileHandle.standardError.write("usage: nexonic-see look|selection <exclude-pid> | act <exclude-pid> type|keys|click <value> | read <file> | camera | check\n".data(using: .utf8)!)
     exit(2)
 }

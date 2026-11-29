@@ -260,6 +260,8 @@ export const ipc = {
   /** Opens an app, web link, file or folder, or shows a file in Finder; needs Computer automation. */
   computerOpen: (kind: "app" | "url" | "file" | "folder" | "reveal", target: string) =>
     call<string>("computer_open", { kind, target }),
+  /** Types text, presses keys or clicks a named button in the app the user was using; needs Computer automation. */
+  computerAct: (kind: "type" | "keys" | "click", value: string) => call<string>("computer_act", { kind, value }),
   /** The floating Ambient Assistant window. */
   ambientToggle: () => call<boolean>("ambient_toggle"),
   ambientHide: () => call<void>("ambient_hide"),

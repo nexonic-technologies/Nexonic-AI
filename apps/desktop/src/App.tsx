@@ -257,7 +257,7 @@ export function App() {
   useRoutineEvents(routines.list, routines.update, routines.reload, fireRoutine, (r) => log("bell", `Missed while Nexonic AI was not running: ${r.text}`));
   const settleAction = (id: number, a: TurnAction) => {
     convo.settle(id, a);
-    if (a.state === "done") log("computer", `Opened ${a.result ?? a.target}`);
+    if (a.state === "done") log("computer", ["type", "press", "click"].includes(a.kind) ? (a.result ?? "Done") : `Opened ${a.result ?? a.target}`);
   };
   const hearing = listening.phase === "listening" || listening.phase === "finishing";
   const micGranted = granted("Microphone");
@@ -366,7 +366,7 @@ export function App() {
                   : "Browser preview · desktop storage unavailable",
             }
           : n.id === "Action"
-          ? { ...n, status: granted("ComputerAutomation") ? "Opens apps, websites, files and folders when you confirm" : "Computer automation is off" }
+          ? { ...n, status: granted("ComputerAutomation") ? "Opens things, types, presses keys and clicks when you confirm" : "Computer automation is off" }
           : n,
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps

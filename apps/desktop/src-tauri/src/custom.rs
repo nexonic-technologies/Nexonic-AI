@@ -90,9 +90,10 @@ pub fn style_note(stored: &str, agent: &str) -> Option<String> {
 
 /// Added while Computer automation is on: the agent may propose one action,
 /// which the user confirms in the app before anything opens.
-pub const ACTION_NOTE: &str = "\n\nYou can open things on the user's Mac, but only when they ask you to open an app, a website, a file or a folder. Then end your reply with exactly one line on its own: \
-ACTION: open app <app name> | ACTION: open url <https://…> | ACTION: open folder <~/path> | ACTION: open file <~/path>. \
-The user confirms before anything opens, so never say it is already open; say you are opening it once they agree. Never add an ACTION line otherwise.";
+pub const ACTION_NOTE: &str = "\n\nYou can act on the user's Mac, but only when they ask you to. Then end your reply with exactly one line on its own, one of: \
+ACTION: open app <app name> | ACTION: open url <https://…> | ACTION: open folder <~/path> | ACTION: open file <~/path> | \
+ACTION: type <text to type into the app they were using> | ACTION: press <keys, e.g. cmd+s> | ACTION: click <exact name of a button or menu item>. \
+The user confirms before anything happens, so never say it is already done; say you will do it once they agree. One action per reply. Never add an ACTION line otherwise.";
 
 #[cfg(test)]
 mod tests {

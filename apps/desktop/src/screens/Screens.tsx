@@ -271,7 +271,7 @@ function CollectiveScreen({ ctx }: { ctx: ScreenCtx }) {
     { name: "Memory", icon: "memory", state: ctx.memoryInfo?.encrypted ? "live" : "partial", text: `${ctx.memoryInfo?.userVisible ?? 0} notes, encrypted on this Mac; recall by meaning.` },
     { name: "Planning", icon: "target", state: "partial", text: "Today's Focus holds your tasks; they don't plan on their own yet." },
     { name: "Learning", icon: "evolution", state: "partial", text: "Old notes are folded into short ones by the brain on this Mac. Skill learning comes later." },
-    { name: "Action", icon: "play", state: granted("ComputerAutomation") ? "live" : "off", text: granted("ComputerAutomation") ? "Opens apps, websites, files and folders when you ask; Sharee asks you first. Clicking and typing for you come later." : "Computer automation is off. Turn it on in Computer Control to let them open things for you." },
+    { name: "Action", icon: "play", state: granted("ComputerAutomation") ? "live" : "off", text: granted("ComputerAutomation") ? "Opens apps, websites, files and folders, types text, presses keys and clicks buttons or menu items when you ask; Sharee asks you first, every time." : "Computer automation is off. Turn it on in Computer Control to let them open things for you." },
   ];
   return (
     <Page id="collective">
@@ -436,7 +436,7 @@ function ComputerScreen({ ctx }: { ctx: ScreenCtx }) {
       <div className="page-grid">
         <Card title="Open on your Mac" icon="computer" meta={<Tag kind={on ? "live" : "off"}>{on ? "Active" : "Off"}</Tag>} wide>
           <p className="muted">{on
-            ? "Open apps, websites and folders from here, or just ask Sharee (\"open Safari\", \"open my Downloads\"): he asks you first and nothing opens until you say yes."
+            ? "Open apps, websites and folders from here, or just ask Sharee: \"open Safari\", \"type my address\", \"press cmd+s\", \"click Send\". He asks you first, every time, and nothing happens until you press the button. Typing, keys and clicks go to the app you were using (macOS asks once to allow Accessibility)."
             : "Turn on Computer automation to open apps, websites, files and folders from here or by asking Sharee. Only installed apps, http(s) links and places inside your home folder can be opened."}</p>
           <div className="open-grid">
             <div>
@@ -468,7 +468,7 @@ function ComputerScreen({ ctx }: { ctx: ScreenCtx }) {
           </button>
         ))}
       </div>
-      <p className="muted small">Clicking, typing and multi-step workflows on your behalf are not built yet (M32, later steps). The emergency stop turns everything off at once.</p>
+      <p className="muted small">One step at a time, each confirmed by you. Multi-step workflows on their own are not built yet (M32, later). The emergency stop turns everything off at once.</p>
     </Page>
   );
 }
