@@ -56,7 +56,20 @@ export function VoiceSettings({
   const [elevenVoices, setElevenVoices] = useState<VoiceOption[]>([]);
   useEffect(() => {
     if (prefs.engine !== "elevenlabs" || !status?.elevenlabs.available) return;
-    void ipc.voiceElevenlabsVoices().then((v) => v && setElevenVoices(v)).catch((e) => setError(String(e)));
+    void ipc.voiceElevenlabsVoices().then((v) => {
+      if (!v) return;
+      setElevenVoices(v);
+      // Voices designed for them ("Sharee (Nexonic AI)", "Nexa (Nexonic AI)") are picked automatically.
+      const chosen = { ...prefs.engineVoice.elevenlabs };
+      let changed = false;
+      for (const agent of ["Sharee", "Nexa"] as const) {
+        if (chosen[agent]) continue;
+        const own = v.find((o) => o.label.toLowerCase().startsWith(agent.toLowerCase()));
+        if (own) { chosen[agent] = own.id; changed = true; }
+      }
+      if (changed) set({ engineVoice: { ...prefs.engineVoice, elevenlabs: chosen } });
+    }).catch((e) => setError(String(e)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefs.engine, status?.elevenlabs.available]);
   useEffect(() => { onRefreshListen(); }, [onRefreshListen]);
   const sorted = useMemo(
