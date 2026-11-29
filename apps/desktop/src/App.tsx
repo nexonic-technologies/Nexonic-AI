@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { presenceLabel, type MotionLevel, type PresenceState, type Theme } from "@nexonic/design-system";
 import { Icon, type IconName } from "./components/Icon";
 import { NeuralCore, NODE_COLORS } from "./components/NeuralCore";
@@ -144,6 +145,19 @@ export function App() {
   const [motion] = usePersisted<MotionLevel>("motion", "balanced");
   const [section, setSection] = useState<Section>("presence");
   const [mode, setMode] = usePersisted<Mode>("mode", "world");
+  // A live session: Sharee, the core and Nexa stack on the left and the
+  // conversation opens on the right. Starts with Start or the first message.
+  const [live, setLive] = useState(false);
+  // The mode bar rests as one chip (the current mode) and pops open on click.
+  const [modesOpen, setModesOpen] = useState(false);
+  const goLive = useCallback((on: boolean) => {
+    const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+    if (!reduced && typeof doc.startViewTransition === "function") {
+      doc.startViewTransition(() => { flushSync(() => setLive(on)); });
+    } else {
+      setLive(on);
+    }
+  }, [reduced]);
   const [node, setNode] = useState<Node | null>(null);
   // Nodes can be dragged anywhere in the core area; positions are % of the core box.
   const [nodePos, setNodePos] = usePersisted<Partial<Record<Node, { x: number; y: number }>>>("node-pos", {});
@@ -358,9 +372,24 @@ export function App() {
     };
     place();
     void document.fonts?.ready.then(place);
+    // Follow the buttons while the bar opens or closes.
+    let raf = 0;
+    const until = performance.now() + 520;
+    const follow = () => { place(); if (performance.now() < until) raf = requestAnimationFrame(follow); };
+    raf = requestAnimationFrame(follow);
     window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
-  }, [mode]);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", place); };
+  }, [mode, modesOpen]);
+  // Clicking anywhere else, or Escape, tucks the mode bar away again.
+  useEffect(() => {
+    if (!modesOpen) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !modesRef.current?.contains(e.target as Element | null)) setModesOpen(false);
+    };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", close);
+    return () => { window.removeEventListener("pointerdown", close); window.removeEventListener("keydown", close); };
+  }, [modesOpen]);
   useEffect(() => {
     void ipc.systemInfo().then(setSys);
     void ipc.permissions().then(setPerms);
@@ -423,8 +452,22 @@ export function App() {
   const clipFor = (who: Agent, video: VideoSet | null | undefined): ClipName =>
     speaker.talking === who && video?.clips.talk ? "talk" : chatting ? "chat" : "idle";
 
+  // A new message (typed, spoken or with context) opens the live layout.
+  const seenTurns = useRef(convo.turns.length);
+  useEffect(() => {
+    if (convo.turns.length > seenTurns.current && !live) goLive(true);
+    seenTurns.current = convo.turns.length;
+  }, [convo.turns.length, live, goLive]);
+  const endSession = () => {
+    convo.stop();
+    speaker.stop();
+    listening.cancel();
+    goLive(false);
+  };
+  const panelList = live ? (["collab"] as const) : activeMode.panels;
+
   return (
-    <div className="app" data-mode={mode}>
+    <div className="app" data-mode={mode} data-live={live}>
       <div className="titlebar" data-tauri-drag-region />
       <Header
         onSearch={() => setPalette(true)}
@@ -432,8 +475,11 @@ export function App() {
         updateAvailable={Boolean(updateInfo?.updateAvailable)}
         theme={theme}
         onTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
+        live={live}
+        onStart={() => goLive(true)}
+        onStop={endSession}
       />
-      <Sidebar section={section} onSection={(s) => { setSection(s); if (s === "settings") setAboutOpen(true); if (s === "intelligence") setIntelOpen(true); if (s === "memory") setMemOpen(true); }} sys={sys} />
+      <Sidebar section={section} onSection={(s) => { setSection(s); if (s === "settings") setAboutOpen(true); if (s === "intelligence") setIntelOpen(true); if (s === "memory") setMemOpen(true); }} sys={sys} live={live} />
       <main className="main">
         <section className="stage" aria-label="Presence" data-theme="dark">
           <StageAura reduced={reduced} />
@@ -508,18 +554,26 @@ export function App() {
             onVoice={() => setVoiceOpen(true)}
             video={nexaVideo}
           />
-          <nav className="modes" aria-label="Workspace mode" ref={modesRef}>
+          <nav className="modes" aria-label="Workspace mode" ref={modesRef} data-open={modesOpen}>
             <span className="mode-ink" aria-hidden="true" />
             {MODES.map((m) => (
-              <button key={m.id} className="mode" data-spot aria-pressed={m.id === mode} onClick={() => setMode(m.id)}>
-                <Icon name={m.icon} size={16} />{m.label}
+              <button key={m.id} className="mode" data-spot aria-pressed={m.id === mode}
+                aria-expanded={m.id === mode ? modesOpen : undefined}
+                tabIndex={modesOpen || m.id === mode ? 0 : -1}
+                onClick={() => {
+                  if (!modesOpen) { setModesOpen(true); return; }
+                  setMode(m.id);
+                  setModesOpen(false);
+                }}>
+                <Icon name={m.icon} size={16} /><span className="mode-label">{m.label}</span>
+                {m.id === mode && <Icon name="chev" size={13} className="mode-chev" />}
               </button>
             ))}
           </nav>
         </section>
-        <section className="panels" style={{ ["--cols" as string]: activeMode.panels.length }}>
-          {activeMode.panels.map((p) => (
-            <div key={`${mode}-${p}`} className="panel-slot">
+        <section className="panels" style={{ ["--cols" as string]: panelList.length }}>
+          {panelList.map((p) => (
+            <div key={live ? "live-chat" : `${mode}-${p}`} className={`panel-slot ${live ? "chat-slot" : ""}`}>
               {p === "focus" && <FocusPanel />}
               {p === "collab" && <CollabPanel turns={convo.turns} busy={convo.busy || !!speaker.talking} ready={!!brain?.ready} onStop={() => { convo.stop(); speaker.stop(); }} onClear={convo.clear} onIntel={() => setIntelOpen(true)} />}
               {p === "memory" && (
@@ -699,7 +753,7 @@ function usePointerLight(reduced: boolean) {
   }, [reduced]);
 }
 
-function Sidebar({ section, onSection, sys }: { section: Section; onSection: (s: Section) => void; sys: SystemInfo | null }) {
+function Sidebar({ section, onSection, sys, live }: { section: Section; onSection: (s: Section) => void; sys: SystemInfo | null; live: boolean }) {
   return (
     <aside className="sidebar">
       <nav aria-label="Main">
@@ -722,7 +776,7 @@ function Sidebar({ section, onSection, sys }: { section: Section; onSection: (s:
       </div>
       <button className="agents-chip" aria-label="Agent availability">
         <span className="duo-av"><img src={shareeNeutral} alt="" /><img src={nexaNeutral} alt="" /></span>
-        <span><span className="dot off" />Both on standby</span>
+        <span><span className={`dot ${live ? "" : "off"}`} />{live ? "Session live" : "Both on standby"}</span>
         <Icon name="chev" size={14} />
       </button>
     </aside>
@@ -758,12 +812,18 @@ function Header({
   updateAvailable,
   theme,
   onTheme,
+  live,
+  onStart,
+  onStop,
 }: {
   onSearch: () => void;
   onAbout: () => void;
   updateAvailable: boolean;
   theme: Theme;
   onTheme: () => void;
+  live: boolean;
+  onStart: () => void;
+  onStop: () => void;
 }) {
   return (
     <header className="header">
@@ -777,6 +837,13 @@ function Header({
           <span key={w} className="tag-word" style={{ animationDelay: `${520 + i * 140}ms` }}>{i > 0 && <i>·</i>}{w}</span>
         ))}</p>
       </div>
+      <button className={`session-btn ${live ? "on" : ""}`} onClick={live ? onStop : onStart}
+        aria-label={live ? "Stop Nexonic AI: end this session" : "Start Nexonic AI"}
+        title={live ? "End the session: stops their voices and the microphone" : "Start a session with Sharee and Nexa"}>
+        <span className="session-dot" aria-hidden="true" />
+        <Icon name={live ? "stop" : "play"} size={13} />
+        <span>{live ? "Stop" : "Start"} Nexonic AI</span>
+      </button>
       <button className="search" onClick={onSearch}>
         <Icon name="search" /> <span>Search memories, files, tasks…</span> <kbd>⌘ K</kbd>
       </button>
@@ -1161,7 +1228,7 @@ function MemoryPanel({
 }) {
   const count = info?.userVisible ?? null;
   return (
-    <Panel icon="memory" title="Recent Memory Events" meta={count === null ? "—" : <><CountUp value={count} />&nbsp;stored · <button className="link" onClick={onReview}>Review</button></>}>
+    <Panel icon="memory" title="Memories" meta={count === null ? "—" : <><CountUp value={count} />&nbsp;stored · <button className="link" onClick={onReview}>Review</button></>}>
       {consent !== null && (
         <div className="mem-consent">
           <span>
