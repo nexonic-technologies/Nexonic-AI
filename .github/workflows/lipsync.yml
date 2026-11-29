@@ -49,7 +49,7 @@ jobs:
           cat sharee-report.json nexa-report.json
           FF=$(~/Library/Caches/NexonicAI/lipsync/venv/bin/python -c "import imageio_ffmpeg as f; print(f.get_ffmpeg_exe())")
           for n in sharee nexa; do
-            "$FF" -v error -y -i "$n-talking.mp4" -vf "scale=-2:384" -c:v libx264 -preset slow -crf 28 -c:a aac -b:a 48k "$n-preview.mp4"
+            "$FF" -v error -y -i "$n-talking.mp4" -vf "scale=-2:640" -c:v libx264 -preset slow -crf 22 -c:a aac -b:a 48k "$n-preview.mp4"
             ls -la "$n-preview.mp4"
             base64 -i "$n-preview.mp4" | fold -w 4000 | sed "s/^/B64:$n:/"
           done
