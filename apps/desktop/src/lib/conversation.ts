@@ -21,6 +21,36 @@ export interface Turn {
   note?: string;
   error?: string;
   streaming?: boolean;
+  /** Something Sharee or Nexa offered to open on the Mac; runs only when the user confirms. */
+  action?: TurnAction;
+}
+
+export interface TurnAction {
+  kind: "app" | "url" | "file" | "folder";
+  target: string;
+  state: "ask" | "done" | "declined" | "failed";
+  result?: string;
+}
+
+/** Splits an "ACTION: open app Safari" line (Computer Control) off a reply.
+ *  While streaming, a last line that is still becoming "ACTION:" is hidden
+ *  too, so it is never shown or spoken. */
+export function splitAction(text: string, done: boolean): { text: string; action?: TurnAction } {
+  const lines = text.split("\n");
+  let action: TurnAction | undefined;
+  const kept: string[] = [];
+  lines.forEach((line, i) => {
+    const l = line.trim();
+    const m = /^ACTION:\s*open\s+(app|url|file|folder)\s+(.+)$/i.exec(l);
+    if (m) {
+      if (!action) action = { kind: m[1]!.toLowerCase() as TurnAction["kind"], target: m[2]!.trim().replace(/^["'<]|["'>.]$/g, ""), state: "ask" };
+      return;
+    }
+    if (/^ACTION:/i.test(l)) return;
+    if (!done && i === lines.length - 1 && l && "ACTION:".startsWith(l.toUpperCase().slice(0, 7)) && l.length <= 7) return;
+    kept.push(line);
+  });
+  return { text: kept.join("\n").trimEnd(), action: done ? action : undefined };
 }
 
 /** Sharee answers by default. Name Nexa to talk to her; name both (or say
@@ -139,8 +169,9 @@ export function useConversation(
               }
               setWaiting(null);
               setSpeaking(agent);
-              patch(id, { text: acc });
-              textSink.current?.(agent, id, acc, false);
+              const shownText = splitAction(acc, false).text;
+              patch(id, { text: shownText });
+              textSink.current?.(agent, id, shownText, false);
             }
           });
           if (full === null) {
@@ -152,10 +183,11 @@ export function useConversation(
             if (shown) commit(log.current.filter((t) => t.id !== id));
             continue;
           }
-          if (!shown) commit([...log.current, { id, who: agent, text: full, streaming: false, ...meta }]);
-          else patch(id, { text: full, streaming: false });
-          textSink.current?.(agent, id, full, true);
-          if (full.trim()) replies.push({ agent, text: full });
+          const { text: said, action } = splitAction(full, true);
+          if (!shown) commit([...log.current, { id, who: agent, text: said, streaming: false, action, ...meta }]);
+          else patch(id, { text: said, streaming: false, action });
+          textSink.current?.(agent, id, said, true);
+          if (said.trim()) replies.push({ agent, text: said });
           if (step === plan.length - 1 && !interject && order.length === 1 && order[0] === "Sharee" && !stopped.current && banterOk.current?.()) {
             plan.push({ agent: "Nexa", interject: true });
           }
@@ -192,5 +224,8 @@ export function useConversation(
     if (!busy.current) commit([]);
   }, []);
 
-  return { turns, send, stop, clear, speaking, waiting, busy: speaking !== null || waiting !== null };
+  /** Records what happened to an offered action (shown in the conversation). */
+  const settle = useCallback((id: number, action: TurnAction) => patch(id, { action }), []);
+
+  return { turns, send, stop, clear, settle, speaking, waiting, busy: speaking !== null || waiting !== null };
 }

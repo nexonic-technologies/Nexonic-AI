@@ -26,6 +26,7 @@ nexonic-model-router = { path = "../../../crates/model-router" }
 zeroize = "1"
 # Website context: one page fetched when the user asks (same client as the brains).
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+tauri-plugin-global-shortcut = "2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"

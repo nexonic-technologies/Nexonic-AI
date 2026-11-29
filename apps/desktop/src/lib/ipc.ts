@@ -249,6 +249,16 @@ export const ipc = {
     call<number>("remember_exchange", { userText, replies }),
   /** Folds old conversation notes into a few short notes, on this Mac. */
   memoryConsolidate: () => call<number>("memory_consolidate"),
+  /** Installed apps (Computer Control). */
+  computerApps: () => call<string[]>("computer_apps"),
+  /** Opens an app, web link, file or folder, or shows a file in Finder; needs Computer automation. */
+  computerOpen: (kind: "app" | "url" | "file" | "folder" | "reveal", target: string) =>
+    call<string>("computer_open", { kind, target }),
+  /** The floating Ambient Assistant window. */
+  ambientToggle: () => call<boolean>("ambient_toggle"),
+  ambientHide: () => call<void>("ambient_hide"),
+  ambientOpenMain: () => call<void>("ambient_open_main"),
+  ambientShortcutOk: () => call<boolean>("ambient_shortcut_ok"),
   kvGet: (key: string) => call<string | null>("kv_get", { key }),
   kvSet: (key: string, value: string) => call<void>("kv_set", { key, value }),
   checkUpdates: () => call<UpdateStatus>("check_updates"),

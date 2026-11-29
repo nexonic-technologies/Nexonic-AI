@@ -7,6 +7,7 @@ import { Icon, type IconName } from "../components/Icon";
 import { capabilityLabel, inDesktop, ipc, type BrainStatus, type Capability, type MemorySummary, type MemoryView, type PermissionsView, type SystemInfo, type VoiceStatus } from "../lib/ipc";
 import type { Turn } from "../lib/conversation";
 import type { VoicePrefs } from "../lib/voice";
+import { describe as describeRoutine, type Repeat, type Routine } from "../lib/routines";
 import "./screens.css";
 
 export type Screen =
@@ -74,6 +75,10 @@ export interface ScreenCtx {
   memoryReview: ReactNode;
   aboutPage: ReactNode;
   openAvatars: () => void;
+  routines: Routine[] | null;
+  updateRoutines: (fn: (l: Routine[]) => Routine[]) => void;
+  runRoutine: (r: Routine) => void;
+  log: (icon: IconName, text: string) => void;
 }
 
 export interface ActivityItem {
@@ -266,7 +271,7 @@ function CollectiveScreen({ ctx }: { ctx: ScreenCtx }) {
     { name: "Memory", icon: "memory", state: ctx.memoryInfo?.encrypted ? "live" : "partial", text: `${ctx.memoryInfo?.userVisible ?? 0} notes, encrypted on this Mac; recall by meaning.` },
     { name: "Planning", icon: "target", state: "partial", text: "Today's Focus holds your tasks; they don't plan on their own yet." },
     { name: "Learning", icon: "evolution", state: "partial", text: "Old notes are folded into short ones by the brain on this Mac. Skill learning comes later." },
-    { name: "Action", icon: "play", state: "planned", text: "Opening apps and running workflows arrives with Computer Control (M32)." },
+    { name: "Action", icon: "play", state: granted("ComputerAutomation") ? "live" : "off", text: granted("ComputerAutomation") ? "Opens apps, websites, files and folders when you ask; Sharee asks you first. Clicking and typing for you come later." : "Computer automation is off. Turn it on in Computer Control to let them open things for you." },
   ];
   return (
     <Page id="collective">
@@ -324,29 +329,99 @@ function EvolutionScreen({ ctx }: { ctx: ScreenCtx }) {
   );
 }
 
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+function RoutineForm({ onAdd }: { onAdd: (r: Routine) => void }) {
+  const now = new Date();
+  const [kind, setKind] = useState<Routine["kind"]>("remind");
+  const [text, setText] = useState("");
+  const [time, setTime] = useState(() => { const d = new Date(Date.now() + 10 * 60_000); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; });
+  const [repeat, setRepeat] = useState<Repeat>("once");
+  const [date, setDate] = useState(() => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`);
+  const [weekday, setWeekday] = useState(now.getDay());
+  const add = () => {
+    const t = text.trim();
+    if (!t || !/^\d{2}:\d{2}$/.test(time)) return;
+    onAdd({ id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, kind, text: t, time, repeat, date: repeat === "once" ? date : undefined, weekday: repeat === "weekly" ? weekday : undefined, enabled: true });
+    setText("");
+  };
+  return (
+    <form className="routine-form" onSubmit={(e) => { e.preventDefault(); add(); }}>
+      <div className="seg" role="radiogroup" aria-label="Kind">
+        <button type="button" role="radio" aria-checked={kind === "remind"} className={kind === "remind" ? "on" : ""} onClick={() => setKind("remind")}>Remind me</button>
+        <button type="button" role="radio" aria-checked={kind === "ask"} className={kind === "ask" ? "on" : ""} onClick={() => setKind("ask")}>Ask Sharee</button>
+      </div>
+      <input className="field" value={text} onChange={(e) => setText(e.target.value)} maxLength={300}
+        placeholder={kind === "remind" ? "e.g. Drink water and stretch" : "e.g. Plan my day from Today's Focus"} aria-label={kind === "remind" ? "Reminder" : "Message to Sharee"} />
+      <div className="routine-when">
+        <input className="field" type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Time" />
+        <select className="field" value={repeat} onChange={(e) => setRepeat(e.target.value as Repeat)} aria-label="Repeat">
+          <option value="once">Once</option><option value="daily">Every day</option><option value="weekdays">Weekdays</option><option value="weekly">Every week</option>
+        </select>
+        {repeat === "once" && <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Day" />}
+        {repeat === "weekly" && <select className="field" value={weekday} onChange={(e) => setWeekday(Number(e.target.value))} aria-label="Weekday">
+          {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select>}
+        <button className="primary-btn" type="submit" disabled={!text.trim()}><Icon name="plus" size={13} />Add</button>
+      </div>
+    </form>
+  );
+}
+
 function ActivityScreen({ ctx }: { ctx: ScreenCtx }) {
+  const list = ctx.routines;
+  const { granted } = usePerm(ctx);
+  const sorted = [...(list ?? [])].sort((x, y) => Number(y.enabled) - Number(x.enabled) || x.time.localeCompare(y.time));
   return (
     <Page id="activity">
       <div className="page-grid two">
+        <Card title="Reminders & routines" icon="bell" meta={list === null ? "…" : <Tag kind="live">{list.filter((r) => r.enabled).length} on</Tag>} wide>
+          <RoutineForm onAdd={(r) => ctx.updateRoutines((l) => [...l, r])} />
+          {sorted.length === 0
+            ? <p className="muted">No reminders yet. A reminder is said by Sharee at its time (or shown, without a voice); a routine sends your message to Sharee, e.g. "Plan my day".</p>
+            : <ul className="routine-list">{sorted.map((r) => (
+                <li key={r.id} className={r.enabled ? "" : "off"}>
+                  <Icon name={r.kind === "remind" ? "bell" : "users"} size={15} />
+                  <div><b>{r.text}</b><small>{r.kind === "remind" ? "Reminder" : "Ask Sharee"} · {describeRoutine(r)}{r.lastRun ? ` · last ${r.lastRun}` : ""}</small></div>
+                  <button className="secondary" onClick={() => ctx.runRoutine(r)} title="Run it now">Run now</button>
+                  <Toggle on={r.enabled} onChange={(v) => ctx.updateRoutines((l) => l.map((x) => (x.id === r.id ? { ...x, enabled: v, lastRun: v ? undefined : x.lastRun } : x)))} label={`${r.text} on`} />
+                  <button className="icon-btn" aria-label={`Delete ${r.text}`} onClick={() => ctx.updateRoutines((l) => l.filter((x) => x.id !== r.id))}><Icon name="x" size={13} /></button>
+                </li>))}</ul>}
+          <p className="muted small">They run while Nexonic AI is open (the window can be in the background). One missed while the app was closed for over an hour is skipped and listed under This session.{granted("ProactiveVoice") ? "" : " Speaking reminders out loud uses Proactive voice; with it off they appear as a note."}</p>
+        </Card>
         <div className="embed focus-embed">{ctx.focusPanel}</div>
         <Card title="This session" icon="activity" meta={`${ctx.activity.length} events`}>
           {ctx.activity.length === 0
-            ? <p className="muted">Nothing yet. Messages, replies, things you showed them and memory changes appear here while the app is open (not saved).</p>
+            ? <p className="muted">Nothing yet. Messages, replies, reminders, things you opened and memory changes appear here while the app is open (not saved).</p>
             : <ul className="timeline">{[...ctx.activity].reverse().slice(0, 40).map((a) => (
                 <li key={`${a.at}-${a.text}`}><Icon name={a.icon} size={14} /><span>{a.text}</span><small>{new Date(a.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</small></li>
               ))}</ul>}
-        </Card>
-        <Card title="Automation" icon="play" meta={<Tag kind="planned">Planned</Tag>} wide>
-          <p className="muted">Scheduled and background tasks arrive with Computer Control (M32) and the background runtime (M40). For now, add tasks to Today's Focus and ask Sharee or Nexa to help you with them.</p>
         </Card>
       </div>
     </Page>
   );
 }
 
+const PLACES: { label: string; path: string }[] = [
+  { label: "Desktop", path: "~/Desktop" }, { label: "Documents", path: "~/Documents" }, { label: "Downloads", path: "~/Downloads" },
+  { label: "Pictures", path: "~/Pictures" }, { label: "Home", path: "~" },
+];
+
 function ComputerScreen({ ctx }: { ctx: ScreenCtx }) {
   const { granted, set } = usePerm(ctx);
   const locked = !ctx.perms || ctx.perms.stopped;
+  const on = granted("ComputerAutomation");
+  const [apps, setApps] = useState<string[] | null>(null);
+  const [q, setQ] = useState("");
+  const [link, setLink] = useState("");
+  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => { void ipc.computerApps().then((a) => setApps(a ?? [])); }, []);
+  const shown = useMemo(() => (apps ?? []).filter((a) => a.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 24), [apps, q]);
+  const open = (kind: "app" | "url" | "folder", target: string) => {
+    if (!inDesktop()) { setStatus({ ok: false, text: "Opening things works in the Mac app." }); return; }
+    ipc.computerOpen(kind, target)
+      .then((what) => { setStatus({ ok: true, text: `Opened ${what}.` }); ctx.log("computer", `Opened ${what}`); })
+      .catch((e) => setStatus({ ok: false, text: String(e) }));
+  };
   const tools: { title: string; icon: IconName; text: string; cap: Capability; run: () => void }[] = [
     { title: "Open a file", icon: "file", text: "PDF, Word, text, web pages: read on this Mac.", cap: "FilesAndFolders", run: ctx.openFile },
     { title: "Search your files", icon: "search", text: "Spotlight in your home folder.", cap: "FilesAndFolders", run: () => ctx.context("search") },
@@ -354,8 +429,37 @@ function ComputerScreen({ ctx }: { ctx: ScreenCtx }) {
     { title: "Look at my screen", icon: "screen", text: "The window you were working in, once.", cap: "Screen", run: () => ctx.context("look") },
   ];
   return (
-    <Page id="computer">
-      <h4 className="section-h">What works now <Tag kind="live">Active</Tag></h4>
+    <Page id="computer" actions={
+      <label className="inline-switch">Computer automation
+        <Toggle on={on} disabled={locked} onChange={(v) => set("ComputerAutomation", v)} label="Computer automation" />
+      </label>}>
+      <div className="page-grid">
+        <Card title="Open on your Mac" icon="computer" meta={<Tag kind={on ? "live" : "off"}>{on ? "Active" : "Off"}</Tag>} wide>
+          <p className="muted">{on
+            ? "Open apps, websites and folders from here, or just ask Sharee (\"open Safari\", \"open my Downloads\"): he asks you first and nothing opens until you say yes."
+            : "Turn on Computer automation to open apps, websites, files and folders from here or by asking Sharee. Only installed apps, http(s) links and places inside your home folder can be opened."}</p>
+          <div className="open-grid">
+            <div>
+              <h4 className="section-h">Apps</h4>
+              <input className="field" type="search" placeholder={apps === null ? "Loading apps…" : `Search ${apps.length} apps`} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search apps" disabled={!on} />
+              <div className="app-list">{inDesktop()
+                ? shown.map((a) => <button key={a} className="chip-btn" disabled={!on} onClick={() => open("app", a)}>{a}</button>)
+                : <p className="muted small">The list of your apps appears in the Mac app.</p>}</div>
+            </div>
+            <div>
+              <h4 className="section-h">Website</h4>
+              <form className="row-actions" onSubmit={(e) => { e.preventDefault(); if (link.trim()) open("url", link); }}>
+                <input className="field" placeholder="nexonictechnologies.com" value={link} onChange={(e) => setLink(e.target.value)} aria-label="Website address" disabled={!on} />
+                <button className="secondary" type="submit" disabled={!on || !link.trim()}>Open</button>
+              </form>
+              <h4 className="section-h">Folders</h4>
+              <div className="app-list">{PLACES.map((p) => <button key={p.path} className="chip-btn" disabled={!on} onClick={() => open("folder", p.path)}><Icon name="folder" size={12} />{p.label}</button>)}</div>
+            </div>
+          </div>
+          {status && <p className={status.ok ? "ok small" : "chat-error"} role="status">{status.text}</p>}
+        </Card>
+      </div>
+      <h4 className="section-h">Show them what you're working on <Tag kind="live">Active</Tag></h4>
       <div className="tile-grid">
         {tools.map((t) => (
           <button key={t.title} className="tile" onClick={t.run}>
@@ -364,14 +468,7 @@ function ComputerScreen({ ctx }: { ctx: ScreenCtx }) {
           </button>
         ))}
       </div>
-      <div className="page-grid">
-        <Card title="Control of your Mac" icon="computer" meta={<Tag kind="planned">Planned · M32</Tag>} wide>
-          <p className="muted">Opening apps, clicking, typing and running workflows for you is not built yet. When it is, it will ask before each action and stop at once with the emergency stop.</p>
-          <label className="inline-switch">Computer automation (unused until M32)
-            <Toggle on={granted("ComputerAutomation")} disabled={locked} onChange={(v) => set("ComputerAutomation", v)} label="Computer automation" />
-          </label>
-        </Card>
-      </div>
+      <p className="muted small">Clicking, typing and multi-step workflows on your behalf are not built yet (M32, later steps). The emergency stop turns everything off at once.</p>
     </Page>
   );
 }
@@ -414,7 +511,8 @@ function StopButton({ ctx }: { ctx: ScreenCtx }) {
 const PRIVACY_GROUPS: { title: string; caps: Capability[] }[] = [
   { title: "Senses", caps: ["Microphone", "Camera", "Screen", "Applications", "FilesAndFolders", "WebsiteContext"] },
   { title: "Between Sharee and Nexa", caps: ["InterAgentCommunication"] },
-  { title: "Not used yet (later milestones)", caps: ["ComputerAutomation", "BackgroundReasoning", "ProactiveVoice", "AutomaticMemoryLearning", "AutomaticSkillAcquisition", "CloudContextSharing", "RawRecordingRetention"] },
+  { title: "Acting for you", caps: ["ComputerAutomation", "ProactiveVoice"] },
+  { title: "Not used yet (later milestones)", caps: ["BackgroundReasoning", "AutomaticMemoryLearning", "AutomaticSkillAcquisition", "CloudContextSharing", "RawRecordingRetention"] },
 ];
 
 function PrivacyScreen({ ctx }: { ctx: ScreenCtx }) {
@@ -446,40 +544,102 @@ function PrivacyScreen({ ctx }: { ctx: ScreenCtx }) {
 }
 
 function AmbientScreen({ ctx }: { ctx: ScreenCtx }) {
+  const [shortcut, setShortcut] = useState<boolean | null>(null);
+  useEffect(() => { void ipc.ambientShortcutOk().then(setShortcut).catch(() => setShortcut(false)); }, []);
+  const mac = /Mac/i.test(navigator.platform || navigator.userAgent);
+  const keys = mac ? ["⌘", "⇧", "Space"] : ["Ctrl", "Shift", "Space"];
   return (
-    <Page id="ambient">
+    <Page id="ambient" actions={<button className="primary-btn" disabled={!inDesktop()} onClick={() => void ipc.ambientToggle()}><Icon name="layers" size={14} />Show ambient window</button>}>
       <div className="page-grid">
-        <Card title="A small Nexonic beside your work" icon="layers" meta={<Tag kind="planned">Planned · M14</Tag>} wide>
-          <p>The ambient assistant will be a small floating Sharee and Nexa you can call from any app with a shortcut, without opening this window.</p>
-          <p className="muted">It is not built yet. Until then, keep this window open and use the dock: the microphone, "Look at my screen" and "Selected text" already work from here.</p>
-          <div className="row-actions">
-            <button className="secondary" onClick={() => ctx.go("presence")}>Back to Presence</button>
-            <button className="secondary" onClick={() => ctx.go("awareness")}>Awareness Center</button>
-          </div>
+        <Card title="Sharee & Nexa beside your work" icon="layers" meta={<Tag kind={inDesktop() ? "live" : "partial"}>{inDesktop() ? "Active" : "Mac app"}</Tag>} wide>
+          <p>A small floating window that stays above your other apps. Ask Sharee something without leaving what you're doing; Nexa still listens and joins in.</p>
+          <div className="kbd-row">{keys.map((k) => <kbd key={k}>{k}</kbd>)}<span className="muted">shows or hides it from any app · Esc hides it</span></div>
+          {shortcut === false && inDesktop() && <p className="chat-error">The shortcut is taken by another app (often Spotlight or an input-source switch). Use the button above, or change that app's shortcut in System Settings → Keyboard → Keyboard Shortcuts.</p>}
+          <ul className="checks">
+            <li><Icon name="check" size={14} />Same brain, voices, memory and permissions as this window.</li>
+            <li><Icon name="check" size={14} />"Open Nexonic AI" brings this window back with the full conversation tools.</li>
+            <li><Icon name="check" size={14} />Nothing listens or watches in the background: it only answers what you type.</li>
+          </ul>
+          <div className="row-actions"><button className="secondary" onClick={() => ctx.go("group")}>Talk here instead</button></div>
         </Card>
       </div>
     </Page>
   );
 }
 
+type Formality = "casual" | "balanced" | "formal";
+type Humour = "none" | "little" | "lots";
+type Length = "shorter" | "normal" | "longer";
+type Lang = "auto" | "english" | "urdu" | "roman";
+export interface Style { formality: Formality; humour: Humour; length: Length; language: Lang; notes: string }
+const STYLE_DEFAULT: Style = { formality: "balanced", humour: "little", length: "normal", language: "auto", notes: "" };
+const STYLE_KEY = "personality";
+
+function Seg<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <div className="style-row"><span>{label}</span>
+      <div className="seg" role="radiogroup" aria-label={label}>
+        {options.map(([v, l]) => <button key={v} type="button" role="radio" aria-checked={value === v} className={value === v ? "on" : ""} onClick={() => onChange(v)}>{l}</button>)}
+      </div>
+    </div>
+  );
+}
+
 function PersonalityScreen({ ctx }: { ctx: ScreenCtx }) {
   const { granted, set } = usePerm(ctx);
+  const [styles, setStyles] = useState<Record<Agent, Style> | null>(null);
+  const [saved, setSaved] = useState<Record<Agent, Style> | null>(null);
+  const [state, setState] = useState<"idle" | "saved" | "error">("idle");
+  useEffect(() => {
+    const blank = { Sharee: { ...STYLE_DEFAULT }, Nexa: { ...STYLE_DEFAULT } };
+    if (!inDesktop()) { setStyles(blank); setSaved(blank); return; }
+    void ipc.kvGet(STYLE_KEY).then((raw) => {
+      let v = blank;
+      try { if (raw) { const p = JSON.parse(raw) as Partial<Record<Agent, Partial<Style>>>; v = { Sharee: { ...STYLE_DEFAULT, ...p.Sharee }, Nexa: { ...STYLE_DEFAULT, ...p.Nexa } }; } } catch { /* start fresh */ }
+      setStyles(v); setSaved(v);
+    });
+  }, []);
+  const dirty = !!styles && JSON.stringify(styles) !== JSON.stringify(saved);
+  const edit = (a: Agent, p: Partial<Style>) => { setState("idle"); setStyles((s) => (s ? { ...s, [a]: { ...s[a], ...p } } : s)); };
+  const save = () => {
+    if (!styles) return;
+    if (!inDesktop()) { setSaved(styles); setState("saved"); return; }
+    ipc.kvSet(STYLE_KEY, JSON.stringify(styles)).then(() => { setSaved(styles); setState("saved"); ctx.log("target", "Changed how Sharee and Nexa speak"); }).catch(() => setState("error"));
+  };
   return (
-    <Page id="personality">
+    <Page id="personality" actions={<>
+      {state === "saved" && !dirty && <span className="ok small">Saved · used from the next reply</span>}
+      {state === "error" && <span className="chat-error">Could not save</span>}
+      <button className="secondary" disabled={!styles} onClick={() => { setStyles({ Sharee: { ...STYLE_DEFAULT }, Nexa: { ...STYLE_DEFAULT } }); setState("idle"); }}>Reset</button>
+      <button className="primary-btn" disabled={!dirty} onClick={save}><Icon name="check" size={13} />Save</button>
+    </>}>
       <div className="page-grid two">
-        {(["Sharee", "Nexa"] as Agent[]).map((a) => (
-          <Card key={a} title={a} icon="user" className={`persona ${PERSONA[a].colour}`}>
-            <div className="persona-top"><div className="persona-face">{ctx.face(a)}</div><p className="lead">{PERSONA[a].role}</p></div>
-            <div className="chips">{PERSONA[a].traits.map((t) => <span key={t} className="chip-tag">{t}</span>)}</div>
-            <p className="muted">{PERSONA[a].speaks}</p>
-            <button className="link" onClick={() => ctx.go(a === "Sharee" ? "sharee" : "nexa")}>Open {a}'s page</button>
-          </Card>
-        ))}
+        {(["Sharee", "Nexa"] as Agent[]).map((a) => {
+          const st = styles?.[a] ?? STYLE_DEFAULT;
+          return (
+            <Card key={a} title={a} icon="user" className={`persona ${PERSONA[a].colour}`}>
+              <div className="persona-top"><div className="persona-face">{ctx.face(a)}</div><p className="lead">{PERSONA[a].role}</p></div>
+              <div className="chips">{PERSONA[a].traits.map((t) => <span key={t} className="chip-tag">{t}</span>)}</div>
+              <div className="style-grid" aria-disabled={!styles}>
+                <Seg label="Tone" value={st.formality} onChange={(v) => edit(a, { formality: v })} options={[["casual", "Casual"], ["balanced", "Balanced"], ["formal", "Formal"]]} />
+                <Seg label="Humour" value={st.humour} onChange={(v) => edit(a, { humour: v })} options={[["none", "None"], ["little", "A little"], ["lots", "Playful"]]} />
+                <Seg label="Replies" value={st.length} onChange={(v) => edit(a, { length: v })} options={[["shorter", "Short"], ["normal", "Normal"], ["longer", "Fuller"]]} />
+                <Seg label="Language" value={st.language} onChange={(v) => edit(a, { language: v })} options={[["auto", "Like me"], ["english", "English"], ["urdu", "اردو"], ["roman", "Roman Urdu"]]} />
+                <label className="style-notes"><span>In your words</span>
+                  <textarea className="field" rows={3} maxLength={400} value={st.notes} onChange={(e) => edit(a, { notes: e.target.value })}
+                    placeholder={a === "Sharee" ? "e.g. Call me Shah. Get to the point, then one tip." : "e.g. Cheer me on when I'm tired. Tease Sharee a little."} />
+                  <small className="muted">{st.notes.length}/400</small>
+                </label>
+              </div>
+              <button className="link" onClick={() => ctx.go(a === "Sharee" ? "sharee" : "nexa")}>Open {a}'s page</button>
+            </Card>
+          );
+        })}
         <Card title="Who answers" icon="users" wide>
           <label className="inline-switch">Let Nexa join in after Sharee
             <Toggle on={granted("InterAgentCommunication")} disabled={!ctx.perms || ctx.perms.stopped} onChange={(v) => set("InterAgentCommunication", v)} label="Let Nexa join in" />
           </label>
-          <p className="muted small">Shaping their personalities yourself (tone, humour, formality) comes with personality evolution (M35).</p>
+          <p className="muted small">These choices are added to their character and kept encrypted on this Mac. Their core character and safety rules stay as they are. Personalities that grow on their own come later (M35).</p>
         </Card>
       </div>
     </Page>
