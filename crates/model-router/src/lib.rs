@@ -327,7 +327,10 @@ mod tests {
         assert!(accepts_images("anthropic", "claude-sonnet-4-5"));
         assert!(!accepts_images("deepseek", "deepseek-chat"));
         assert!(!accepts_images("openai", "gpt-3.5-turbo"));
-        assert_eq!(split_data_url("data:image/png;base64,AAA"), Some(("image/png", "AAA")));
+        assert_eq!(
+            split_data_url("data:image/png;base64,AAA"),
+            Some(("image/png", "AAA"))
+        );
         assert_eq!(split_data_url("data:text/plain;base64,AAA"), None);
         assert_eq!(split_data_url("https://x/y.png"), None);
     }

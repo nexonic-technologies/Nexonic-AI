@@ -223,14 +223,35 @@ mod tests {
     fn pictures_go_in_each_providers_format() {
         let msgs = vec![Message::new(Role::User, "What is this?")
             .with_images(vec!["data:image/jpeg;base64,QUJD".into()])];
-        let o = request_body(&crate::provider("openai").unwrap(), "gpt-4o", &msgs, GenOptions::default());
+        let o = request_body(
+            &crate::provider("openai").unwrap(),
+            "gpt-4o",
+            &msgs,
+            GenOptions::default(),
+        );
         assert_eq!(o["messages"][0]["content"][0]["text"], "What is this?");
-        assert_eq!(o["messages"][0]["content"][1]["image_url"]["url"], "data:image/jpeg;base64,QUJD");
-        let a = request_body(&crate::provider("anthropic").unwrap(), "claude-sonnet-4-5", &msgs, GenOptions::default());
-        assert_eq!(a["messages"][0]["content"][0]["source"]["media_type"], "image/jpeg");
+        assert_eq!(
+            o["messages"][0]["content"][1]["image_url"]["url"],
+            "data:image/jpeg;base64,QUJD"
+        );
+        let a = request_body(
+            &crate::provider("anthropic").unwrap(),
+            "claude-sonnet-4-5",
+            &msgs,
+            GenOptions::default(),
+        );
+        assert_eq!(
+            a["messages"][0]["content"][0]["source"]["media_type"],
+            "image/jpeg"
+        );
         assert_eq!(a["messages"][0]["content"][0]["source"]["data"], "QUJD");
         assert_eq!(a["messages"][0]["content"][1]["text"], "What is this?");
-        let plain = request_body(&crate::provider("openai").unwrap(), "gpt-4o", &[Message::new(Role::User, "hi")], GenOptions::default());
+        let plain = request_body(
+            &crate::provider("openai").unwrap(),
+            "gpt-4o",
+            &[Message::new(Role::User, "hi")],
+            GenOptions::default(),
+        );
         assert_eq!(plain["messages"][0]["content"], "hi");
     }
 
