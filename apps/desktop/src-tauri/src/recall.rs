@@ -300,6 +300,34 @@ pub fn store_exchange(
             .map_err(|e| e.to_string())?;
         written += 1;
     }
+    // Nexa listens to every conversation (owner, 29 Nov): when only Sharee
+    // answered, she keeps her own note of it. Sharee does not copy Nexa's
+    // private replies, so her private side stays hers.
+    for listener in [AgentId::Nexa] {
+        if replies.iter().any(|(a, _)| *a == listener) {
+            continue;
+        }
+        let Some((speaker, reply)) = replies.iter().find(|(_, r)| keywords(r).len() >= 3) else {
+            continue;
+        };
+        store
+            .remember(NewMemory {
+                domain: Domain::Private(listener),
+                kind: Kind::Episodic,
+                text: format!(
+                    "I ({}) listened while {} answered \"{}\": {}",
+                    agent_name(listener),
+                    agent_name(*speaker),
+                    clip(user_text, 80),
+                    clip(reply, 180)
+                ),
+                source: "listening".into(),
+                confidence: 0.7,
+                never_share_with: BTreeSet::new(),
+            })
+            .map_err(|e| e.to_string())?;
+        written += 1;
+    }
     Ok(written)
 }
 
@@ -497,6 +525,36 @@ mod tests {
             !nexa.contains("checklist"),
             "Nexa must not read Sharee's private notes"
         );
+    }
+
+    #[test]
+    fn nexa_keeps_a_note_when_she_only_listened() {
+        let mut s = store();
+        s.put(CONSENT_KEY, "on").unwrap();
+        let n = store_exchange(
+            &mut s,
+            "Plan the launch of the Nexonic website",
+            &[(
+                AgentId::Sharee,
+                "Launch checklist: domain, hosting, analytics and a press page.".into(),
+            )],
+        )
+        .unwrap();
+        assert_eq!(n, 3, "user line, Sharee's reply, Nexa's listening note");
+        let nexa = recall(&s, AgentId::Nexa, "what about the launch?", &Similar::new()).join("\n");
+        assert!(nexa.contains("I (Nexa) listened while Sharee answered"));
+        // Nothing is kept from listening without consent.
+        let mut quiet = store();
+        let n = store_exchange(
+            &mut quiet,
+            "Plan the launch of the Nexonic website",
+            &[(
+                AgentId::Sharee,
+                "Launch checklist: domain, hosting, analytics and a press page.".into(),
+            )],
+        )
+        .unwrap();
+        assert_eq!(n, 0);
     }
 
     #[test]

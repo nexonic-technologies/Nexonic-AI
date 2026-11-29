@@ -151,8 +151,8 @@ export function VoiceSettings({
         <label className="brain-card fallback">
           <input type="checkbox" checked={banter} disabled={banterLocked} onChange={(e) => onBanter(e.target.checked)} />
           <div>
-            <b>Let Sharee and Nexa answer each other</b>
-            <small>When you talk to both, Sharee may add one short reaction to Nexa's answer. This is the Agent-to-agent talk permission; the emergency stop turns it off.</small>
+            <b>Let Nexa join in</b>
+            <small>Sharee answers you; Nexa listens and adds her own view when she has one (one extra brain request per message). This is the Agent-to-agent talk permission; the emergency stop turns it off.</small>
           </div>
         </label>
 
