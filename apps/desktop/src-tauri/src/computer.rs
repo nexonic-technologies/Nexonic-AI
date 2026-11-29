@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use nexonic_permissions::Capability;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use crate::AppState;
 
@@ -165,8 +165,108 @@ pub fn computer_open(
     }
 }
 
+/// What a typing / keys / click action may carry; anything else is refused
+/// before the helper runs.
+pub fn check_act(kind: &str, value: &str) -> Result<String, String> {
+    let v = value.trim_matches(|c: char| c == '"' || c == '\'' || c.is_whitespace());
+    match kind {
+        "type" if !value.is_empty() && value.chars().count() <= 2000 => Ok(value.to_string()),
+        "type" => Err("Nothing to type, or too much (2,000 characters at most).".into()),
+        "keys" => {
+            let ok = !v.is_empty()
+                && v.split('+').all(|p| {
+                    let p = p.trim().to_lowercase();
+                    matches!(
+                        p.as_str(),
+                        "cmd"
+                            | "command"
+                            | "shift"
+                            | "alt"
+                            | "option"
+                            | "opt"
+                            | "ctrl"
+                            | "control"
+                            | "return"
+                            | "enter"
+                            | "tab"
+                            | "space"
+                            | "delete"
+                            | "backspace"
+                            | "escape"
+                            | "esc"
+                            | "left"
+                            | "right"
+                            | "up"
+                            | "down"
+                    ) || (p.chars().count() == 1
+                        && p.chars()
+                            .all(|c| c.is_ascii_alphanumeric() || ",./-=[];'".contains(c)))
+                });
+            if ok {
+                Ok(v.to_string())
+            } else {
+                Err(format!("{v} is not a key combination I know."))
+            }
+        }
+        "click" if !v.is_empty() && v.chars().count() <= 80 => Ok(v.to_string()),
+        "click" => Err("Which button or menu item?".into()),
+        other => Err(format!("unknown action: {other}")),
+    }
+}
+
+/// Types text, presses a key combination or clicks a named button or menu
+/// item in the app the user was working in (the one in front of Nexonic AI).
+/// `kind`: "type" | "keys" | "click". Returns what was done.
+#[tauri::command]
+pub async fn computer_act(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    kind: String,
+    value: String,
+) -> Result<String, String> {
+    crate::see::allowed(
+        &state,
+        Capability::ComputerAutomation,
+        "Computer automation",
+    )?;
+    let value = check_act(&kind, &value)?;
+    if !cfg!(target_os = "macos") {
+        return Err("Acting in other apps needs macOS.".into());
+    }
+    let helper = crate::see::helper_path(&app).ok_or(
+        "Typing and clicking are not included in this build (development build). Release builds ship them inside the app.",
+    )?;
+    let args = vec!["act".into(), std::process::id().to_string(), kind, value];
+    let out = tauri::async_runtime::spawn_blocking(move || crate::see::run_helper(helper, args))
+        .await
+        .map_err(|e| e.to_string())??;
+    let line: serde_json::Value = serde_json::from_str(out.lines().last().unwrap_or(""))
+        .map_err(|_| "The helper gave no answer.".to_string())?;
+    match line["type"].as_str() {
+        Some("act") => Ok(line["did"].as_str().unwrap_or("Done").to_string()),
+        _ => Err(line["message"]
+            .as_str()
+            .unwrap_or("It did not work.")
+            .to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_simple_acts_pass() {
+        assert_eq!(check_act("keys", "cmd+s").unwrap(), "cmd+s");
+        assert_eq!(
+            check_act("keys", "Cmd + Shift + T").unwrap(),
+            "Cmd + Shift + T"
+        );
+        assert!(check_act("keys", "cmd+fly").is_err());
+        assert!(check_act("type", "").is_err());
+        assert!(check_act("type", &"a".repeat(2001)).is_err());
+        assert_eq!(check_act("click", "\"Save\"").unwrap(), "Save");
+        assert!(check_act("shell", "rm").is_err());
+    }
+
     use super::*;
 
     #[test]

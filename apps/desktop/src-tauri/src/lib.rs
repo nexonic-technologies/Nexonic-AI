@@ -891,6 +891,7 @@ pub fn run() {
             avatar::avatar_restore,
             computer::computer_apps,
             computer::computer_open,
+            computer::computer_act,
             ambient::ambient_toggle,
             ambient::ambient_hide,
             ambient::ambient_open_main,
