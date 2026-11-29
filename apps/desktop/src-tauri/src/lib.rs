@@ -6,6 +6,7 @@
 
 mod ambient;
 mod avatar;
+mod background;
 mod brain;
 mod computer;
 mod context;
@@ -793,10 +794,27 @@ async fn test_completion(
 pub fn run() {
     tauri::Builder::default()
         .plugin(ambient::plugin())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .on_window_event(|w, e| {
-            // The floating window must not keep the app alive on its own.
-            if w.label() == "main" && matches!(e, tauri::WindowEvent::Destroyed) {
-                w.app_handle().exit(0);
+            if w.label() != "main" {
+                return;
+            }
+            match e {
+                // Closing the window keeps Nexonic AI in the menu bar, so
+                // reminders still run (Settings can turn this off).
+                tauri::WindowEvent::CloseRequested { api, .. }
+                    if background::keep_running(&w.app_handle().state::<AppState>()) =>
+                {
+                    api.prevent_close();
+                    let _ = w.hide();
+                }
+                // The floating window must not keep the app alive on its own.
+                tauri::WindowEvent::Destroyed => w.app_handle().exit(0),
+                _ => {}
             }
         })
         .setup(|app| {
@@ -810,6 +828,10 @@ pub fn run() {
             app.manage(listen::ListenState::default());
             app.manage(context::Found::default());
             ambient::register(app.handle());
+            if let Err(e) = background::tray(app.handle()) {
+                eprintln!("menu-bar icon not shown: {e}");
+            }
+            background::start(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -872,10 +894,21 @@ pub fn run() {
             ambient::ambient_toggle,
             ambient::ambient_hide,
             ambient::ambient_open_main,
-            ambient::ambient_shortcut_ok
+            ambient::ambient_shortcut_ok,
+            background::background_settings,
+            background::background_set
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Nexonic AI");
+        .build(tauri::generate_context!())
+        .expect("error while building Nexonic AI")
+        .run(|app, event| {
+            // Clicking the Dock icon brings the window back.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                background::show_main(app);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
 }
 
 #[cfg(test)]

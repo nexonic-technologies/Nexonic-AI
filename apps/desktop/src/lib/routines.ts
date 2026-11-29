@@ -1,5 +1,7 @@
-/** Reminders and routines (Activity Center): kept encrypted on this Mac and
- *  run while the app is open. A reminder is said by Sharee (or shown, without
+/** Reminders and routines (Activity Center): kept encrypted on this Mac. In
+ *  the Mac app they are checked by the app itself (background.rs), also with
+ *  the window closed, and arrive here as events; the browser preview checks
+ *  them here. A reminder is said by Sharee (or shown, without
  *  a voice); a routine asks Sharee something at its time, e.g. "plan my day". */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -87,10 +89,51 @@ export function useRoutines() {
     if (inDesktop()) void ipc.kvSet(KEY, JSON.stringify(next));
   }, []);
   const update = useCallback((fn: (l: Routine[]) => Routine[]) => save(fn(ref.current ?? [])), [save]);
-  return { list, update };
+  /** Reads the list again (the app marks what ran). */
+  const reload = useCallback(() => {
+    if (!inDesktop()) return;
+    void ipc.kvGet(KEY).then((raw) => {
+      try { const l = raw ? (JSON.parse(raw) as Routine[]) : []; ref.current = l; setList(l); } catch { /* keep the list */ }
+    });
+  }, []);
+  return { list, update, reload };
 }
 
-/** Checks every 20 s while the app runs, and calls `fire` for each due routine. */
+/** In the Mac app: due and missed routines come from the app as events; a
+ *  routine that cannot run yet (Sharee is busy) is tried again shortly.
+ *  In the browser preview: checks here every 20 s. */
+export function useRoutineEvents(
+  list: Routine[] | null,
+  update: (fn: (l: Routine[]) => Routine[]) => void,
+  reload: () => void,
+  fire: (r: Routine) => boolean,
+  onMissed: (r: Routine) => void,
+) {
+  const cb = useRef({ fire, onMissed, reload });
+  cb.current = { fire, onMissed, reload };
+  const desktop = inDesktop();
+  useEffect(() => {
+    if (!desktop) return;
+    const waiting: Routine[] = [];
+    const retry = window.setInterval(() => {
+      for (let i = waiting.length - 1; i >= 0; i--) if (cb.current.fire(waiting[i]!)) waiting.splice(i, 1);
+    }, 15_000);
+    let stop: (() => void)[] = [];
+    let gone = false;
+    void import("@tauri-apps/api/event").then(async ({ listen }) => {
+      const subs = await Promise.all([
+        listen<Routine>("routine-due", (e) => { if (!cb.current.fire(e.payload)) waiting.push(e.payload); }),
+        listen<Routine>("routine-missed", (e) => cb.current.onMissed(e.payload)),
+        listen("routines-changed", () => cb.current.reload()),
+      ]);
+      if (gone) subs.forEach((u) => u()); else stop = subs;
+    });
+    return () => { gone = true; window.clearInterval(retry); stop.forEach((u) => u()); };
+  }, [desktop]);
+  useScheduler(desktop ? null : list, update, fire, onMissed);
+}
+
+/** Checks every 20 s while the page runs, and calls `fire` for each due routine. */
 export function useScheduler(
   list: Routine[] | null,
   update: (fn: (l: Routine[]) => Routine[]) => void,
