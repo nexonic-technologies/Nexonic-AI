@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "../components/Icon";
-import { capabilityLabel, inDesktop, ipc, type BackgroundSettings, type BrainStatus, type Capability, type MemorySummary, type MemoryView, type PermissionsView, type SystemInfo, type VoiceStatus } from "../lib/ipc";
+import { capabilityLabel, inDesktop, ipc, type BackgroundSettings, type Learned, type BrainStatus, type Capability, type MemorySummary, type MemoryView, type PermissionsView, type SystemInfo, type VoiceStatus } from "../lib/ipc";
 import type { Turn } from "../lib/conversation";
 import type { VoicePrefs } from "../lib/voice";
 import { describe as describeRoutine, type Repeat, type Routine } from "../lib/routines";
@@ -297,11 +297,36 @@ function CollectiveScreen({ ctx }: { ctx: ScreenCtx }) {
   );
 }
 
+function LearnedCard({ ctx }: { ctx: ScreenCtx }) {
+  const { granted, set } = usePerm(ctx);
+  const on = granted("AutomaticMemoryLearning");
+  const [items, setItems] = useState<Learned[] | null>(null);
+  useEffect(() => { void ipc.learnedList().then((l) => setItems(l ?? [])); }, []);
+  const forget = (id?: string) => void ipc.learnedForget(id).then((l) => setItems(l ?? [])).then(() => ctx.log("evolution", id ? "Forgot one thing they learned" : "Forgot everything they learned"));
+  return (
+    <Card title="What they learned about you" icon="evolution" meta={<Tag kind={on ? "live" : "off"}>{on ? "Learning" : "Off"}</Tag>} wide>
+      <label className="inline-switch">Learn from our conversations (on this Mac)
+        <Toggle on={on} disabled={!ctx.perms || ctx.perms.stopped} onChange={(v) => set("AutomaticMemoryLearning", v)} label="Learn from our conversations" />
+      </label>
+      <p className="muted small">Every few messages, the brain on this Mac notes lasting things you said about yourself: preferences, routines, goals, people and places. Nothing leaves your Mac for this. Sharee and Nexa use what is listed here; delete anything you don't want them to know.</p>
+      {items === null ? null : items.length === 0
+        ? <p className="muted">{inDesktop() ? (on ? "Nothing yet. Talk with them for a while." : "Nothing learned. Turn learning on to start.") : "This list lives in the Mac app."}</p>
+        : <>
+            <ul className="list learned-list">{[...items].reverse().map((l) => (
+              <li key={l.id}><span>{l.text}</span><small>{ago(l.at)}</small>
+                <button className="icon-btn" aria-label={`Forget: ${l.text}`} onClick={() => forget(l.id)}><Icon name="x" size={12} /></button></li>
+            ))}</ul>
+            <button className="link" onClick={() => forget()}>Forget everything they learned</button>
+          </>}
+    </Card>
+  );
+}
+
 function EvolutionScreen({ ctx }: { ctx: ScreenCtx }) {
   const { granted } = usePerm(ctx);
   const plan: [string, string, string][] = [
-    ["M35", "Personality evolution", "Their personalities grow with you, within limits you set."],
-    ["M36", "Behavioural learning", "They learn your routines and preferences, with your consent."],
+    ["M35", "Personality evolution", "Their personalities grow with you, within limits you set (today you shape them in Personality Studio)."],
+    ["M36", "Behavioural learning", "Started: what they learned about you, above. Next: noticing your routines from what you do."],
     ["M37", "Skill acquisition", "New abilities added as skills you approve."],
     ["M38", "Mutual learning", "Sharee and Nexa learn from each other's strengths."],
     ["M39", "Local fine-tuning", "The brain on this Mac adapted to you, privately."],
@@ -309,6 +334,7 @@ function EvolutionScreen({ ctx }: { ctx: ScreenCtx }) {
   return (
     <Page id="evolution">
       <div className="page-grid">
+        <LearnedCard ctx={ctx} />
         <Card title="Learning today" icon="evolution" meta={<Tag kind="live">Active</Tag>} wide>
           <ul className="checks">
             <li><Icon name="check" size={14} />Remember what you ask them to ("remember that …"), always.</li>
@@ -316,13 +342,14 @@ function EvolutionScreen({ ctx }: { ctx: ScreenCtx }) {
             <li><Icon name="check" size={14} />Recall by meaning, not just matching words (on this Mac).</li>
             <li><Icon name="check" size={14} />Fold old notes into a few short ones once an area passes 60 notes (brain on this Mac only).</li>
             <li><Icon name="check" size={14} />Nexa keeps her own notes of conversations she listens to.</li>
+            <li><Icon name="check" size={14} />Note lasting things about you when learning is on ({granted("AutomaticMemoryLearning") ? "on" : "off now"}).</li>
           </ul>
         </Card>
         <Card title="Coming next" icon="target" meta={<Tag kind="planned">Planned</Tag>} wide>
           <table className="plan-table"><tbody>
             {plan.map(([m, t, d]) => <tr key={m}><td className="mono">{m}</td><td><b>{t}</b></td><td className="muted">{d}</td></tr>)}
           </tbody></table>
-          <p className="muted small">The switches for these are in Privacy & Permissions: Memory learning is {granted("AutomaticMemoryLearning") ? "on" : "off"}, Skill acquisition is {granted("AutomaticSkillAcquisition") ? "on" : "off"}. Nothing uses them until these milestones ship.</p>
+          <p className="muted small">Skill acquisition is {granted("AutomaticSkillAcquisition") ? "on" : "off"} in Privacy & Permissions; nothing uses it until M37 ships.</p>
         </Card>
       </div>
     </Page>
@@ -512,7 +539,8 @@ const PRIVACY_GROUPS: { title: string; caps: Capability[] }[] = [
   { title: "Senses", caps: ["Microphone", "Camera", "Screen", "Applications", "FilesAndFolders", "WebsiteContext"] },
   { title: "Between Sharee and Nexa", caps: ["InterAgentCommunication"] },
   { title: "Acting for you", caps: ["ComputerAutomation", "ProactiveVoice"] },
-  { title: "Not used yet (later milestones)", caps: ["BackgroundReasoning", "AutomaticMemoryLearning", "AutomaticSkillAcquisition", "CloudContextSharing", "RawRecordingRetention"] },
+  { title: "Learning", caps: ["AutomaticMemoryLearning"] },
+  { title: "Not used yet (later milestones)", caps: ["BackgroundReasoning", "AutomaticSkillAcquisition", "CloudContextSharing", "RawRecordingRetention"] },
 ];
 
 function PrivacyScreen({ ctx }: { ctx: ScreenCtx }) {

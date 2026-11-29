@@ -494,6 +494,9 @@ fn with_custom(state: &AppState, agent: &str, memory: Option<String>) -> Option<
     if can_open {
         out.push_str(crate::custom::ACTION_NOTE);
     }
+    if let Some(l) = crate::learn::prompt_section(state) {
+        out.push_str(&l);
+    }
     if let Some(m) = memory {
         out.push_str(&m);
     }
@@ -873,6 +876,36 @@ fn consolidate_blocking(app: &AppHandle) -> Result<usize, String> {
     let notes = crate::recall::parse_notes(&text);
     let mut m = state.memory.lock().map_err(|e| e.to_string())?;
     crate::recall::apply_consolidation(&mut m, domain, &batch, &notes)
+}
+
+/// A short request to the brain on this Mac in the background (nothing
+/// leaves the Mac). None when it is not available or a reply is running.
+pub(crate) fn local_quiet(
+    app: &AppHandle,
+    (system, user): (String, String),
+    max_tokens: u32,
+) -> Result<Option<String>, String> {
+    let state = app.state::<AppState>();
+    let brain = app.state::<BrainState>();
+    let st = status(app, &state, &brain);
+    if !(st.local.installed && st.local.supported) {
+        return Ok(None);
+    }
+    let Ok(_turn) = brain.busy.try_lock() else {
+        return Ok(None);
+    };
+    brain.stop.reset();
+    let messages = vec![
+        Message::new(Role::System, system),
+        Message::new(Role::User, user),
+    ];
+    let opts = GenOptions {
+        max_tokens,
+        temperature: 0.2,
+    };
+    local_reply(app, &brain, messages, opts, &mut |_: &str| {})
+        .map(Some)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

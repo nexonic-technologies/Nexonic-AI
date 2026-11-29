@@ -18,7 +18,7 @@ Updated 29 Nov 2026 (later): Personality editing, opening things on the Mac, the
 | 05 | Adaptive Visual Hub | HubScreen (workspaces + every screen) | — | layout audit | ✅ page |
 | 06 | Cognitive Memory Studio | MemoryScreen + `MemoryReview.tsx` inline | memory_search/correct/export, consent | Rust tests + audit | ✅ page |
 | 07 | Collective Intelligence Studio | CollectiveScreen | brain, permissions, memory_summary | layout audit | ✅ page · Action node live (opens things on request) |
-| 08 | Evolution & Learning Studio | EvolutionScreen | memory consent | layout audit | 🔶 page · learning features M35–M39 planned |
+| 08 | Evolution & Learning Studio | EvolutionScreen (what they learned about you, learning today, plan) | `learn.rs` (learn_note, learned_list, learned_forget), memory consent | Rust tests + audit | ✅ page · behavioural learning started (M36) · 🔶 M35, M37–M39 |
 | 09 | Activity Center | ActivityScreen (reminders & routines, Today's Focus, session log) | kv `routines`, `lib/routines.ts` scheduler | unit checks + layout audit | ✅ page · reminders and routines run while the app is open · 🔶 background runtime (M40) |
 | 10 | Computer Control Center | ComputerScreen (open apps, websites, folders) + ActionChip in the conversation | `computer_apps`, `computer_open` (ComputerAutomation), ACTION lines | Rust tests (app match, link and home-folder checks) + audit | ✅ page · opening, typing, keys and clicks work (each confirmed) · 🔶 multi-step workflows (M32 later) |
 | 11 | Environmental Awareness Center | AwarenessScreen | permissions, see/context helpers | layout audit | ✅ page |

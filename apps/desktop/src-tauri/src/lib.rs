@@ -12,6 +12,7 @@ mod computer;
 mod context;
 mod custom;
 mod keychain;
+mod learn;
 mod listen;
 mod recall;
 mod see;
@@ -897,7 +898,10 @@ pub fn run() {
             ambient::ambient_open_main,
             ambient::ambient_shortcut_ok,
             background::background_settings,
-            background::background_set
+            background::background_set,
+            learn::learn_note,
+            learn::learned_list,
+            learn::learned_forget
         ])
         .build(tauri::generate_context!())
         .expect("error while building Nexonic AI")
