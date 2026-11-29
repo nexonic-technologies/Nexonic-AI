@@ -51,7 +51,7 @@ original voices, three-way voice conversations, lip synchronization.
 Computer control, file search and documents, proactive advice, personality evolution,
 behavioral learning, skill acquisition, mutual learning, local fine-tuning, background runtime.
 
-**29 Nov (owner chose all four):** M32 first step: open installed apps, http(s) websites and files/folders in the home folder, from Computer Control or by asking Sharee (he proposes, the user confirms; Computer automation switch). M35-lite: the user sets each agent's tone, humour, reply length, language and own words. M40-lite: reminders and routines run while the app is open (missed ones are listed, not run late). Clicking/typing for the user, self-evolving personality and a true background runtime remain.
+**29 Nov (owner chose all four):** M32 first step: open installed apps, http(s) websites and files/folders in the home folder, from Computer Control or by asking Sharee (he proposes, the user confirms; Computer automation switch). M35-lite: the user sets each agent's tone, humour, reply length, language and own words. M40 first step (29 Nov, later): reminders and routines run whenever the app is running, also with the window closed (menu bar, Open at login), with notification banners; missed ones are listed, not run late. Clicking/typing for the user, self-evolving personality and a true background runtime remain.
 
 ## Phase F — Commercial architecture and production quality (M41–M50) — ⬜ (M47 packaging started: v0.1.0 preview DMG published by the release workflow)
 Personalization, licensing foundation, hardening, performance, design review, end-to-end tests,

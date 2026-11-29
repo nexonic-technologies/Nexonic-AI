@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "../components/Icon";
-import { capabilityLabel, inDesktop, ipc, type BrainStatus, type Capability, type MemorySummary, type MemoryView, type PermissionsView, type SystemInfo, type VoiceStatus } from "../lib/ipc";
+import { capabilityLabel, inDesktop, ipc, type BackgroundSettings, type BrainStatus, type Capability, type MemorySummary, type MemoryView, type PermissionsView, type SystemInfo, type VoiceStatus } from "../lib/ipc";
 import type { Turn } from "../lib/conversation";
 import type { VoicePrefs } from "../lib/voice";
 import { describe as describeRoutine, type Repeat, type Routine } from "../lib/routines";
@@ -386,7 +386,7 @@ function ActivityScreen({ ctx }: { ctx: ScreenCtx }) {
                   <Toggle on={r.enabled} onChange={(v) => ctx.updateRoutines((l) => l.map((x) => (x.id === r.id ? { ...x, enabled: v, lastRun: v ? undefined : x.lastRun } : x)))} label={`${r.text} on`} />
                   <button className="icon-btn" aria-label={`Delete ${r.text}`} onClick={() => ctx.updateRoutines((l) => l.filter((x) => x.id !== r.id))}><Icon name="x" size={13} /></button>
                 </li>))}</ul>}
-          <p className="muted small">They run while Nexonic AI is open (the window can be in the background). One missed while the app was closed for over an hour is skipped and listed under This session.{granted("ProactiveVoice") ? "" : " Speaking reminders out loud uses Proactive voice; with it off they appear as a note."}</p>
+          <p className="muted small">They run whenever Nexonic AI is running, also with its window closed (it stays in the menu bar; see Settings → Background). A reminder shows a Mac notification. One missed while the app was not running for over an hour is skipped and listed under This session.{granted("ProactiveVoice") ? "" : " Saying reminders out loud uses Proactive voice; with it off they appear as a note and a notification."}</p>
         </Card>
         <div className="embed focus-embed">{ctx.focusPanel}</div>
         <Card title="This session" icon="activity" meta={`${ctx.activity.length} events`}>
@@ -646,6 +646,28 @@ function PersonalityScreen({ ctx }: { ctx: ScreenCtx }) {
   );
 }
 
+function BackgroundCard() {
+  const [bg, setBg] = useState<BackgroundSettings | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => { void ipc.backgroundSettings().then(setBg).catch(() => undefined); }, []);
+  const set = (p: { keepRunning?: boolean; openAtLogin?: boolean }) => {
+    setError("");
+    ipc.backgroundSet(p).then((v) => v && setBg(v)).catch((e) => setError(String(e)));
+  };
+  return (
+    <Card title="Background" icon="bell">
+      <label className="inline-switch">Keep running in the menu bar
+        <Toggle on={!!bg?.keepRunning} disabled={!bg} onChange={(v) => set({ keepRunning: v })} label="Keep running in the menu bar" />
+      </label>
+      <label className="inline-switch">Open at login
+        <Toggle on={!!bg?.openAtLogin} disabled={!bg} onChange={(v) => set({ openAtLogin: v })} label="Open at login" />
+      </label>
+      <p className="muted small">{bg ? "With the window closed, reminders and routines still run and ⌘⇧Space still works. Quit from the menu-bar icon or with ⌘Q." : "These settings are in the Mac app."}</p>
+      {error && <p className="chat-error">{error}</p>}
+    </Card>
+  );
+}
+
 function SettingsScreen({ ctx }: { ctx: ScreenCtx }) {
   const links: { s: Screen; text: string }[] = [
     { s: "voice", text: "Voice Studio" }, { s: "intelligence", text: "Intelligence Center" }, { s: "privacy", text: "Privacy & Permissions" },
@@ -658,6 +680,7 @@ function SettingsScreen({ ctx }: { ctx: ScreenCtx }) {
           <label className="inline-switch">Dark theme<Toggle on={ctx.theme === "dark"} onChange={ctx.onTheme} label="Dark theme" /></label>
           <p className="muted small">Reduced motion follows your Mac (System Settings → Accessibility → Display).</p>
         </Card>
+        <BackgroundCard />
         <Card title="Avatars" icon="user">
           <p className="muted">Use your own video for Sharee or Nexa (resting, chat and talking clips).</p>
           <button className="secondary" onClick={ctx.openAvatars}>Open Avatars</button>

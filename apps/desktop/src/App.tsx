@@ -10,7 +10,7 @@ import { VoiceSettings } from "./components/VoiceSettings";
 import { ContextSheet, SearchSheet, WebsiteSheet, type PendingContext } from "./components/ContextSheet";
 import { AvatarsModal } from "./components/AvatarsModal";
 import { ActionChip } from "./components/ActionChip";
-import { useRoutines, useScheduler, type Routine } from "./lib/routines";
+import { useRoutineEvents, useRoutines, type Routine } from "./lib/routines";
 import { useCustomAvatars } from "./lib/avatars";
 import { VideoFace, type ClipFaces, type ClipName, type ClipSet, type FaceBox } from "./components/VideoFace";
 import { MOOD_LABEL, TEMPERAMENT, usePresenceMood } from "./lib/presenceMood";
@@ -254,7 +254,7 @@ export function App() {
       getCurrentWindow().requestUserAttention(UserAttentionType.Informational)).catch(() => undefined);
     return true;
   };
-  useScheduler(routines.list, routines.update, fireRoutine, (r) => log("bell", `Missed while the app was closed: ${r.text}`));
+  useRoutineEvents(routines.list, routines.update, routines.reload, fireRoutine, (r) => log("bell", `Missed while Nexonic AI was not running: ${r.text}`));
   const settleAction = (id: number, a: TurnAction) => {
     convo.settle(id, a);
     if (a.state === "done") log("computer", `Opened ${a.result ?? a.target}`);

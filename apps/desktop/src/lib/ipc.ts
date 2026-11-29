@@ -214,6 +214,8 @@ export type ReplyEvent =
 export const inDesktop = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+export interface BackgroundSettings { keepRunning: boolean; openAtLogin: boolean }
+
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
   if (!inDesktop()) return null;
   return invoke<T>(cmd, args);
@@ -259,6 +261,9 @@ export const ipc = {
   ambientHide: () => call<void>("ambient_hide"),
   ambientOpenMain: () => call<void>("ambient_open_main"),
   ambientShortcutOk: () => call<boolean>("ambient_shortcut_ok"),
+  /** Menu-bar running and Open at login (background reminders). */
+  backgroundSettings: () => call<BackgroundSettings>("background_settings"),
+  backgroundSet: (p: { keepRunning?: boolean; openAtLogin?: boolean }) => call<BackgroundSettings>("background_set", p),
   kvGet: (key: string) => call<string | null>("kv_get", { key }),
   kvSet: (key: string, value: string) => call<void>("kv_set", { key, value }),
   checkUpdates: () => call<UpdateStatus>("check_updates"),
