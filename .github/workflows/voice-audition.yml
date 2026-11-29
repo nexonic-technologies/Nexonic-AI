@@ -54,7 +54,7 @@ jobs:
         run: |
           if [ -z "$HF_TOKEN" ]; then echo "SKIPPED parler: add an HF_TOKEN secret (account that accepted ai4bharat/indic-parler-tts conditions)"; exit 0; fi
           uv venv -q -p 3.11 "$RUNNER_TEMP/parler" && . "$RUNNER_TEMP/parler/bin/activate"
-          uv pip install -q "git+https://github.com/huggingface/parler-tts.git@$PARLER_COMMIT" soundfile
+          uv pip install -q "git+https://github.com/huggingface/parler-tts.git@$PARLER_COMMIT" soundfile "sentencepiece==0.2.0"
           python services/voice/audition/audition.py parler "$RUNNER_TEMP/out"
       - name: Samples
         if: always()
