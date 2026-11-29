@@ -15,14 +15,14 @@ Status: ✅ done · 🔶 in progress · ⛔ blocked · ⬜ pending
 |---|---|---|
 | M05 | Creative direction and design coverage matrix | ✅ |
 | M06 | Design system, typography, motion primitives | ✅ tokens, themes, motion levels |
-| M07 | Native desktop shell and navigation | 🔶 shell + dashboard; other sections next |
+| M07 | Native desktop shell and navigation | ✅ every screen is a page (sidebar, ⌘K, Visual Hub) |
 | M08 | Dual and individual presence | 🔶 front-facing video Sharee and Nexa, partner chat, honest states |
-| M09 | Adaptive Visual Hub | ⬜ |
+| M09 | Adaptive Visual Hub | 🔶 workspaces + every-screen hub |
 | M10 | Collective Intelligence neural core | 🔶 v2 motion + interaction done; real event wiring with M16 |
-| M11 | Cognitive Memory and Evolution Studios | ⬜ |
-| M12 | Awareness, Activity, Computer Control interfaces | ⬜ |
-| M13 | Voice and Personality Studios | ⬜ |
-| M14 | Floating assistants and background interface | ⬜ |
+| M11 | Cognitive Memory and Evolution Studios | 🔶 Memory Studio done; Evolution page shows what is live and planned |
+| M12 | Awareness, Activity, Computer Control interfaces | 🔶 pages done; computer control itself is M32 |
+| M13 | Voice and Personality Studios | 🔶 Voice Studio done; Personality editing with M35 |
+| M14 | Floating assistants and background interface | ⬜ (Ambient Assistant page explains it) |
 | M15 | Digital-human rendering infrastructure | 🔶 on-device talking probe (LivePortrait + JoyVASA MLX) |
 
 **Custom avatars (owner decision 28 Nov, part of M08/M13) — 🔶 first step done 28 Nov: idle clip per character, cut out on the Mac with Apple Vision (no model download).** Settings → Avatars lets the user replace Sharee's or Nexa's video with their own. Generation stays outside the app: the user makes the clip in Google Flow (or a similar tool) by following an in-app guide with the exact steps and prompts (front-facing portrait, start frame = end frame, silent, 1080p, 9:16). The app only takes the upload, checks it (length, single frontal face, clean loop), cuts out the person, aligns the face on the stage on the Mac, shows a preview, and keeps a "Restore default" option. A consent line asks users to use only their own likeness or one they have rights to.
@@ -35,7 +35,7 @@ Status: ✅ done · 🔶 in progress · ⛔ blocked · ⬜ pending
 | M18 | Embedded local inference | ✅ Qwen3.5 2B inside the app (llama.cpp, Metal) |
 | M19 | Multi-model routing | 🔶 fallback: chosen brain → on-device brain → other connected providers (opt-in) |
 | M20 | Independent cognitive memory engines | 🔶 isolation, encrypted persistence, conversation memory with consent, recall by meaning on the Mac |
-| M21 | Collective Intelligence and agent communication | ⬜ |
+| M21 | Collective Intelligence and agent communication | 🔶 Sharee leads, Nexa listens and joins in; Collective Intelligence page |
 | M22 | Confidentiality and information-flow enforcement | 🔶 storage layer done |
 | M23 | Memory consolidation | 🔶 old notes folded into short notes by the on-device brain |
 
