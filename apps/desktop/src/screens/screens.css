@@ -200,6 +200,14 @@ kbd { min-width: 30px; height: 28px; padding: 0 8px; display: inline-grid; place
 .action-chip.failed { color: var(--danger, #f87171); }
 .open-grid form + .section-h { margin-top: 16px; }
 
-/* Evolution: what they learned */
+/* Evolution: what they learned & habit suggestions */
 .learned-list li { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 8px; }
 .learned-list .icon-btn { width: 26px; height: 26px; }
+.suggestion-list li { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 10px; }
+.suggestion-list .sug-copy { display: grid; gap: 2px; min-width: 0; }
+.suggestion-list .sug-copy b { font: 500 13px/1.35 var(--font-sans); overflow-wrap: anywhere; }
+.suggestion-list .sug-copy small { color: var(--text-muted); font-size: 11.5px; }
+.suggestion-list .primary-btn { height: 28px; padding: 0 11px; white-space: nowrap; }
+.suggestion-list .icon-btn { width: 28px; height: 28px; }
+.sug-note { margin-top: 8px; color: var(--success, #34d399); }
+@media (max-width: 720px) { .suggestion-list li { grid-template-columns: auto 1fr auto; } .suggestion-list .primary-btn { grid-column: 2; justify-self: start; } }
