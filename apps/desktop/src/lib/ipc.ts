@@ -123,6 +123,72 @@ export interface WorkflowReport {
   steps: WorkflowStepResult[];
 }
 
+export interface MutualLesson {
+  id: string;
+  fromAgent: string;
+  toAgent: string;
+  insight: string;
+  enabled: boolean;
+  createdAt: number;
+}
+
+export interface MutualProposal {
+  id: string;
+  fromAgent: string;
+  toAgent: string;
+  insight: string;
+  createdAt: number;
+}
+
+export interface MutualState {
+  active: MutualLesson[];
+  pending: MutualProposal[];
+}
+
+export interface MutualReflectResult {
+  status: "added" | "none" | "no_context" | "no_brain";
+  added: number;
+  state: MutualState;
+}
+
+export interface DatasetBreakdown {
+  styles: number;
+  facts: number;
+  skills: number;
+  mutual: number;
+  memories: number;
+  total: number;
+  skippedConfidential: number;
+}
+
+export interface TrainingExample {
+  source: string;
+  system: string;
+  user: string;
+  assistant: string;
+}
+
+export interface FineTuneStatus {
+  baseModelInstalled: boolean;
+  baseModelPath?: string;
+  trainerAvailable: boolean;
+  trainerPath?: string;
+  trainerNote: string;
+  datasetReady: boolean;
+  datasetPath?: string;
+  datasetJsonlPath?: string;
+  breakdown: DatasetBreakdown;
+  preview: TrainingExample[];
+  adapterExists: boolean;
+  activeModelLabel?: string;
+  adapterSizeBytes: number;
+  adapterEnabled: boolean;
+  runState: string;
+  lastTrainedAt?: number;
+  lastError?: string;
+  lastLogTail?: string;
+}
+
 export type Capability =
   | "Camera"
   | "Microphone"
@@ -368,6 +434,20 @@ export const ipc = {
   skillsDismiss: (id: string) => call<SkillsState>("skills_dismiss", { id }),
   skillsToggle: (id: string, enabled: boolean) => call<SkillsState>("skills_toggle", { id, enabled }),
   skillsDelete: (id: string) => call<SkillsState>("skills_delete", { id }),
+  /** M38: Mutual learning between Sharee and Nexa. */
+  mutualState: () => call<MutualState>("mutual_state"),
+  mutualReflect: () => call<MutualReflectResult>("mutual_reflect"),
+  mutualApprove: (id: string) => call<MutualState>("mutual_approve", { id }),
+  mutualDismiss: (id: string) => call<MutualState>("mutual_dismiss", { id }),
+  mutualToggle: (id: string, enabled: boolean) => call<MutualState>("mutual_toggle", { id, enabled }),
+  mutualDelete: (id: string) => call<MutualState>("mutual_delete", { id }),
+  /** M39: Local dataset curation, GGUF tuning, and LoRA adapter loading. */
+  finetuneStatus: () => call<FineTuneStatus>("finetune_status"),
+  finetuneBuildDataset: () => call<FineTuneStatus>("finetune_build_dataset"),
+  finetuneRun: () => call<FineTuneStatus>("finetune_run"),
+  finetuneSetActive: (enabled: boolean) => call<FineTuneStatus>("finetune_set_active", { enabled }),
+  finetuneAttachAdapter: (path: string) => call<FineTuneStatus>("finetune_attach_adapter", { path }),
+  finetuneClear: () => call<FineTuneStatus>("finetune_clear"),
   kvGet: (key: string) => call<string | null>("kv_get", { key }),
   kvSet: (key: string, value: string) => call<void>("kv_set", { key, value }),
   checkUpdates: () => call<UpdateStatus>("check_updates"),

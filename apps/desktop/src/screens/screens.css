@@ -237,4 +237,9 @@ kbd { min-width: 30px; height: 28px; padding: 0 8px; display: inline-grid; place
 .skill-steps { min-height: 70px; resize: vertical; }
 .skill-list { margin-top: 6px; }
 .skill-err { margin-top: 8px; color: var(--danger, #f87171); }
+.proactive-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.proactive-bar .inline-switch { margin: 0; }
+.proactive-bar .secondary, .ft-actions .secondary { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; white-space: nowrap; }
+.ft-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.ft-actions .primary-btn { height: 32px; padding: 0 13px; }
 @media (max-width: 720px) { .suggestion-list li { grid-template-columns: auto 1fr auto; } .suggestion-list .primary-btn { grid-column: 2; justify-self: start; } }

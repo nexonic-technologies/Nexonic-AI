@@ -11,9 +11,11 @@ mod brain;
 mod computer;
 mod context;
 mod custom;
+mod finetune;
 mod keychain;
 mod learn;
 mod listen;
+mod mutual;
 mod recall;
 mod see;
 mod skills;
@@ -523,16 +525,27 @@ pub struct ReplyNote {
 /// Returns how many records were written.
 #[tauri::command]
 fn remember_exchange(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     user_text: String,
     replies: Vec<ReplyNote>,
 ) -> Result<usize, String> {
+    let raw_pairs: Vec<(String, String)> = replies
+        .iter()
+        .map(|r| (r.agent.clone(), r.text.clone()))
+        .collect();
     let replies: Vec<(AgentId, String)> = replies
         .into_iter()
         .filter_map(|r| recall::agent_id(&r.agent).map(|a| (a, r.text)))
         .collect();
-    let mut m = state.memory.lock().map_err(|e| e.to_string())?;
-    recall::store_exchange(&mut m, &user_text, &replies)
+    let written = {
+        let mut m = state.memory.lock().map_err(|e| e.to_string())?;
+        recall::store_exchange(&mut m, &user_text, &replies)?
+    };
+    if raw_pairs.len() >= 2 {
+        mutual::spawn_exchange_reflection(app, user_text, raw_pairs);
+    }
+    Ok(written)
 }
 
 #[tauri::command]
@@ -915,7 +928,19 @@ pub fn run() {
             skills::skills_approve,
             skills::skills_dismiss,
             skills::skills_toggle,
-            skills::skills_delete
+            skills::skills_delete,
+            mutual::mutual_state,
+            mutual::mutual_reflect,
+            mutual::mutual_approve,
+            mutual::mutual_dismiss,
+            mutual::mutual_toggle,
+            mutual::mutual_delete,
+            finetune::finetune_status,
+            finetune::finetune_build_dataset,
+            finetune::finetune_run,
+            finetune::finetune_set_active,
+            finetune::finetune_attach_adapter,
+            finetune::finetune_clear
         ])
         .build(tauri::generate_context!())
         .expect("error while building Nexonic AI")

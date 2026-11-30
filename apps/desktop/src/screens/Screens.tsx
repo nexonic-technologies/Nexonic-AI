@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "../components/Icon";
 import { describeStep } from "../components/ActionChip";
-import { capabilityLabel, inDesktop, ipc, type BackgroundSettings, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type MemorySummary, type MemoryView, type PermissionsView, type SkillsState, type SystemInfo, type VoiceStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type BackgroundSettings, type FineTuneStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type MemorySummary, type MemoryView, type MutualState, type PermissionsView, type SkillsState, type SystemInfo, type VoiceStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
 import type { Turn } from "../lib/conversation";
 import type { VoicePrefs } from "../lib/voice";
 import { describe as describeRoutine, type Repeat, type Routine } from "../lib/routines";
@@ -543,20 +543,310 @@ function SkillsCard({ ctx }: { ctx: ScreenCtx }) {
   );
 }
 
+function MutualCard({ ctx }: { ctx: ScreenCtx }) {
+  const { granted, set } = usePerm(ctx);
+  const on = granted("InterAgentCommunication");
+  const [mutual, setMutual] = useState<MutualState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    let gone = false;
+    const refresh = () => {
+      void ipc.mutualState().then((s) => {
+        if (!gone) setMutual(s ?? { active: [], pending: [] });
+      });
+    };
+    refresh();
+    if (!inDesktop()) return () => { gone = true; };
+    let stop: (() => void) | undefined;
+    void import("@tauri-apps/api/event").then(({ listen }) =>
+      listen("mutual-changed", refresh).then((u) => { if (gone) u(); else stop = u; }),
+    );
+    return () => { gone = true; stop?.(); };
+  }, []);
+
+  const reflect = () => {
+    setNote("");
+    setErr("");
+    if (!inDesktop()) {
+      setNote("Mutual reflection runs on your Mac over shared exchanges in the desktop app.");
+      return;
+    }
+    if (!on) {
+      setErr("Turn on Sharee & Nexa mutual learning above first.");
+      return;
+    }
+    setBusy(true);
+    void ipc.mutualReflect().then((res) => {
+      if (!res) return;
+      setMutual(res.state);
+      if (res.status === "added") {
+        setNote("New mutual insight proposed below for your approval.");
+        ctx.log("evolution", "Sharee & Nexa proposed a mutual learning insight");
+      } else if (res.status === "none") {
+        setNote("Reflected together — no distinct new takeaway right now.");
+      } else if (res.status === "no_context") {
+        setNote("Have a shared conversation with both Sharee and Nexa first.");
+      } else if (res.status === "no_brain") {
+        setNote("The brain on this Mac is busy or not installed right now.");
+      }
+    }).catch((e) => setErr(String(e))).finally(() => setBusy(false));
+  };
+
+  const approve = (id: string, insight: string) => {
+    setErr("");
+    setNote("");
+    void ipc.mutualApprove(id).then((s) => {
+      if (s) setMutual(s);
+      setNote("Approved mutual lesson.");
+      ctx.log("evolution", `Approved mutual lesson: ${insight}`);
+    }).catch((e) => setErr(String(e)));
+  };
+
+  const dismiss = (id: string) => {
+    setErr("");
+    void ipc.mutualDismiss(id).then((s) => {
+      if (s) setMutual(s);
+    }).catch((e) => setErr(String(e)));
+  };
+
+  const toggle = (id: string, enabled: boolean) => {
+    setErr("");
+    void ipc.mutualToggle(id, enabled).then((s) => {
+      if (s) setMutual(s);
+    }).catch((e) => setErr(String(e)));
+  };
+
+  const remove = (id: string) => {
+    setErr("");
+    void ipc.mutualDelete(id).then((s) => {
+      if (s) setMutual(s);
+    }).catch((e) => setErr(String(e)));
+  };
+
+  const pending = mutual?.pending ?? [];
+  const active = mutual?.active ?? [];
+
+  return (
+    <Card title="Mutual learning" icon="users" meta={<Tag kind={on ? "live" : "off"}>{on ? `${active.length} lessons` : "Off"}</Tag>} wide>
+      <div className="proactive-bar">
+        <label className="inline-switch">Sharee &amp; Nexa learn from each other (Agent-to-agent talk)
+          <Toggle on={on} disabled={!ctx.perms || ctx.perms.stopped} onChange={(v) => set("InterAgentCommunication", v)} label="Mutual learning" />
+        </label>
+        <button type="button" className="secondary" disabled={busy} onClick={reflect}>
+          <Icon name="refresh" size={13} />{busy ? "Reflecting…" : "Reflect together"}
+        </button>
+      </div>
+      <p className="muted small">After shared turns, Sharee and Nexa can propose lessons from each other&apos;s strengths strictly on this Mac without ever touching private or confidential memories. Proposals activate only after your approval.</p>
+
+      {pending.length > 0 && (
+        <>
+          <h4 className="section-h">Pending approval</h4>
+          <ul className="list suggestion-list">
+            {[...pending].reverse().map((p) => (
+              <li key={p.id}>
+                <Tag kind="partial">{p.fromAgent} → {p.toAgent === "both" ? "Both" : p.toAgent}</Tag>
+                <div className="sug-copy"><b>{p.insight}</b></div>
+                <button className="primary-btn" onClick={() => approve(p.id, p.insight)}>Approve</button>
+                <button className="icon-btn" aria-label={`Dismiss: ${p.insight}`} onClick={() => dismiss(p.id)}><Icon name="x" size={12} /></button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {mutual === null ? null : active.length === 0
+        ? <p className="muted">{inDesktop() ? (on ? "No active mutual lessons yet. Talk with both Sharee & Nexa or click Reflect together." : "Turn Agent-to-agent talk on above so Sharee and Nexa can reflect together.") : "Shared lessons between Sharee and Nexa live in your Mac vault."}</p>
+        : (
+          <ul className="routine-list skill-list">
+            {[...active].reverse().map((l) => (
+              <li key={l.id} className={l.enabled ? undefined : "off"}>
+                <Icon name="users" size={15} />
+                <div>
+                  <b>{l.insight}</b>
+                  <small>Learned from {l.fromAgent} → {l.toAgent === "both" ? "Sharee & Nexa" : l.toAgent}</small>
+                </div>
+                <Tag kind="live">Active</Tag>
+                <Toggle on={l.enabled} onChange={(v) => toggle(l.id, v)} label={`Toggle ${l.insight}`} />
+                <button className="icon-btn" aria-label={`Delete mutual lesson: ${l.insight}`} onClick={() => remove(l.id)}><Icon name="x" size={12} /></button>
+              </li>
+            ))}
+          </ul>
+        )}
+      {err && <p className="small skill-err" role="alert">{err}</p>}
+      {note && <p className="small sug-note" role="status">{note}</p>}
+    </Card>
+  );
+}
+
+function FineTuneCard({ ctx }: { ctx: ScreenCtx }) {
+  const [st, setSt] = useState<FineTuneStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
+  const [showAttach, setShowAttach] = useState(false);
+  const [loraInput, setLoraInput] = useState("");
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    let gone = false;
+    const refresh = () => {
+      void ipc.finetuneStatus().then((s) => {
+        if (!gone) setSt(s);
+      });
+    };
+    refresh();
+    if (!inDesktop()) return () => { gone = true; };
+    let stop: (() => void) | undefined;
+    void import("@tauri-apps/api/event").then(({ listen }) =>
+      listen("finetune-changed", refresh).then((u) => { if (gone) u(); else stop = u; }),
+    );
+    return () => { gone = true; stop?.(); };
+  }, []);
+
+  const buildDataset = () => {
+    setErr("");
+    setNote("");
+    if (!inDesktop()) {
+      setNote("Dataset curation and GGUF tuning run locally inside the Mac app.");
+      return;
+    }
+    setBusy(true);
+    void ipc.finetuneBuildDataset().then((s) => {
+      if (!s) return;
+      setSt(s);
+      setNote(`Prepared ${s.breakdown.total} training examples on your Mac (excluded ${s.breakdown.skippedConfidential} confidential items).`);
+      ctx.log("evolution", `Prepared ${s.breakdown.total} private fine-tuning examples`);
+    }).catch((e) => setErr(String(e))).finally(() => setBusy(false));
+  };
+
+  const runTraining = () => {
+    setErr("");
+    setNote("");
+    if (!inDesktop()) {
+      setNote("Local fine-tuning runs on your Apple Silicon Mac in the desktop app.");
+      return;
+    }
+    setBusy(true);
+    void ipc.finetuneRun().then((s) => {
+      if (s) setSt(s);
+      setNote("Local fine-tuning started cleanly on this Mac.");
+      ctx.log("evolution", "Started local GGUF fine-tuning");
+    }).catch((e) => setErr(String(e))).finally(() => setBusy(false));
+  };
+
+  const attachAdapter = () => {
+    setErr("");
+    setNote("");
+    if (!inDesktop()) {
+      setNote("Attaching a local GGUF LoRA adapter works in the Mac app.");
+      return;
+    }
+    void ipc.finetuneAttachAdapter(loraInput).then((s) => {
+      if (s) setSt(s);
+      setLoraInput("");
+      setShowAttach(false);
+      setNote("Attached local GGUF LoRA adapter and queued brain reload.");
+      ctx.log("evolution", "Attached local GGUF LoRA adapter");
+    }).catch((e) => setErr(String(e)));
+  };
+
+  const clearFiles = () => {
+    setErr("");
+    setNote("");
+    if (!inDesktop()) return;
+    void ipc.finetuneClear().then((s) => {
+      if (s) setSt(s);
+      setNote("Cleared curated datasets and fine-tuned overrides.");
+    }).catch((e) => setErr(String(e)));
+  };
+
+  const bd = st?.breakdown;
+  const total = bd?.total ?? 0;
+  const running = st?.runState === "running";
+
+  return (
+    <Card title="Local fine-tuning" icon="memory" meta={<Tag kind={st?.adapterEnabled ? "live" : st?.trainerAvailable ? "partial" : "off"}>{st?.adapterEnabled ? "Adapted" : st?.trainerAvailable ? "Trainer ready" : inDesktop() ? "Dataset mode" : "Mac app"}</Tag>} wide>
+      <p className="muted small">Adapt the on-device Qwen3.5 brain privately to your Personality, learned facts, approved skills, and mutual lessons — strictly excluding private and confidential secrets.</p>
+      <div className="stats">
+        <Stat label="Curated samples" value={inDesktop() ? total : "—"} note={bd ? `${bd.styles} style · ${bd.facts} facts · ${bd.skills} skills · ${bd.mutual} mutual · ${bd.memories} shared` : "Requires Mac vault"} />
+        <Stat label="Trainer" value={st?.trainerAvailable ? "Ready" : "Optional"} note={st?.trainerAvailable ? "llama-finetune detected" : "Dataset JSONL / ChatML ready"} />
+        <Stat label="Base model" value={st?.baseModelInstalled ? "Installed" : "—"} note={st?.baseModelInstalled ? "Qwen3.5 on this Mac" : "Local GGUF in Mac app"} />
+        <Stat label="Adapted brain" value={st?.adapterEnabled ? "Active" : st?.adapterExists ? "Standby" : "Off"} note={st?.adapterExists ? `${st.activeModelLabel ?? "LoRA"} · ${formatBytes(st.adapterSizeBytes)}` : "No adapter loaded"} />
+      </div>
+
+      <div className="ft-actions">
+        <button type="button" className="secondary" disabled={busy || running} onClick={buildDataset}>
+          <Icon name="file" size={13} />Prepare dataset
+        </button>
+        <button type="button" className="primary-btn" disabled={busy || running || (inDesktop() && (!st?.trainerAvailable || !st?.baseModelInstalled || !st?.datasetReady || total < 4))} onClick={runTraining}>
+          <Icon name="spark" size={13} />{running ? "Training…" : "Run fine-tuning"}
+        </button>
+        <button type="button" className="secondary" onClick={() => setShowAttach((v) => !v)}>
+          <Icon name="plus" size={13} />{showAttach ? "Hide LoRA path" : "Attach LoRA"}
+        </button>
+        {st?.preview && st.preview.length > 0 && (
+          <button type="button" className="link" onClick={() => setShowPreview((v) => !v)}>
+            {showPreview ? "Hide preview" : `Preview samples (${st.preview.length})`}
+          </button>
+        )}
+        {inDesktop() && (st?.datasetReady || st?.adapterExists) && (
+          <button type="button" className="link" disabled={running} onClick={clearFiles}>Clear files</button>
+        )}
+      </div>
+
+      {st?.adapterExists && (
+        <label className="inline-switch">Use adapted model / LoRA for local replies
+          <Toggle on={st.adapterEnabled} disabled={running} onChange={(v) => void ipc.finetuneSetActive(v).then((s) => s && setSt(s))} label="Use adapted model" />
+        </label>
+      )}
+
+      {showAttach && (
+        <form className="row-actions" onSubmit={(e) => { e.preventDefault(); attachAdapter(); }}>
+          <input className="field" aria-label="LoRA GGUF path" placeholder="~/Documents/nexonic-lora.gguf" value={loraInput} onChange={(e) => setLoraInput(e.target.value)} />
+          <button type="submit" className="secondary" disabled={!loraInput.trim()}>Load LoRA</button>
+        </form>
+      )}
+
+      {showPreview && st?.preview && (
+        <ul className="list">
+          {st.preview.map((ex, i) => (
+            <li key={`${i}-${ex.source}`}>
+              <small>{ex.source}</small>
+              <b>{ex.user}</b>
+              <span className="muted small">{ex.assistant}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {st?.lastError && <p className="small skill-err" role="alert">{st.lastError}</p>}
+      {st?.lastLogTail && <blockquote className="small">{st.lastLogTail}</blockquote>}
+      {err && <p className="small skill-err" role="alert">{err}</p>}
+      {note && <p className="small sug-note" role="status">{note}</p>}
+      {st?.trainerNote && <p className="muted small">{st.trainerNote}</p>}
+    </Card>
+  );
+}
+
 function EvolutionScreen({ ctx }: { ctx: ScreenCtx }) {
   const { granted } = usePerm(ctx);
   const plan: [string, string, string][] = [
     ["M35", "Personality evolution", "Started: gentle style proposals from how you talk (approved above or edited in Personality Studio)."],
     ["M36", "Behavioural learning", "Started: notes lasting facts and proposes recurring routines for Activity Center. Next: unspoken pattern detection."],
     ["M37", "Skill acquisition", "Started: on-device skill proposals & manual skills applied quietly once approved. Next: multi-step tool skills."],
-    ["M38", "Mutual learning", "Sharee and Nexa learn from each other's strengths."],
-    ["M39", "Local fine-tuning", "The brain on this Mac adapted to you, privately."],
+    ["M38", "Mutual learning", "Started: Sharee & Nexa reflect on shared exchanges with strict memory isolation and approve-before-use lessons."],
+    ["M39", "Local fine-tuning", "Started: curated private dataset (ChatML & JSONL), local llama-finetune orchestration, and GGUF LoRA loading."],
   ];
   return (
     <Page id="evolution">
       <div className="page-grid">
         <LearnedCard ctx={ctx} />
         <SkillsCard ctx={ctx} />
+        <MutualCard ctx={ctx} />
+        <FineTuneCard ctx={ctx} />
         <Card title="Learning today" icon="evolution" meta={<Tag kind="live">Active</Tag>} wide>
           <ul className="checks">
             <li><Icon name="check" size={14} />Remember what you ask them to ("remember that …"), always.</li>
@@ -566,9 +856,11 @@ function EvolutionScreen({ ctx }: { ctx: ScreenCtx }) {
             <li><Icon name="check" size={14} />Nexa keeps her own notes of conversations she listens to.</li>
             <li><Icon name="check" size={14} />Note lasting things about you and propose routines or style tweaks when learning is on ({granted("AutomaticMemoryLearning") ? "on" : "off now"}).</li>
             <li><Icon name="check" size={14} />Propose reusable workflow skills on this Mac when Skill acquisition is on ({granted("AutomaticSkillAcquisition") ? "on" : "off now"}), and apply approved skills automatically.</li>
+            <li><Icon name="check" size={14} />Synthesize approved mutual lessons between Sharee and Nexa when Agent-to-agent talk is on ({granted("InterAgentCommunication") ? "on" : "off now"}), respecting confidentiality.</li>
+            <li><Icon name="check" size={14} />Curate non-confidential training datasets and apply local GGUF / LoRA fine-tuning privately on this Mac.</li>
           </ul>
         </Card>
-        <Card title="Coming next" icon="target" meta={<Tag kind="planned">Planned</Tag>} wide>
+        <Card title="Phase E evolution status" icon="target" meta={<Tag kind="live">Active</Tag>} wide>
           <table className="plan-table"><tbody>
             {plan.map(([m, t, d]) => <tr key={m}><td className="mono">{m}</td><td><b>{t}</b></td><td className="muted">{d}</td></tr>)}
           </tbody></table>
@@ -920,8 +1212,8 @@ const PRIVACY_GROUPS: { title: string; caps: Capability[] }[] = [
   { title: "Senses", caps: ["Microphone", "Camera", "Screen", "Applications", "FilesAndFolders", "WebsiteContext"] },
   { title: "Between Sharee and Nexa", caps: ["InterAgentCommunication"] },
   { title: "Acting for you", caps: ["ComputerAutomation", "ProactiveVoice"] },
-  { title: "Learning", caps: ["AutomaticMemoryLearning"] },
-  { title: "Not used yet (later milestones)", caps: ["BackgroundReasoning", "AutomaticSkillAcquisition", "CloudContextSharing", "RawRecordingRetention"] },
+  { title: "Learning", caps: ["AutomaticMemoryLearning", "AutomaticSkillAcquisition"] },
+  { title: "Not used yet (later milestones)", caps: ["BackgroundReasoning", "CloudContextSharing", "RawRecordingRetention"] },
 ];
 
 function PrivacyScreen({ ctx }: { ctx: ScreenCtx }) {

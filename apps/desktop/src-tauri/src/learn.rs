@@ -17,7 +17,7 @@ use crate::custom::{
 };
 use crate::AppState;
 
-const LEARNED_KEY: &str = "learned";
+pub(crate) const LEARNED_KEY: &str = "learned";
 const PENDING_KEY: &str = "learn.pending";
 const SUGGESTIONS_KEY: &str = "learn.suggestions";
 const DISMISSED_KEY: &str = "learn.dismissed";
