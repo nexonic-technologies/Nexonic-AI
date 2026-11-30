@@ -257,7 +257,7 @@ export function App() {
   useRoutineEvents(routines.list, routines.update, routines.reload, fireRoutine, (r) => log("bell", `Missed while Nexonic AI was not running: ${r.text}`));
   const settleAction = (id: number, a: TurnAction) => {
     convo.settle(id, a);
-    if (a.state === "done") log("computer", ["type", "press", "click"].includes(a.kind) ? (a.result ?? "Done") : `Opened ${a.result ?? a.target}`);
+    if (a.state === "done") log("computer", a.kind === "workflow" || ["type", "press", "click", "wait"].includes(a.kind) ? (a.result ?? "Done") : `Opened ${a.result ?? a.target}`);
   };
   const hearing = listening.phase === "listening" || listening.phase === "finishing";
   const micGranted = granted("Microphone");
@@ -685,6 +685,7 @@ export function App() {
           reading={reading}
           onContext={(k) => actions.current[k]()}
           onFile={openFile}
+          onAutomate={() => go("computer")}
         />
       </main>
       {node && <Inspector node={nodes.find((n) => n.id === node)!} onClose={() => setNode(null)} />}
@@ -1376,6 +1377,7 @@ function Dock({
   reading,
   onContext,
   onFile,
+  onAutomate,
 }: {
   /** Text put into the message box from elsewhere (e.g. "Talk to Nexa"). */
   prefill: { text: string; at: number };
@@ -1393,6 +1395,7 @@ function Dock({
   reading: ContextKind | null;
   onContext: (k: ContextAction) => void;
   onFile: (f: File) => void;
+  onAutomate?: () => void;
 }) {
   const [menu, setMenu] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -1455,9 +1458,8 @@ function Dock({
       <div className="quick">
         <button className="quick-btn" data-spot onClick={() => fileRef.current?.click()} disabled={reading !== null} title="Give them a document to read"><Icon name="folder" size={20} />Open File</button>
         <button className="quick-btn" data-spot onClick={() => pick("search")} disabled={reading !== null} title="Find a file with Spotlight"><Icon name="search" size={20} />Search</button>
-        {([["spark", "Create"], ["play", "Automate"]] as [IconName, string][]).map(([i, l]) => (
-          <button key={l} className="quick-btn" data-spot disabled title="Arrives with its milestone"><Icon name={i} size={20} />{l}</button>
-        ))}
+        <button className="quick-btn" data-spot disabled title="Arrives with its milestone"><Icon name="spark" size={20} />Create</button>
+        <button className="quick-btn" data-spot onClick={onAutomate} title="Open Computer Control workflows & actions"><Icon name="play" size={20} />Automate</button>
       </div>
       {note && <p className="dock-note" role="status">{note} <button className="link" onClick={() => { setNote(null); onIntel(); }}>Open Intelligence</button></p>}
       {!note && notice && (

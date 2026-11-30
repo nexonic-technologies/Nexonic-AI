@@ -171,12 +171,12 @@ pub fn style_note(stored: &str, agent: &str) -> Option<String> {
     Some(out)
 }
 
-/// Added while Computer automation is on: the agent may propose one action,
-/// which the user confirms in the app before anything opens.
-pub const ACTION_NOTE: &str = "\n\nYou can act on the user's Mac, but only when they ask you to. Then end your reply with exactly one line on its own, one of: \
+/// Added while Computer automation is on: the agent may propose one action
+/// or a short sequence of up to 5 confirmed steps (each on its own `ACTION:` line).
+pub const ACTION_NOTE: &str = "\n\nYou can act on the user's Mac, but only when they ask you to. End your reply with 1 to 5 ordered lines on their own, each starting with ACTION:, from: \
 ACTION: open app <app name> | ACTION: open url <https://…> | ACTION: open folder <~/path> | ACTION: open file <~/path> | \
-ACTION: type <text to type into the app they were using> | ACTION: press <keys, e.g. cmd+s> | ACTION: click <exact name of a button or menu item>. \
-The user confirms before anything happens, so never say it is already done; say you will do it once they agree. One action per reply. Never add an ACTION line otherwise.";
+ACTION: type <text to type into the app they were using> | ACTION: press <keys, e.g. cmd+s> | ACTION: click <exact name of a button or menu item> | ACTION: wait <ms 100-3000>. \
+The user confirms before anything happens, so never say it is already done; say you will do it once they agree. Never add ACTION lines otherwise.";
 
 #[cfg(test)]
 mod tests {

@@ -1,16 +1,56 @@
-//! Computer Control, first step (M32): open an app, a website, a file or a
-//! folder, or show a file in Finder — only with the Computer automation
-//! permission, only installed apps, only http(s) links, only paths inside the
-//! user's home folder. Every action is asked for by the user (directly, or by
-//! confirming what Sharee or Nexa proposed in the app).
+//! Computer Control (M32): open an app, website, file or folder, act inside
+//! an app (type, keys, click), or execute a user-confirmed multi-step workflow
+//! (up to 8 validated steps) — only with Computer automation permission.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
+use nexonic_memory_engine::persist::PersistentMemory;
 use nexonic_permissions::Capability;
-use tauri::{AppHandle, State};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager, State};
 
 use crate::AppState;
+
+const WORKFLOWS_KEY: &str = "computer.workflows";
+const MAX_WORKFLOW_STEPS: usize = 8;
+const MAX_SAVED_WORKFLOWS: usize = 12;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowStep {
+    pub kind: String,
+    pub target: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowPreset {
+    pub id: String,
+    pub name: String,
+    pub steps: Vec<WorkflowStep>,
+    pub created_at: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowStepResult {
+    pub index: usize,
+    pub kind: String,
+    pub target: String,
+    pub ok: bool,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowReport {
+    pub completed: usize,
+    pub total: usize,
+    pub stopped_on_error: bool,
+    pub steps: Vec<WorkflowStepResult>,
+}
 
 /// Where macOS keeps apps the user can open.
 fn app_dirs() -> Vec<PathBuf> {
@@ -122,21 +162,31 @@ pub fn computer_open(
         return Err("Opening things needs macOS.".into());
     }
     let home = PathBuf::from(std::env::var("HOME").map_err(|_| "no home folder")?);
-    let (args, label): (Vec<String>, String) = match kind.as_str() {
+    open_with_dirs(&kind, &target, &home, &app_dirs())
+}
+
+fn open_with_dirs(
+    kind: &str,
+    target: &str,
+    home: &Path,
+    dirs: &[PathBuf],
+) -> Result<String, String> {
+    let (args, label): (Vec<String>, String) = match kind {
         "app" => {
-            let app = match_app(&computer_apps(), &target)
+            let apps = installed_apps(dirs);
+            let app = match_app(&apps, target)
                 .ok_or_else(|| format!("No app called \"{}\" is installed.", target.trim()))?;
             (vec!["-a".into(), app.clone()], app)
         }
         "url" => {
-            let link = web_link(&target)?;
+            let link = web_link(target)?;
             (vec![link.clone()], link)
         }
         "file" | "folder" | "reveal" => {
             let path = home_path(
-                &target,
-                &home,
-                match kind.as_str() {
+                target,
+                home,
+                match kind {
                     "file" => Some(false),
                     "folder" => Some(true),
                     _ => None,
@@ -233,13 +283,20 @@ pub async fn computer_act(
     if !cfg!(target_os = "macos") {
         return Err("Acting in other apps needs macOS.".into());
     }
-    let helper = crate::see::helper_path(&app).ok_or(
+    run_act_helper(&app, &kind, &value).await
+}
+
+fn run_act_blocking(app: &AppHandle, kind: &str, value: &str) -> Result<String, String> {
+    let helper = crate::see::helper_path(app).ok_or(
         "Typing and clicking are not included in this build (development build). Release builds ship them inside the app.",
     )?;
-    let args = vec!["act".into(), std::process::id().to_string(), kind, value];
-    let out = tauri::async_runtime::spawn_blocking(move || crate::see::run_helper(helper, args))
-        .await
-        .map_err(|e| e.to_string())??;
+    let args = vec![
+        "act".into(),
+        std::process::id().to_string(),
+        kind.to_string(),
+        value.to_string(),
+    ];
+    let out = crate::see::run_helper(helper, args)?;
     let line: serde_json::Value = serde_json::from_str(out.lines().last().unwrap_or(""))
         .map_err(|_| "The helper gave no answer.".to_string())?;
     match line["type"].as_str() {
@@ -249,6 +306,289 @@ pub async fn computer_act(
             .unwrap_or("It did not work.")
             .to_string()),
     }
+}
+
+async fn run_act_helper(app: &AppHandle, kind: &str, value: &str) -> Result<String, String> {
+    let app = app.clone();
+    let kind = kind.to_string();
+    let value = value.to_string();
+    tauri::async_runtime::spawn_blocking(move || run_act_blocking(&app, &kind, &value))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Parses a `"wait"` duration in milliseconds (100..=3000 ms).
+pub fn parse_wait_ms(raw: &str) -> Result<u64, String> {
+    let clean = raw
+        .trim()
+        .trim_end_matches("ms")
+        .trim()
+        .parse::<u64>()
+        .map_err(|_| "Pause step expects milliseconds between 100 and 3000.".to_string())?;
+    if (100..=3000).contains(&clean) {
+        Ok(clean)
+    } else {
+        Err("Pause step must be between 100 and 3000 ms.".into())
+    }
+}
+
+/// Validates a single step cleanly before execution or saving.
+pub fn validate_step(
+    kind: &str,
+    target: &str,
+    home: &Path,
+    apps: &[String],
+) -> Result<WorkflowStep, String> {
+    let lower = kind.trim().to_ascii_lowercase();
+    let clean_kind = match lower.as_str() {
+        "press" => "keys",
+        other => other,
+    };
+    let clean_target = target.trim();
+    match clean_kind {
+        "app" => {
+            let matched = match_app(apps, clean_target)
+                .ok_or_else(|| format!("No app called \"{clean_target}\" is installed."))?;
+            Ok(WorkflowStep {
+                kind: "app".into(),
+                target: matched,
+            })
+        }
+        "url" => Ok(WorkflowStep {
+            kind: "url".into(),
+            target: web_link(clean_target)?,
+        }),
+        "file" | "folder" | "reveal" => {
+            let want_dir = match clean_kind {
+                "file" => Some(false),
+                "folder" => Some(true),
+                _ => None,
+            };
+            let _ = home_path(clean_target, home, want_dir)?;
+            Ok(WorkflowStep {
+                kind: clean_kind.to_string(),
+                target: clean_target.to_string(),
+            })
+        }
+        "type" | "keys" | "click" => Ok(WorkflowStep {
+            kind: clean_kind.to_string(),
+            target: check_act(clean_kind, target)?,
+        }),
+        "wait" => {
+            let ms = parse_wait_ms(clean_target)?;
+            Ok(WorkflowStep {
+                kind: "wait".into(),
+                target: ms.to_string(),
+            })
+        }
+        other => Err(format!("Unknown workflow step: {other}")),
+    }
+}
+
+/// Validates every step up front so partial bad workflows never start.
+pub fn validate_workflow(
+    steps: &[WorkflowStep],
+    home: &Path,
+    apps: &[String],
+) -> Result<Vec<WorkflowStep>, String> {
+    if steps.is_empty() {
+        return Err("Add at least one step to the workflow.".into());
+    }
+    if steps.len() > MAX_WORKFLOW_STEPS {
+        return Err(format!(
+            "Workflows allow at most {MAX_WORKFLOW_STEPS} steps for safety."
+        ));
+    }
+    steps
+        .iter()
+        .map(|s| validate_step(&s.kind, &s.target, home, apps))
+        .collect()
+}
+
+fn load_workflows(mem: &PersistentMemory) -> Vec<WorkflowPreset> {
+    mem.get_value(WORKFLOWS_KEY)
+        .ok()
+        .flatten()
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default()
+}
+
+fn store_workflows(mem: &mut PersistentMemory, list: &[WorkflowPreset]) -> Result<(), String> {
+    let json = serde_json::to_string(list).map_err(|e| e.to_string())?;
+    mem.put(WORKFLOWS_KEY, &json).map_err(|e| e.to_string())
+}
+
+pub fn save_workflow_in_mem(
+    mem: &mut PersistentMemory,
+    name: &str,
+    steps: &[WorkflowStep],
+    home: &Path,
+    apps: &[String],
+    now_secs: u64,
+) -> Result<Vec<WorkflowPreset>, String> {
+    let clean_name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !(2..=60).contains(&clean_name.chars().count()) {
+        return Err("Workflow name should be between 2 and 60 characters.".into());
+    }
+    let validated = validate_workflow(steps, home, apps)?;
+    let mut list = load_workflows(mem);
+    let key = clean_name.to_lowercase();
+    list.retain(|w| w.name.to_lowercase() != key);
+    list.push(WorkflowPreset {
+        id: format!("wf_{now_secs}_{}", list.len()),
+        name: clean_name,
+        steps: validated,
+        created_at: now_secs,
+    });
+    let overflow = list.len().saturating_sub(MAX_SAVED_WORKFLOWS);
+    if overflow > 0 {
+        list.drain(..overflow);
+    }
+    store_workflows(mem, &list)?;
+    Ok(list)
+}
+
+pub fn delete_workflow_in_mem(
+    mem: &mut PersistentMemory,
+    id: &str,
+) -> Result<Vec<WorkflowPreset>, String> {
+    let mut list = load_workflows(mem);
+    list.retain(|w| w.id != id);
+    store_workflows(mem, &list)?;
+    Ok(list)
+}
+
+#[tauri::command]
+/// Lists user-saved Computer Control multi-step workflows.
+pub fn computer_workflows_list(state: State<'_, AppState>) -> Vec<WorkflowPreset> {
+    state
+        .memory
+        .lock()
+        .map(|m| load_workflows(&m))
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+/// Validates and saves a reusable multi-step workflow.
+pub fn computer_workflows_save(
+    state: State<'_, AppState>,
+    name: String,
+    steps: Vec<WorkflowStep>,
+) -> Result<Vec<WorkflowPreset>, String> {
+    let home = PathBuf::from(std::env::var("HOME").map_err(|_| "no home folder")?);
+    let apps = computer_apps();
+    let now = crate::now_secs();
+    let mut m = state.memory.lock().map_err(|e| e.to_string())?;
+    save_workflow_in_mem(&mut m, &name, &steps, &home, &apps, now)
+}
+
+#[tauri::command]
+/// Deletes a saved multi-step workflow.
+pub fn computer_workflows_delete(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Vec<WorkflowPreset>, String> {
+    let mut m = state.memory.lock().map_err(|e| e.to_string())?;
+    delete_workflow_in_mem(&mut m, &id)
+}
+
+/// Validates and runs a confirmed sequence of up to 8 Computer Control steps.
+/// Re-checks `ComputerAutomation` before each step so Emergency Stop halts it mid-flight.
+#[tauri::command]
+pub async fn computer_workflow(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    steps: Vec<WorkflowStep>,
+) -> Result<WorkflowReport, String> {
+    crate::see::allowed(
+        &state,
+        Capability::ComputerAutomation,
+        "Computer automation",
+    )?;
+    if !cfg!(target_os = "macos") {
+        return Err("Running workflows needs macOS.".into());
+    }
+    let home = PathBuf::from(std::env::var("HOME").map_err(|_| "no home folder")?);
+    let dirs = app_dirs();
+    let apps = installed_apps(&dirs);
+    let validated = validate_workflow(&steps, &home, &apps)?;
+    let total = validated.len();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = app.state::<AppState>();
+        let mut results = Vec::new();
+        let mut stopped_on_error = false;
+        let mut completed = 0usize;
+
+        for (idx, step) in validated.iter().enumerate() {
+            if let Err(err) =
+                crate::see::allowed(&st, Capability::ComputerAutomation, "Computer automation")
+            {
+                results.push(WorkflowStepResult {
+                    index: idx,
+                    kind: step.kind.clone(),
+                    target: step.target.clone(),
+                    ok: false,
+                    detail: err,
+                });
+                stopped_on_error = true;
+                break;
+            }
+            let outcome = match step.kind.as_str() {
+                "app" | "url" | "file" | "folder" | "reveal" => {
+                    let res = open_with_dirs(&step.kind, &step.target, &home, &dirs);
+                    // Let macOS bring newly opened windows to focus before typing/clicking.
+                    if res.is_ok()
+                        && validated
+                            .get(idx + 1)
+                            .is_some_and(|n| matches!(n.kind.as_str(), "type" | "keys" | "click"))
+                    {
+                        std::thread::sleep(Duration::from_millis(350));
+                    }
+                    res
+                }
+                "type" | "keys" | "click" => run_act_blocking(&app, &step.kind, &step.target),
+                "wait" => {
+                    let ms = parse_wait_ms(&step.target).unwrap_or(300);
+                    std::thread::sleep(Duration::from_millis(ms));
+                    Ok(format!("Paused {ms}ms"))
+                }
+                other => Err(format!("unknown step: {other}")),
+            };
+            match outcome {
+                Ok(detail) => {
+                    completed += 1;
+                    results.push(WorkflowStepResult {
+                        index: idx,
+                        kind: step.kind.clone(),
+                        target: step.target.clone(),
+                        ok: true,
+                        detail,
+                    });
+                }
+                Err(err) => {
+                    results.push(WorkflowStepResult {
+                        index: idx,
+                        kind: step.kind.clone(),
+                        target: step.target.clone(),
+                        ok: false,
+                        detail: err,
+                    });
+                    stopped_on_error = true;
+                    break;
+                }
+            }
+        }
+
+        WorkflowReport {
+            completed,
+            total,
+            stopped_on_error,
+            steps: results,
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -312,6 +652,101 @@ mod tests {
         assert!(home_path("~/Documents/../../", &home, None).is_err());
         assert!(home_path("/etc", &home, None).is_err());
         assert!(home_path("~/missing", &home, None).is_err());
+        std::fs::remove_dir_all(home).ok();
+    }
+
+    #[test]
+    fn workflow_validation_checks_all_steps_and_bounds() {
+        let home = std::env::temp_dir().join(format!("nx-wf-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("Documents")).unwrap();
+        let apps = vec!["Safari".to_string(), "Notes".to_string()];
+
+        assert!(validate_workflow(&[], &home, &apps).is_err());
+        assert!(validate_workflow(
+            &vec![
+                WorkflowStep {
+                    kind: "app".into(),
+                    target: "Notes".into(),
+                };
+                MAX_WORKFLOW_STEPS + 1
+            ],
+            &home,
+            &apps
+        )
+        .is_err());
+
+        // Invalid later step rejects the entire workflow upfront.
+        let bad = vec![
+            WorkflowStep {
+                kind: "app".into(),
+                target: "notes".into(),
+            },
+            WorkflowStep {
+                kind: "wait".into(),
+                target: "20".into(),
+            },
+        ];
+        assert!(validate_workflow(&bad, &home, &apps).is_err());
+
+        let good = vec![
+            WorkflowStep {
+                kind: "app".into(),
+                target: "notes".into(),
+            },
+            WorkflowStep {
+                kind: "wait".into(),
+                target: "400ms".into(),
+            },
+            WorkflowStep {
+                kind: "type".into(),
+                target: "Hello team".into(),
+            },
+            WorkflowStep {
+                kind: "press".into(),
+                target: "cmd+s".into(),
+            },
+        ];
+        let normalized = validate_workflow(&good, &home, &apps).unwrap();
+        assert_eq!(normalized[0].target, "Notes");
+        assert_eq!(normalized[1].target, "400");
+        assert_eq!(normalized[3].kind, "keys");
+
+        std::fs::remove_dir_all(home).ok();
+    }
+
+    #[test]
+    fn workflow_presets_save_and_delete_in_memory() {
+        let state = AppState::in_memory_for_tests().unwrap();
+        let home = std::env::temp_dir().join(format!("nx-wf-mem-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let apps = vec!["Safari".to_string(), "Notes".to_string()];
+        let mut m = state.memory.lock().unwrap();
+
+        let list = save_workflow_in_mem(
+            &mut m,
+            "Morning Notes",
+            &[
+                WorkflowStep {
+                    kind: "app".into(),
+                    target: "Notes".into(),
+                },
+                WorkflowStep {
+                    kind: "type".into(),
+                    target: "Daily goals".into(),
+                },
+            ],
+            &home,
+            &apps,
+            100,
+        )
+        .unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "Morning Notes");
+
+        let id = list[0].id.clone();
+        let after = delete_workflow_in_mem(&mut m, &id).unwrap();
+        assert!(after.is_empty());
+
         std::fs::remove_dir_all(home).ok();
     }
 }

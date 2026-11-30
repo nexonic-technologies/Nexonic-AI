@@ -25,36 +25,64 @@ export interface Turn {
   action?: TurnAction;
 }
 
-export interface TurnAction {
-  /** Open something, or act in the app the user was working in. */
-  kind: "app" | "url" | "file" | "folder" | "type" | "press" | "click";
+export type StepKind = "app" | "url" | "file" | "folder" | "type" | "press" | "click" | "wait";
+
+export interface WorkflowStepItem {
+  kind: StepKind;
   target: string;
   state: "ask" | "done" | "declined" | "failed";
   result?: string;
 }
 
-/** Splits an "ACTION: open app Safari" line (Computer Control) off a reply.
- *  While streaming, a last line that is still becoming "ACTION:" is hidden
- *  too, so it is never shown or spoken. */
+export interface TurnAction {
+  /** Single action or multi-step `"workflow"` proposed by Sharee or Nexa; runs only when confirmed. */
+  kind: StepKind | "workflow";
+  target: string;
+  state: "ask" | "done" | "declined" | "failed";
+  result?: string;
+  steps?: WorkflowStepItem[];
+}
+
+/** Splits consecutive `ACTION:` lines (1 to 8 confirmed steps) off a reply.
+ *  Multiple steps become one `"workflow"` TurnAction so the user can step through
+ *  or run the sequence cleanly; single steps behave identically to before. */
 export function splitAction(text: string, done: boolean): { text: string; action?: TurnAction } {
   const lines = text.split("\n");
-  let action: TurnAction | undefined;
+  const steps: WorkflowStepItem[] = [];
   const kept: string[] = [];
   lines.forEach((line, i) => {
     const l = line.trim();
-    const m = /^ACTION:\s*open\s+(app|url|file|folder)\s+(.+)$/i.exec(l) ?? /^ACTION:\s*(type|press|click)\s+(.+)$/i.exec(l);
+    const m =
+      /^ACTION:\s*open\s+(app|url|file|folder)\s+(.+)$/i.exec(l) ??
+      /^ACTION:\s*(type|press|click|wait)\s+(.+)$/i.exec(l);
     if (m) {
-      const kind = m[1]!.toLowerCase() as TurnAction["kind"];
-      // Text to type is kept as written (only surrounding quotes go).
-      const target = kind === "type" ? m[2]!.trim().replace(/^["“](.*)["”]$/s, "$1") : m[2]!.trim().replace(/^["'<“]|["'>.”]$/g, "");
-      if (!action) action = { kind, target, state: "ask" };
+      if (steps.length < 8) {
+        const kind = m[1]!.toLowerCase() as StepKind;
+        const target =
+          kind === "type"
+            ? m[2]!.trim().replace(/^["“](.*)["”]$/s, "$1")
+            : m[2]!.trim().replace(/^["'<“]|["'>.”]$/g, "");
+        steps.push({ kind, target, state: "ask" });
+      }
       return;
     }
     if (/^ACTION:/i.test(l)) return;
     if (!done && i === lines.length - 1 && l && "ACTION:".startsWith(l.toUpperCase().slice(0, 7)) && l.length <= 7) return;
     kept.push(line);
   });
-  return { text: kept.join("\n").trimEnd(), action: done ? action : undefined };
+  let action: TurnAction | undefined;
+  if (done && steps.length === 1) {
+    const only = steps[0]!;
+    action = { kind: only.kind, target: only.target, state: "ask" };
+  } else if (done && steps.length > 1) {
+    action = {
+      kind: "workflow",
+      target: `${steps.length} steps`,
+      state: "ask",
+      steps,
+    };
+  }
+  return { text: kept.join("\n").trimEnd(), action };
 }
 
 /** Sharee answers by default. Name Nexa to talk to her; name both (or say
