@@ -219,6 +219,28 @@ export const inDesktop = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 export interface Learned { id: string; text: string; at: number }
+export interface RoutineProposal {
+  kind: "remind" | "ask";
+  repeat: "daily" | "weekdays" | "weekly";
+  time: string;
+  text: string;
+}
+export interface StyleProposal {
+  agent: "both" | "Sharee" | "Nexa";
+  formality?: "casual" | "balanced" | "formal";
+  humour?: "none" | "little" | "lots";
+  length?: "shorter" | "normal" | "longer";
+  language?: "auto" | "english" | "urdu" | "roman";
+}
+export interface LearnedSuggestion {
+  id: string;
+  kind: "routine" | "style";
+  title: string;
+  detail: string;
+  at: number;
+  routine?: RoutineProposal;
+  style?: StyleProposal;
+}
 
 export interface BackgroundSettings { keepRunning: boolean; openAtLogin: boolean }
 
@@ -275,6 +297,9 @@ export const ipc = {
   /** With "Learn from our conversations" on: the brain on this Mac notes lasting things about the user. */
   learnNote: (text: string) => call<number>("learn_note", { text }),
   learnedList: () => call<Learned[]>("learned_list"),
+  learnedSuggestions: () => call<LearnedSuggestion[]>("learned_suggestions"),
+  learnedAcceptSuggestion: (id: string) => call<LearnedSuggestion[]>("learned_accept_suggestion", { id }),
+  learnedDismissSuggestion: (id: string) => call<LearnedSuggestion[]>("learned_dismiss_suggestion", { id }),
   /** Forgets one item, or everything with no id. */
   learnedForget: (id?: string) => call<Learned[]>("learned_forget", { id: id ?? null }),
   kvGet: (key: string) => call<string | null>("kv_get", { key }),

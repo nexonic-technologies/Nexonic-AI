@@ -901,7 +901,10 @@ pub fn run() {
             background::background_set,
             learn::learn_note,
             learn::learned_list,
-            learn::learned_forget
+            learn::learned_forget,
+            learn::learned_suggestions,
+            learn::learned_accept_suggestion,
+            learn::learned_dismiss_suggestion
         ])
         .build(tauri::generate_context!())
         .expect("error while building Nexonic AI")

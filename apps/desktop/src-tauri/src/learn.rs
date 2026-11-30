@@ -1,20 +1,31 @@
-//! Learning about the user, first step (M36): with "Learn from our
+//! Behavioral and personality learning (M35 / M36): with "Learn from our
 //! conversations" on (the Automatic memory learning permission), the brain on
-//! this Mac reads the user's last few messages now and then and writes down
-//! lasting things about them (preferences, routines, goals). Nothing leaves
-//! the Mac for this; the user sees every item in Evolution & Learning and can
-//! delete any of them. Sharee and Nexa get the list in their instructions.
+//! this Mac reads the user's last few messages now and then and extracts:
+//! 1. Lasting facts ("The user …") shown in Evolution & Learning and included
+//!    in Sharee's and Nexa's instructions.
+//! 2. Optional routine proposals (M36) for Activity Center and bounded
+//!    communication-style proposals (M35) for Personality Studio, applied only
+//!    after the user accepts them.
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::background::{Routine, ROUTINES_KEY};
+use crate::custom::{
+    is_valid_formality, is_valid_humour, is_valid_language, is_valid_length, Styles,
+    PERSONALITY_KEY,
+};
 use crate::AppState;
 
 const LEARNED_KEY: &str = "learned";
 const PENDING_KEY: &str = "learn.pending";
+const SUGGESTIONS_KEY: &str = "learn.suggestions";
+const DISMISSED_KEY: &str = "learn.dismissed";
 /// Messages gathered before the brain looks at them.
 const BATCH: usize = 4;
 const MAX_ITEMS: usize = 30;
+const MAX_SUGGESTIONS: usize = 12;
+const MAX_DISMISSED: usize = 50;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -23,6 +34,48 @@ pub struct Learned {
     pub text: String,
     /// Seconds since 1970.
     pub at: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineProposal {
+    /// "remind" | "ask"
+    pub kind: String,
+    /// "daily" | "weekdays" | "weekly"
+    pub repeat: String,
+    /// Local "HH:MM"
+    pub time: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct StyleProposal {
+    /// "both" | "Sharee" | "Nexa"
+    pub agent: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formality: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub humour: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Suggestion {
+    pub id: String,
+    /// "routine" | "style"
+    pub kind: String,
+    pub title: String,
+    pub detail: String,
+    pub at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routine: Option<RoutineProposal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<StyleProposal>,
 }
 
 pub(crate) fn learning_on(state: &AppState) -> bool {
@@ -35,24 +88,46 @@ pub(crate) fn learning_on(state: &AppState) -> bool {
     })
 }
 
+fn load_kv<T: for<'de> Deserialize<'de> + Default>(
+    mem: &nexonic_memory_engine::persist::PersistentMemory,
+    key: &str,
+) -> T {
+    mem.get_value(key)
+        .ok()
+        .flatten()
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default()
+}
+
+fn store_kv<T: Serialize>(
+    mem: &mut nexonic_memory_engine::persist::PersistentMemory,
+    key: &str,
+    value: &T,
+) -> Result<(), String> {
+    let json = serde_json::to_string(value).map_err(|e| e.to_string())?;
+    mem.put(key, &json).map_err(|e| e.to_string())
+}
+
 fn load<T: for<'de> Deserialize<'de> + Default>(state: &AppState, key: &str) -> T {
     state
         .memory
         .lock()
         .ok()
-        .and_then(|m| m.get_value(key).ok().flatten())
-        .and_then(|v| serde_json::from_str(&v).ok())
+        .map(|m| load_kv(&m, key))
         .unwrap_or_default()
 }
 
 fn store<T: Serialize>(state: &AppState, key: &str, value: &T) -> Result<(), String> {
-    let json = serde_json::to_string(value).map_err(|e| e.to_string())?;
     let mut m = state.memory.lock().map_err(|e| e.to_string())?;
-    m.put(key, &json).map_err(|e| e.to_string())
+    store_kv(&mut m, key, value)
 }
 
 pub fn learned(state: &AppState) -> Vec<Learned> {
     load(state, LEARNED_KEY)
+}
+
+pub fn suggestions(state: &AppState) -> Vec<Suggestion> {
+    load(state, SUGGESTIONS_KEY)
 }
 
 /// The paragraph added to Sharee's and Nexa's instructions, if anything was learned.
@@ -75,9 +150,13 @@ pub fn prompt_section(state: &AppState) -> Option<String> {
 
 /// The request the brain on this Mac answers.
 pub fn request(messages: &[String]) -> (String, String) {
-    let system = "You notice lasting things about a person from what they write: their preferences, routines, goals, \
-people and places that matter to them. Only things they said about themselves that will still be true next week. \
-Write each as one short sentence starting with \"The user\". At most 3 lines. If there is nothing like that, write exactly: NONE"
+    let system = "You notice lasting things about a person from what they write: \
+1) Up to 3 short facts starting with \"The user\" (preferences, routines, goals, people and places that will still be true next week). \
+2) Optional recurring routine suggestions ONLY if they clearly mentioned a repeatable schedule or habit with a time: \
+\"ROUTINE | remind|ask | daily|weekdays|weekly | HH:MM | <short text>\" (24h time, max 2). \
+3) Optional speaking-style adjustments ONLY if they explicitly asked to change how Sharee or Nexa replies: \
+\"STYLE | both|Sharee|Nexa | tone=casual|balanced|formal humour=none|little|lots length=shorter|normal|longer language=auto|english|urdu|roman\" (include only changed keys, max 1). \
+If there is nothing clear to note or suggest, write exactly: NONE"
         .to_string();
     let user = messages
         .iter()
@@ -87,7 +166,17 @@ Write each as one short sentence starting with \"The user\". At most 3 lines. If
     (system, format!("Their recent messages:\n{user}"))
 }
 
-/// Lines the brain wrote that look like real items.
+fn norm_words(s: &str) -> String {
+    s.to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Lines the brain wrote that look like real learned facts.
 pub fn parse(text: &str) -> Vec<String> {
     text.lines()
         .map(|l| {
@@ -101,21 +190,196 @@ pub fn parse(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// Adds new items, skipping ones already known (same words, case aside).
-pub fn merge(list: &mut Vec<Learned>, new: Vec<String>, now: u64) -> usize {
-    let norm = |s: &str| {
-        s.to_lowercase()
-            .chars()
-            .filter(|c| c.is_alphanumeric() || c.is_whitespace())
-            .collect::<String>()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
+fn valid_hhmm(raw: &str) -> Option<String> {
+    let (h, m) = raw.trim().split_once(':')?;
+    if h.len() > 2 || m.len() != 2 {
+        return None;
+    }
+    let (hv, mv): (u8, u8) = (h.parse().ok()?, m.parse().ok()?);
+    (hv < 24 && mv < 60).then(|| format!("{hv:02}:{mv:02}"))
+}
+
+fn strip_tag<'a>(raw: &'a str, tag: &str) -> Option<&'a str> {
+    Some(
+        raw.trim()
+            .strip_prefix(tag)?
+            .trim_start_matches([' ', '|', ':'])
+            .trim(),
+    )
+}
+
+fn parse_routine_line(raw: &str) -> Option<(String, String, RoutineProposal)> {
+    let rest = strip_tag(raw, "ROUTINE")?;
+    let parts: Vec<&str> = rest.split('|').map(str::trim).collect();
+    if parts.len() != 4 {
+        return None;
+    }
+    let kind = parts[0].to_lowercase();
+    let repeat = parts[1].to_lowercase();
+    let time = valid_hhmm(parts[2])?;
+    let text = parts[3].split_whitespace().collect::<Vec<_>>().join(" ");
+    if !matches!(kind.as_str(), "remind" | "ask")
+        || !matches!(repeat.as_str(), "daily" | "weekdays" | "weekly")
+        || text.chars().count() < 8
+        || text.chars().count() > 160
+    {
+        return None;
+    }
+    let title = text.clone();
+    let when = match repeat.as_str() {
+        "daily" => "Every day",
+        "weekdays" => "Weekdays",
+        _ => "Every week",
     };
+    let kind_label = if kind == "ask" {
+        "Ask Sharee"
+    } else {
+        "Reminder"
+    };
+    let detail = format!("{kind_label} · {when} · {time}");
+    Some((
+        title,
+        detail,
+        RoutineProposal {
+            kind,
+            repeat,
+            time,
+            text,
+        },
+    ))
+}
+
+fn parse_style_line(raw: &str) -> Option<(String, String, StyleProposal)> {
+    let rest = strip_tag(raw, "STYLE")?;
+    let (head, kv_part) = rest.split_once('|')?;
+    let agent = match head.trim().to_lowercase().as_str() {
+        "sharee" => "Sharee".to_string(),
+        "nexa" => "Nexa".to_string(),
+        "both" => "both".to_string(),
+        _ => return None,
+    };
+    let mut formality = None;
+    let mut humour = None;
+    let mut length = None;
+    let mut language = None;
+    let mut summary = Vec::new();
+    for tok in kv_part.split(|c: char| c.is_whitespace() || c == ',' || c == ';') {
+        let Some((k, v)) = tok.trim().split_once('=') else {
+            continue;
+        };
+        let val = v.trim().to_lowercase();
+        match k.trim().to_lowercase().as_str() {
+            "tone" | "formality" if is_valid_formality(&val) && formality.is_none() => {
+                summary.push(format!("Tone: {val}"));
+                formality = Some(val);
+            }
+            "humour" | "humor" if is_valid_humour(&val) && humour.is_none() => {
+                summary.push(format!("Humour: {val}"));
+                humour = Some(val);
+            }
+            "length" | "replies" if is_valid_length(&val) && length.is_none() => {
+                summary.push(format!("Replies: {val}"));
+                length = Some(val);
+            }
+            "language" | "lang" if is_valid_language(&val) && language.is_none() => {
+                summary.push(format!("Language: {val}"));
+                language = Some(val);
+            }
+            _ => {}
+        }
+    }
+    if summary.is_empty() {
+        return None;
+    }
+    let who = if agent == "both" {
+        "Sharee & Nexa"
+    } else {
+        &agent
+    };
+    let title = format!("Adjust {who}'s style");
+    let detail = summary.join(" · ");
+    Some((
+        title,
+        detail,
+        StyleProposal {
+            agent,
+            formality,
+            humour,
+            length,
+            language,
+        },
+    ))
+}
+
+/// Stable signature used to avoid repeating accepted or dismissed suggestions.
+pub fn suggestion_signature(s: &Suggestion) -> String {
+    if let Some(r) = &s.routine {
+        return format!(
+            "r|{}|{}|{}|{}",
+            r.kind,
+            r.repeat,
+            r.time,
+            norm_words(&r.text)
+        );
+    }
+    if let Some(st) = &s.style {
+        return format!(
+            "s|{}|{}|{}|{}|{}",
+            st.agent,
+            st.formality.as_deref().unwrap_or(""),
+            st.humour.as_deref().unwrap_or(""),
+            st.length.as_deref().unwrap_or(""),
+            st.language.as_deref().unwrap_or("")
+        );
+    }
+    norm_words(&s.title)
+}
+
+/// Extracts validated routine and personality proposals from a brain reply.
+pub fn parse_suggestions(text: &str, now: u64) -> Vec<Suggestion> {
+    let mut out = Vec::new();
+    let mut routine_count = 0usize;
+    let mut style_count = 0usize;
+    for raw in text.lines() {
+        let line = raw.trim().trim_start_matches(['-', '*', '•', ' ']).trim();
+        let idx = out.len();
+        if line.starts_with("ROUTINE") && routine_count < 2 {
+            if let Some((title, detail, routine)) = parse_routine_line(line) {
+                routine_count += 1;
+                out.push(Suggestion {
+                    id: format!("s{now:x}{idx}"),
+                    kind: "routine".into(),
+                    title,
+                    detail,
+                    at: now,
+                    routine: Some(routine),
+                    style: None,
+                });
+            }
+        } else if line.starts_with("STYLE") && style_count < 1 {
+            if let Some((title, detail, style)) = parse_style_line(line) {
+                style_count += 1;
+                out.push(Suggestion {
+                    id: format!("s{now:x}{idx}"),
+                    kind: "style".into(),
+                    title,
+                    detail,
+                    at: now,
+                    routine: None,
+                    style: Some(style),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Adds new facts, skipping ones already known (case/punctuation aside).
+pub fn merge(list: &mut Vec<Learned>, new: Vec<String>, now: u64) -> usize {
     let mut added = 0;
     for (i, text) in new.into_iter().enumerate() {
-        let n = norm(&text);
-        if list.iter().any(|l| norm(&l.text) == n) {
+        let n = norm_words(&text);
+        if list.iter().any(|l| norm_words(&l.text) == n) {
             continue;
         }
         list.push(Learned {
@@ -130,7 +394,135 @@ pub fn merge(list: &mut Vec<Learned>, new: Vec<String>, now: u64) -> usize {
     added
 }
 
-/// Called after each message the user sends. Returns how many things were learned.
+fn already_active_suggestion(s: &Suggestion, routines: &[Routine], styles: &Styles) -> bool {
+    if let Some(r) = &s.routine {
+        let want = norm_words(&r.text);
+        return routines.iter().any(|cur| {
+            cur.repeat == r.repeat && cur.time == r.time && norm_words(&cur.text) == want
+        });
+    }
+    if let Some(st) = &s.style {
+        let f = st.formality.as_deref();
+        let h = st.humour.as_deref();
+        let l = st.length.as_deref();
+        let g = st.language.as_deref();
+        return match st.agent.as_str() {
+            "Sharee" => styles.sharee.matches_patch(f, h, l, g),
+            "Nexa" => styles.nexa.matches_patch(f, h, l, g),
+            _ => styles.sharee.matches_patch(f, h, l, g) && styles.nexa.matches_patch(f, h, l, g),
+        };
+    }
+    false
+}
+
+/// Appends unseen, non-dismissed, non-redundant suggestions cleanly.
+pub fn merge_suggestions(
+    list: &mut Vec<Suggestion>,
+    new: Vec<Suggestion>,
+    dismissed: &[String],
+    routines: &[Routine],
+    styles: &Styles,
+) -> usize {
+    let mut added = 0;
+    for s in new {
+        let sig = suggestion_signature(&s);
+        if dismissed.iter().any(|d| d == &sig)
+            || list.iter().any(|cur| suggestion_signature(cur) == sig)
+            || already_active_suggestion(&s, routines, styles)
+        {
+            continue;
+        }
+        list.push(s);
+        added += 1;
+    }
+    let extra = list.len().saturating_sub(MAX_SUGGESTIONS);
+    list.drain(..extra);
+    added
+}
+
+pub fn accept_suggestion_in_mem(
+    mem: &mut nexonic_memory_engine::persist::PersistentMemory,
+    id: &str,
+) -> Result<(Vec<Suggestion>, Option<String>), String> {
+    let mut list: Vec<Suggestion> = load_kv(mem, SUGGESTIONS_KEY);
+    let Some(pos) = list.iter().position(|s| s.id == id) else {
+        return Ok((list, None));
+    };
+    let chosen = list.remove(pos);
+    let mut changed_event = None;
+    if let Some(r) = chosen.routine {
+        let mut routines: Vec<Routine> = load_kv(mem, ROUTINES_KEY);
+        let want = norm_words(&r.text);
+        if !routines.iter().any(|cur| {
+            cur.repeat == r.repeat && cur.time == r.time && norm_words(&cur.text) == want
+        }) {
+            let weekday = if r.repeat == "weekly" {
+                Some(crate::background::Now::local().weekday)
+            } else {
+                None
+            };
+            routines.push(Routine {
+                id: format!("l{}", chosen.id),
+                kind: r.kind,
+                text: r.text,
+                time: r.time,
+                repeat: r.repeat,
+                date: None,
+                weekday,
+                enabled: true,
+                last_run: None,
+            });
+            store_kv(mem, ROUTINES_KEY, &routines)?;
+            changed_event = Some("routines-changed".to_string());
+        }
+    } else if let Some(st) = chosen.style {
+        let mut styles: Styles = load_kv(mem, PERSONALITY_KEY);
+        let f = st.formality.as_deref();
+        let h = st.humour.as_deref();
+        let l = st.length.as_deref();
+        let g = st.language.as_deref();
+        match st.agent.as_str() {
+            "Sharee" => {
+                styles.sharee.apply_patch(f, h, l, g);
+                styles.nexa = styles.nexa.with_defaults();
+            }
+            "Nexa" => {
+                styles.sharee = styles.sharee.with_defaults();
+                styles.nexa.apply_patch(f, h, l, g);
+            }
+            _ => {
+                styles.sharee.apply_patch(f, h, l, g);
+                styles.nexa.apply_patch(f, h, l, g);
+            }
+        }
+        store_kv(mem, PERSONALITY_KEY, &styles)?;
+        changed_event = Some("personality-changed".to_string());
+    }
+    store_kv(mem, SUGGESTIONS_KEY, &list)?;
+    Ok((list, changed_event))
+}
+
+pub fn dismiss_suggestion_in_mem(
+    mem: &mut nexonic_memory_engine::persist::PersistentMemory,
+    id: &str,
+) -> Result<Vec<Suggestion>, String> {
+    let mut list: Vec<Suggestion> = load_kv(mem, SUGGESTIONS_KEY);
+    if let Some(pos) = list.iter().position(|s| s.id == id) {
+        let removed = list.remove(pos);
+        let mut dismissed: Vec<String> = load_kv(mem, DISMISSED_KEY);
+        let sig = suggestion_signature(&removed);
+        if !dismissed.iter().any(|d| d == &sig) {
+            dismissed.push(sig);
+            let extra = dismissed.len().saturating_sub(MAX_DISMISSED);
+            dismissed.drain(..extra);
+            store_kv(mem, DISMISSED_KEY, &dismissed)?;
+        }
+        store_kv(mem, SUGGESTIONS_KEY, &list)?;
+    }
+    Ok(list)
+}
+
+/// Called after each message the user sends. Returns how many things or suggestions were added.
 #[tauri::command]
 pub async fn learn_note(app: AppHandle, text: String) -> Result<usize, String> {
     tauri::async_runtime::spawn_blocking(move || note_blocking(&app, text))
@@ -155,14 +547,35 @@ fn note_blocking(app: &AppHandle, text: String) -> Result<usize, String> {
     if pending.len() < BATCH {
         return Ok(0);
     }
-    let Some(answer) = crate::brain::local_quiet(app, request(&pending), 160)? else {
+    let Some(answer) = crate::brain::local_quiet(app, request(&pending), 220)? else {
         return Ok(0); // the brain on this Mac is missing or busy: try next time
     };
-    let mut list = learned(&state);
-    let added = merge(&mut list, parse(&answer), crate::now_secs());
-    store(&state, LEARNED_KEY, &list)?;
-    store(&state, PENDING_KEY, &Vec::<String>::new())?;
-    Ok(added)
+    let now = crate::now_secs();
+    let total_added = {
+        let mut m = state.memory.lock().map_err(|e| e.to_string())?;
+        let mut list: Vec<Learned> = load_kv(&m, LEARNED_KEY);
+        let facts_added = merge(&mut list, parse(&answer), now);
+        store_kv(&mut m, LEARNED_KEY, &list)?;
+
+        let mut sugs: Vec<Suggestion> = load_kv(&m, SUGGESTIONS_KEY);
+        let dismissed: Vec<String> = load_kv(&m, DISMISSED_KEY);
+        let routines: Vec<Routine> = load_kv(&m, ROUTINES_KEY);
+        let styles: Styles = load_kv(&m, PERSONALITY_KEY);
+        let sugs_added = merge_suggestions(
+            &mut sugs,
+            parse_suggestions(&answer, now),
+            &dismissed,
+            &routines,
+            &styles,
+        );
+        store_kv(&mut m, SUGGESTIONS_KEY, &sugs)?;
+        store_kv(&mut m, PENDING_KEY, &Vec::<String>::new())?;
+        facts_added + sugs_added
+    };
+    if total_added > 0 {
+        let _ = app.emit("learned-changed", ());
+    }
+    Ok(total_added)
 }
 
 #[tauri::command]
@@ -170,7 +583,43 @@ pub fn learned_list(state: State<'_, AppState>) -> Vec<Learned> {
     learned(&state)
 }
 
-/// Forgets one item, or everything (and the gathered messages) with `id` None.
+#[tauri::command]
+pub fn learned_suggestions(state: State<'_, AppState>) -> Vec<Suggestion> {
+    suggestions(&state)
+}
+
+#[tauri::command]
+pub fn learned_accept_suggestion(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Vec<Suggestion>, String> {
+    let (list, changed_event) = {
+        let mut m = state.memory.lock().map_err(|e| e.to_string())?;
+        accept_suggestion_in_mem(&mut m, &id)?
+    };
+    if let Some(ev) = changed_event {
+        let _ = app.emit(&ev, ());
+    }
+    let _ = app.emit("learned-changed", ());
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn learned_dismiss_suggestion(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Vec<Suggestion>, String> {
+    let list = {
+        let mut m = state.memory.lock().map_err(|e| e.to_string())?;
+        dismiss_suggestion_in_mem(&mut m, &id)?
+    };
+    let _ = app.emit("learned-changed", ());
+    Ok(list)
+}
+
+/// Forgets one item, or everything (and the gathered messages/suggestions) with `id` None.
 #[tauri::command]
 pub fn learned_forget(
     state: State<'_, AppState>,
@@ -182,6 +631,8 @@ pub fn learned_forget(
         None => {
             list.clear();
             store(&state, PENDING_KEY, &Vec::<String>::new())?;
+            store(&state, SUGGESTIONS_KEY, &Vec::<Suggestion>::new())?;
+            store(&state, DISMISSED_KEY, &Vec::<String>::new())?;
         }
     }
     store(&state, LEARNED_KEY, &list)?;
@@ -191,6 +642,7 @@ pub fn learned_forget(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::custom::{style_note, Style};
 
     #[test]
     fn keeps_only_real_items() {
@@ -232,6 +684,102 @@ mod tests {
     fn request_lists_the_messages() {
         let (sys, user) = request(&["I wake up at 6".into(), "I love cricket".into()]);
         assert!(sys.contains("NONE"));
+        assert!(sys.contains("ROUTINE"));
+        assert!(sys.contains("STYLE"));
         assert!(user.contains("- I wake up at 6\n- I love cricket"));
+    }
+
+    #[test]
+    fn parses_valid_routines_and_styles_and_rejects_bad_input() {
+        let raw = "\
+The user drinks chai every morning.
+ROUTINE | ask | weekdays | 9:00 | Review open PRs cleanly
+ROUTINE | delete | daily | 09:00 | Should be ignored
+ROUTINE | remind | daily | 25:00 | Invalid hour
+STYLE | both | length=shorter language=roman tone=bogus
+NONE";
+        let sugs = parse_suggestions(raw, 42);
+        assert_eq!(sugs.len(), 2);
+        assert_eq!(sugs[0].kind, "routine");
+        let r = sugs[0].routine.as_ref().unwrap();
+        assert_eq!(r.kind, "ask");
+        assert_eq!(r.repeat, "weekdays");
+        assert_eq!(r.time, "09:00");
+        assert_eq!(r.text, "Review open PRs cleanly");
+
+        assert_eq!(sugs[1].kind, "style");
+        let st = sugs[1].style.as_ref().unwrap();
+        assert_eq!(st.agent, "both");
+        assert_eq!(st.length.as_deref(), Some("shorter"));
+        assert_eq!(st.language.as_deref(), Some("roman"));
+        assert_eq!(st.formality, None);
+    }
+
+    #[test]
+    fn accept_routine_and_style_preserves_existing_notes_and_skips_dismissed() {
+        let state = AppState::in_memory_for_tests().unwrap();
+        let mut m = state.memory.lock().unwrap();
+        let init = Styles {
+            sharee: Style {
+                notes: "Be direct.".into(),
+                ..Style::default()
+            },
+            nexa: Style::default(),
+        };
+        store_kv(&mut m, PERSONALITY_KEY, &init).unwrap();
+
+        let parsed = parse_suggestions(
+            "ROUTINE | remind | daily | 20:30 | Evening screen break\nSTYLE | Sharee | length=shorter language=urdu",
+            100,
+        );
+        let mut pending = Vec::new();
+        assert_eq!(merge_suggestions(&mut pending, parsed, &[], &[], &init), 2);
+        store_kv(&mut m, SUGGESTIONS_KEY, &pending).unwrap();
+
+        // Dismiss the routine proposal cleanly, accept the style tweak.
+        let r_id = pending[0].id.clone();
+        let s_id = pending[1].id.clone();
+        let after_dismiss = dismiss_suggestion_in_mem(&mut m, &r_id).unwrap();
+        assert_eq!(after_dismiss.len(), 1);
+
+        let (after_accept, event) = accept_suggestion_in_mem(&mut m, &s_id).unwrap();
+        assert!(after_accept.is_empty());
+        assert_eq!(event.as_deref(), Some("personality-changed"));
+
+        let saved_json = m.get_value(PERSONALITY_KEY).unwrap().unwrap();
+        let note = style_note(&saved_json, "Sharee").unwrap();
+        assert!(note.contains("very short"));
+        assert!(note.contains("Urdu script"));
+        assert!(note.contains("Be direct."));
+
+        // Re-proposing both the dismissed routine and already-applied style adds nothing.
+        let dismissed: Vec<String> = load_kv(&m, DISMISSED_KEY);
+        let styles: Styles = load_kv(&m, PERSONALITY_KEY);
+        let mut next = Vec::new();
+        let retry = parse_suggestions(
+            "ROUTINE | remind | daily | 20:30 | Evening screen break\nSTYLE | Sharee | length=shorter language=urdu",
+            200,
+        );
+        assert_eq!(
+            merge_suggestions(&mut next, retry, &dismissed, &[], &styles),
+            0
+        );
+    }
+
+    #[test]
+    fn accept_routine_writes_enabled_routine_in_memory() {
+        let state = AppState::in_memory_for_tests().unwrap();
+        let mut m = state.memory.lock().unwrap();
+        let parsed = parse_suggestions("ROUTINE | ask | weekly | 10:15 | Plan weekly goals", 55);
+        let id = parsed[0].id.clone();
+        store_kv(&mut m, SUGGESTIONS_KEY, &parsed).unwrap();
+        let (left, ev) = accept_suggestion_in_mem(&mut m, &id).unwrap();
+        assert!(left.is_empty());
+        assert_eq!(ev.as_deref(), Some("routines-changed"));
+        let routines: Vec<Routine> = load_kv(&m, ROUTINES_KEY);
+        assert_eq!(routines.len(), 1);
+        assert_eq!(routines[0].text, "Plan weekly goals");
+        assert!(routines[0].weekday.is_some());
+        assert!(routines[0].enabled);
     }
 }

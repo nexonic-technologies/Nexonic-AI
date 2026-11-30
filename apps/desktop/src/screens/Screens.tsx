@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "../components/Icon";
-import { capabilityLabel, inDesktop, ipc, type BackgroundSettings, type Learned, type BrainStatus, type Capability, type MemorySummary, type MemoryView, type PermissionsView, type SystemInfo, type VoiceStatus } from "../lib/ipc";
+import { capabilityLabel, inDesktop, ipc, type BackgroundSettings, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type MemorySummary, type MemoryView, type PermissionsView, type SystemInfo, type VoiceStatus } from "../lib/ipc";
 import type { Turn } from "../lib/conversation";
 import type { VoicePrefs } from "../lib/voice";
 import { describe as describeRoutine, type Repeat, type Routine } from "../lib/routines";
@@ -301,32 +301,83 @@ function LearnedCard({ ctx }: { ctx: ScreenCtx }) {
   const { granted, set } = usePerm(ctx);
   const on = granted("AutomaticMemoryLearning");
   const [items, setItems] = useState<Learned[] | null>(null);
-  useEffect(() => { void ipc.learnedList().then((l) => setItems(l ?? [])); }, []);
-  const forget = (id?: string) => void ipc.learnedForget(id).then((l) => setItems(l ?? [])).then(() => ctx.log("evolution", id ? "Forgot one thing they learned" : "Forgot everything they learned"));
+  const [sugs, setSugs] = useState<LearnedSuggestion[] | null>(null);
+  const [sugNote, setSugNote] = useState("");
+  useEffect(() => {
+    const refresh = () => {
+      void ipc.learnedList().then((l) => setItems(l ?? []));
+      void ipc.learnedSuggestions().then((s) => setSugs(s ?? []));
+    };
+    refresh();
+    if (!inDesktop()) return;
+    let stop: (() => void) | null = null;
+    let gone = false;
+    void import("@tauri-apps/api/event").then(({ listen }) =>
+      listen("learned-changed", refresh).then((u) => { if (gone) u(); else stop = u; }),
+    );
+    return () => { gone = true; stop?.(); };
+  }, []);
+  const forget = (id?: string) => void ipc.learnedForget(id).then((l) => {
+    setItems(l ?? []);
+    if (!id) setSugs([]);
+    setSugNote("");
+  }).then(() => ctx.log("evolution", id ? "Forgot one thing they learned" : "Forgot everything they learned"));
+  const accept = (s: LearnedSuggestion) => {
+    setSugNote("");
+    void ipc.learnedAcceptSuggestion(s.id).then((rest) => {
+      setSugs(rest ?? []);
+      const done = s.kind === "routine" ? `Added routine "${s.title}" to Activity Center.` : `Applied "${s.detail}" in Personality Studio.`;
+      setSugNote(done);
+      ctx.log("evolution", done);
+    });
+  };
+  const dismiss = (s: LearnedSuggestion) => {
+    setSugNote("");
+    void ipc.learnedDismissSuggestion(s.id).then((rest) => {
+      setSugs(rest ?? []);
+      ctx.log("evolution", `Dismissed suggestion: ${s.title}`);
+    });
+  };
   return (
-    <Card title="What they learned about you" icon="evolution" meta={<Tag kind={on ? "live" : "off"}>{on ? "Learning" : "Off"}</Tag>} wide>
-      <label className="inline-switch">Learn from our conversations (on this Mac)
-        <Toggle on={on} disabled={!ctx.perms || ctx.perms.stopped} onChange={(v) => set("AutomaticMemoryLearning", v)} label="Learn from our conversations" />
-      </label>
-      <p className="muted small">Every few messages, the brain on this Mac notes lasting things you said about yourself: preferences, routines, goals, people and places. Nothing leaves your Mac for this. Sharee and Nexa use what is listed here; delete anything you don't want them to know.</p>
-      {items === null ? null : items.length === 0
-        ? <p className="muted">{inDesktop() ? (on ? "Nothing yet. Talk with them for a while." : "Nothing learned. Turn learning on to start.") : "This list lives in the Mac app."}</p>
-        : <>
-            <ul className="list learned-list">{[...items].reverse().map((l) => (
-              <li key={l.id}><span>{l.text}</span><small>{ago(l.at)}</small>
-                <button className="icon-btn" aria-label={`Forget: ${l.text}`} onClick={() => forget(l.id)}><Icon name="x" size={12} /></button></li>
-            ))}</ul>
-            <button className="link" onClick={() => forget()}>Forget everything they learned</button>
-          </>}
-    </Card>
+    <>
+      <Card title="What they learned about you" icon="evolution" meta={<Tag kind={on ? "live" : "off"}>{on ? "Learning" : "Off"}</Tag>} wide>
+        <label className="inline-switch">Learn from our conversations (on this Mac)
+          <Toggle on={on} disabled={!ctx.perms || ctx.perms.stopped} onChange={(v) => set("AutomaticMemoryLearning", v)} label="Learn from our conversations" />
+        </label>
+        <p className="muted small">Every few messages, the brain on this Mac notes lasting things you said about yourself: preferences, routines, goals, people and places. Nothing leaves your Mac for this. Sharee and Nexa use what is listed here; delete anything you don't want them to know.</p>
+        {items === null ? null : items.length === 0
+          ? <p className="muted">{inDesktop() ? (on ? "Nothing yet. Talk with them for a while." : "Nothing learned. Turn learning on to start.") : "This list lives in the Mac app."}</p>
+          : <>
+              <ul className="list learned-list">{[...items].reverse().map((l) => (
+                <li key={l.id}><span>{l.text}</span><small>{ago(l.at)}</small>
+                  <button className="icon-btn" aria-label={`Forget: ${l.text}`} onClick={() => forget(l.id)}><Icon name="x" size={12} /></button></li>
+              ))}</ul>
+              <button className="link" onClick={() => forget()}>Forget everything they learned</button>
+            </>}
+      </Card>
+      <Card title="Suggested routines & style" icon="target" meta={<Tag kind={sugs && sugs.length > 0 ? "live" : "off"}>{sugs ? `${sugs.length} pending` : "—"}</Tag>} wide>
+        <p className="muted small">When the brain on this Mac notices a repeatable routine (M36) or a speaking-style preference (M35), it proposes it here. Nothing changes unless you accept it.</p>
+        {sugs === null ? null : sugs.length === 0
+          ? <p className="muted">{inDesktop() ? (on ? "No pending suggestions yet." : "Turn learning on above to spot habits and style preferences.") : "Suggestions appear here in the Mac app."}</p>
+          : <ul className="list suggestion-list">{[...sugs].reverse().map((s) => (
+              <li key={s.id}>
+                <Tag kind="partial">{s.kind === "routine" ? "Routine" : "Style"}</Tag>
+                <div className="sug-copy"><b>{s.title}</b><small>{s.detail}</small></div>
+                <button className="primary-btn" onClick={() => accept(s)}>{s.kind === "routine" ? "Add routine" : "Apply style"}</button>
+                <button className="icon-btn" aria-label={`Dismiss: ${s.title}`} onClick={() => dismiss(s)}><Icon name="x" size={12} /></button>
+              </li>
+            ))}</ul>}
+        {sugNote && <p className="small sug-note" role="status">{sugNote}</p>}
+      </Card>
+    </>
   );
 }
 
 function EvolutionScreen({ ctx }: { ctx: ScreenCtx }) {
   const { granted } = usePerm(ctx);
   const plan: [string, string, string][] = [
-    ["M35", "Personality evolution", "Their personalities grow with you, within limits you set (today you shape them in Personality Studio)."],
-    ["M36", "Behavioural learning", "Started: what they learned about you, above. Next: noticing your routines from what you do."],
+    ["M35", "Personality evolution", "Started: gentle style proposals from how you talk (approved above or edited in Personality Studio)."],
+    ["M36", "Behavioural learning", "Started: notes lasting facts and proposes recurring routines for Activity Center. Next: unspoken pattern detection."],
     ["M37", "Skill acquisition", "New abilities added as skills you approve."],
     ["M38", "Mutual learning", "Sharee and Nexa learn from each other's strengths."],
     ["M39", "Local fine-tuning", "The brain on this Mac adapted to you, privately."],
@@ -342,7 +393,7 @@ function EvolutionScreen({ ctx }: { ctx: ScreenCtx }) {
             <li><Icon name="check" size={14} />Recall by meaning, not just matching words (on this Mac).</li>
             <li><Icon name="check" size={14} />Fold old notes into a few short ones once an area passes 60 notes (brain on this Mac only).</li>
             <li><Icon name="check" size={14} />Nexa keeps her own notes of conversations she listens to.</li>
-            <li><Icon name="check" size={14} />Note lasting things about you when learning is on ({granted("AutomaticMemoryLearning") ? "on" : "off now"}).</li>
+            <li><Icon name="check" size={14} />Note lasting things about you and propose routines or style tweaks when learning is on ({granted("AutomaticMemoryLearning") ? "on" : "off now"}).</li>
           </ul>
         </Card>
         <Card title="Coming next" icon="target" meta={<Tag kind="planned">Planned</Tag>} wide>
@@ -621,12 +672,22 @@ function PersonalityScreen({ ctx }: { ctx: ScreenCtx }) {
   const [state, setState] = useState<"idle" | "saved" | "error">("idle");
   useEffect(() => {
     const blank = { Sharee: { ...STYLE_DEFAULT }, Nexa: { ...STYLE_DEFAULT } };
-    if (!inDesktop()) { setStyles(blank); setSaved(blank); return; }
-    void ipc.kvGet(STYLE_KEY).then((raw) => {
-      let v = blank;
-      try { if (raw) { const p = JSON.parse(raw) as Partial<Record<Agent, Partial<Style>>>; v = { Sharee: { ...STYLE_DEFAULT, ...p.Sharee }, Nexa: { ...STYLE_DEFAULT, ...p.Nexa } }; } } catch { /* start fresh */ }
-      setStyles(v); setSaved(v);
-    });
+    const load = () => {
+      if (!inDesktop()) { setStyles(blank); setSaved(blank); return; }
+      void ipc.kvGet(STYLE_KEY).then((raw) => {
+        let v = blank;
+        try { if (raw) { const p = JSON.parse(raw) as Partial<Record<Agent, Partial<Style>>>; v = { Sharee: { ...STYLE_DEFAULT, ...p.Sharee }, Nexa: { ...STYLE_DEFAULT, ...p.Nexa } }; } } catch { /* start fresh */ }
+        setStyles(v); setSaved(v);
+      });
+    };
+    load();
+    if (!inDesktop()) return;
+    let stop: (() => void) | null = null;
+    let gone = false;
+    void import("@tauri-apps/api/event").then(({ listen }) =>
+      listen("personality-changed", load).then((u) => { if (gone) u(); else stop = u; }),
+    );
+    return () => { gone = true; stop?.(); };
   }, []);
   const dirty = !!styles && JSON.stringify(styles) !== JSON.stringify(saved);
   const edit = (a: Agent, p: Partial<Style>) => { setState("idle"); setStyles((s) => (s ? { ...s, [a]: { ...s[a], ...p } } : s)); };

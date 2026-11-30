@@ -3,12 +3,28 @@
 //! (Computer Control). Both become a short extra paragraph of the agent's
 //! system prompt; nothing here talks to the network.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// The encrypted key-value entry the Personality Studio writes.
 pub const PERSONALITY_KEY: &str = "personality";
 
-#[derive(Debug, Default, Deserialize)]
+pub fn is_valid_formality(v: &str) -> bool {
+    matches!(v, "casual" | "balanced" | "formal")
+}
+
+pub fn is_valid_humour(v: &str) -> bool {
+    matches!(v, "none" | "little" | "lots")
+}
+
+pub fn is_valid_length(v: &str) -> bool {
+    matches!(v, "shorter" | "normal" | "longer")
+}
+
+pub fn is_valid_language(v: &str) -> bool {
+    matches!(v, "auto" | "english" | "urdu" | "roman")
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Style {
     /// "casual" | "balanced" | "formal"
@@ -23,13 +39,80 @@ pub struct Style {
     pub notes: String,
 }
 
-#[derive(Debug, Default, Deserialize)]
+impl Style {
+    /// Fills any empty axis with the Personality Studio defaults.
+    pub fn with_defaults(&self) -> Self {
+        Self {
+            formality: if is_valid_formality(&self.formality) {
+                self.formality.clone()
+            } else {
+                "balanced".into()
+            },
+            humour: if is_valid_humour(&self.humour) {
+                self.humour.clone()
+            } else {
+                "little".into()
+            },
+            length: if is_valid_length(&self.length) {
+                self.length.clone()
+            } else {
+                "normal".into()
+            },
+            language: if is_valid_language(&self.language) {
+                self.language.clone()
+            } else {
+                "auto".into()
+            },
+            notes: self.notes.clone(),
+        }
+    }
+
+    /// Applies any valid suggested axes without clobbering existing fields or notes.
+    pub fn apply_patch(
+        &mut self,
+        formality: Option<&str>,
+        humour: Option<&str>,
+        length: Option<&str>,
+        language: Option<&str>,
+    ) {
+        *self = self.with_defaults();
+        if let Some(v) = formality.filter(|s| is_valid_formality(s)) {
+            self.formality = v.to_string();
+        }
+        if let Some(v) = humour.filter(|s| is_valid_humour(s)) {
+            self.humour = v.to_string();
+        }
+        if let Some(v) = length.filter(|s| is_valid_length(s)) {
+            self.length = v.to_string();
+        }
+        if let Some(v) = language.filter(|s| is_valid_language(s)) {
+            self.language = v.to_string();
+        }
+    }
+
+    /// True if every proposed axis is already equal to the active setting.
+    pub fn matches_patch(
+        &self,
+        formality: Option<&str>,
+        humour: Option<&str>,
+        length: Option<&str>,
+        language: Option<&str>,
+    ) -> bool {
+        let cur = self.with_defaults();
+        formality.map_or(true, |v| cur.formality == v)
+            && humour.map_or(true, |v| cur.humour == v)
+            && length.map_or(true, |v| cur.length == v)
+            && language.map_or(true, |v| cur.language == v)
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
-struct Styles {
+pub struct Styles {
     #[serde(rename = "Sharee")]
-    sharee: Style,
+    pub sharee: Style,
     #[serde(rename = "Nexa")]
-    nexa: Style,
+    pub nexa: Style,
 }
 
 /// The sentence(s) added to `agent`'s system prompt from the stored settings,
