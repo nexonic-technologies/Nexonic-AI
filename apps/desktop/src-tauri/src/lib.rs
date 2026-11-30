@@ -16,6 +16,7 @@ mod keychain;
 mod learn;
 mod listen;
 mod mutual;
+mod personalize;
 mod recall;
 mod see;
 mod skills;
@@ -940,7 +941,10 @@ pub fn run() {
             finetune::finetune_run,
             finetune::finetune_set_active,
             finetune::finetune_attach_adapter,
-            finetune::finetune_clear
+            finetune::finetune_clear,
+            personalize::personalization_get,
+            personalize::personalization_save,
+            personalize::personalization_reset
         ])
         .build(tauri::generate_context!())
         .expect("error while building Nexonic AI")
