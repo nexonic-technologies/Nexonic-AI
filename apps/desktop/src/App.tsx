@@ -584,7 +584,7 @@ export function App() {
                 );
               })}
             </svg>
-            <DataLinks colors={NODE_COLORS} focus={coreFocus} burst={burst} activity={coreActivity} reduced={reduced} layoutKey={JSON.stringify(nodePos)} />
+            <DataLinks colors={NODE_COLORS} focus={coreFocus} burst={burst} activity={coreActivity} reduced={reduced} layoutKey={`${live}-${JSON.stringify(nodePos)}`} />
             <span className="sr-only" role="status">Collective Intelligence core · {coreActivity > 0 ? "active" : "idle"}</span>
             {nodes.map((n) => (
               <button key={n.id} className={`node ${n.pos} ${nodePos[n.id] ? "moved" : ""}`} data-node={n.id} data-spot aria-pressed={node === n.id}
