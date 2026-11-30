@@ -16,7 +16,7 @@ Status: ✅ done · 🔶 in progress · ⛔ blocked · ⬜ pending
 | M05 | Creative direction and design coverage matrix | ✅ |
 | M06 | Design system, typography, motion primitives | ✅ tokens, themes, motion levels |
 | M07 | Native desktop shell and navigation | ✅ every screen is a page (sidebar, ⌘K, Visual Hub) |
-| M08 | Dual and individual presence | 🔶 front-facing video Sharee and Nexa, partner chat, honest states |
+| M08 | Dual and individual presence | 🔶 front-facing video Sharee and Nexa (idle, partner chat, and talking clips while speaking aloud), honest states |
 | M09 | Adaptive Visual Hub | 🔶 workspaces + every-screen hub |
 | M10 | Collective Intelligence neural core | 🔶 v2 motion + interaction done; real event wiring with M16 |
 | M11 | Cognitive Memory and Evolution Studios | 🔶 Memory Studio done; Evolution page shows what is live and planned |
