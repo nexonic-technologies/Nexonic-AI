@@ -71,6 +71,31 @@ export interface CompletionResult {
   attempts: number;
 }
 
+export interface Skill {
+  id: string;
+  name: string;
+  agent: string;
+  triggers: string[];
+  steps: string;
+  source: string;
+  enabled: boolean;
+  createdAt: number;
+}
+
+export interface SkillProposal {
+  id: string;
+  name: string;
+  agent: string;
+  triggers: string[];
+  steps: string;
+  createdAt: number;
+}
+
+export interface SkillsState {
+  active: Skill[];
+  pending: SkillProposal[];
+}
+
 export type Capability =
   | "Camera"
   | "Microphone"
@@ -302,6 +327,14 @@ export const ipc = {
   learnedDismissSuggestion: (id: string) => call<LearnedSuggestion[]>("learned_dismiss_suggestion", { id }),
   /** Forgets one item, or everything with no id. */
   learnedForget: (id?: string) => call<Learned[]>("learned_forget", { id: id ?? null }),
+  /** M37: Acquired skills and pending skill proposals. */
+  skillsState: () => call<SkillsState>("skills_state"),
+  skillsCreate: (agent: "both" | "Sharee" | "Nexa", name: string, triggers: string, steps: string) =>
+    call<SkillsState>("skills_create", { agent, name, triggers, steps }),
+  skillsApprove: (id: string) => call<SkillsState>("skills_approve", { id }),
+  skillsDismiss: (id: string) => call<SkillsState>("skills_dismiss", { id }),
+  skillsToggle: (id: string, enabled: boolean) => call<SkillsState>("skills_toggle", { id, enabled }),
+  skillsDelete: (id: string) => call<SkillsState>("skills_delete", { id }),
   kvGet: (key: string) => call<string | null>("kv_get", { key }),
   kvSet: (key: string, value: string) => call<void>("kv_set", { key, value }),
   checkUpdates: () => call<UpdateStatus>("check_updates"),

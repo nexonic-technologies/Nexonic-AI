@@ -88,7 +88,7 @@ pub(crate) fn learning_on(state: &AppState) -> bool {
     })
 }
 
-fn load_kv<T: for<'de> Deserialize<'de> + Default>(
+pub(crate) fn load_kv<T: for<'de> Deserialize<'de> + Default>(
     mem: &nexonic_memory_engine::persist::PersistentMemory,
     key: &str,
 ) -> T {
@@ -99,7 +99,7 @@ fn load_kv<T: for<'de> Deserialize<'de> + Default>(
         .unwrap_or_default()
 }
 
-fn store_kv<T: Serialize>(
+pub(crate) fn store_kv<T: Serialize>(
     mem: &mut nexonic_memory_engine::persist::PersistentMemory,
     key: &str,
     value: &T,
@@ -166,7 +166,7 @@ If there is nothing clear to note or suggest, write exactly: NONE"
     (system, format!("Their recent messages:\n{user}"))
 }
 
-fn norm_words(s: &str) -> String {
+pub(crate) fn norm_words(s: &str) -> String {
     s.to_lowercase()
         .chars()
         .filter(|c| c.is_alphanumeric() || c.is_whitespace())
@@ -199,7 +199,7 @@ fn valid_hhmm(raw: &str) -> Option<String> {
     (hv < 24 && mv < 60).then(|| format!("{hv:02}:{mv:02}"))
 }
 
-fn strip_tag<'a>(raw: &'a str, tag: &str) -> Option<&'a str> {
+pub(crate) fn strip_tag<'a>(raw: &'a str, tag: &str) -> Option<&'a str> {
     Some(
         raw.trim()
             .strip_prefix(tag)?
@@ -532,7 +532,9 @@ pub async fn learn_note(app: AppHandle, text: String) -> Result<usize, String> {
 
 fn note_blocking(app: &AppHandle, text: String) -> Result<usize, String> {
     let state = app.state::<AppState>();
-    if !learning_on(&state) {
+    let learn_on = learning_on(&state);
+    let skill_on = crate::skills::acquisition_on(&state);
+    if !learn_on && !skill_on {
         return Ok(0);
     }
     let text: String = text.trim().chars().take(500).collect();
@@ -547,35 +549,56 @@ fn note_blocking(app: &AppHandle, text: String) -> Result<usize, String> {
     if pending.len() < BATCH {
         return Ok(0);
     }
-    let Some(answer) = crate::brain::local_quiet(app, request(&pending), 220)? else {
+    let prompt = if skill_on {
+        crate::skills::append_request_instruction(request(&pending))
+    } else {
+        request(&pending)
+    };
+    let Some(answer) = crate::brain::local_quiet(app, prompt, 260)? else {
         return Ok(0); // the brain on this Mac is missing or busy: try next time
     };
     let now = crate::now_secs();
-    let total_added = {
+    let (learned_added, skills_added) = {
         let mut m = state.memory.lock().map_err(|e| e.to_string())?;
-        let mut list: Vec<Learned> = load_kv(&m, LEARNED_KEY);
-        let facts_added = merge(&mut list, parse(&answer), now);
-        store_kv(&mut m, LEARNED_KEY, &list)?;
+        let l_added = if learn_on {
+            let mut list: Vec<Learned> = load_kv(&m, LEARNED_KEY);
+            let facts_added = merge(&mut list, parse(&answer), now);
+            store_kv(&mut m, LEARNED_KEY, &list)?;
 
-        let mut sugs: Vec<Suggestion> = load_kv(&m, SUGGESTIONS_KEY);
-        let dismissed: Vec<String> = load_kv(&m, DISMISSED_KEY);
-        let routines: Vec<Routine> = load_kv(&m, ROUTINES_KEY);
-        let styles: Styles = load_kv(&m, PERSONALITY_KEY);
-        let sugs_added = merge_suggestions(
-            &mut sugs,
-            parse_suggestions(&answer, now),
-            &dismissed,
-            &routines,
-            &styles,
-        );
-        store_kv(&mut m, SUGGESTIONS_KEY, &sugs)?;
+            let mut sugs: Vec<Suggestion> = load_kv(&m, SUGGESTIONS_KEY);
+            let dismissed: Vec<String> = load_kv(&m, DISMISSED_KEY);
+            let routines: Vec<Routine> = load_kv(&m, ROUTINES_KEY);
+            let styles: Styles = load_kv(&m, PERSONALITY_KEY);
+            let sugs_added = merge_suggestions(
+                &mut sugs,
+                parse_suggestions(&answer, now),
+                &dismissed,
+                &routines,
+                &styles,
+            );
+            store_kv(&mut m, SUGGESTIONS_KEY, &sugs)?;
+            facts_added + sugs_added
+        } else {
+            0
+        };
+        let s_added = if skill_on {
+            crate::skills::record_proposals_in_mem(
+                &mut m,
+                crate::skills::parse_proposals(&answer, now),
+            )?
+        } else {
+            0
+        };
         store_kv(&mut m, PENDING_KEY, &Vec::<String>::new())?;
-        facts_added + sugs_added
+        (l_added, s_added)
     };
-    if total_added > 0 {
+    if learned_added > 0 {
         let _ = app.emit("learned-changed", ());
     }
-    Ok(total_added)
+    if skills_added > 0 {
+        let _ = app.emit("skills-changed", ());
+    }
+    Ok(learned_added + skills_added)
 }
 
 #[tauri::command]

@@ -16,6 +16,7 @@ mod learn;
 mod listen;
 mod recall;
 mod see;
+mod skills;
 mod voice;
 
 use std::collections::BTreeSet;
@@ -904,7 +905,13 @@ pub fn run() {
             learn::learned_forget,
             learn::learned_suggestions,
             learn::learned_accept_suggestion,
-            learn::learned_dismiss_suggestion
+            learn::learned_dismiss_suggestion,
+            skills::skills_state,
+            skills::skills_create,
+            skills::skills_approve,
+            skills::skills_dismiss,
+            skills::skills_toggle,
+            skills::skills_delete
         ])
         .build(tauri::generate_context!())
         .expect("error while building Nexonic AI")
