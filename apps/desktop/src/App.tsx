@@ -22,6 +22,7 @@ import { DEFAULT_VOICE_PREFS, useSpeaker, withDefaults, type VoicePrefs } from "
 import { useListening, type ListenPhase } from "./lib/listen";
 import { setLevel } from "./lib/levels";
 import { StageAura } from "./components/StageAura";
+import { StageBackdrop } from "./components/StageBackdrop";
 import { SCREENS, ScreenView, type ActivityItem, type Screen, type ScreenCtx } from "./screens/Screens";
 import shareeNeutral from "./assets/characters/sharee.webp";
 import nexaNeutral from "./assets/characters/nexa.webp";
@@ -88,6 +89,12 @@ const MODES: { id: Mode; icon: IconName; label: string; panels: PanelId[] }[] = 
   { id: "automate", icon: "layers", label: "Automate", panels: ["awareness", "focus"] },
 ];
 type PanelId = "focus" | "collab" | "memory" | "awareness";
+const PANEL_META: Record<PanelId, { icon: IconName; label: string; short: string }> = {
+  focus: { icon: "target", label: "Today's Focus", short: "Focus" },
+  collab: { icon: "users", label: "Conversation", short: "Chat" },
+  memory: { icon: "memory", label: "Memories", short: "Memories" },
+  awareness: { icon: "radar", label: "Awareness & System", short: "Awareness" },
+};
 
 const NODES: { id: Node; icon: IconName; pos: string; owner: string; status: string; path: string; pin: [number, number]; hub: [number, number] }[] = [
   { id: "Reasoning", icon: "spark", pos: "n-tl", owner: "Agent runtime (M16)", status: "Waiting for a model provider", path: "M 134 56 H 196 L 236 118", pin: [134, 56], hub: [236, 118] },
@@ -146,6 +153,9 @@ export function App() {
   const [live, setLive] = useState(false);
   // The mode bar rests as one chip (the current mode) and pops open on click.
   const [modesOpen, setModesOpen] = useState(false);
+  // Workspace cards stay collapsed in a dropdown pill on idle and pop up on demand.
+  const [trayOpen, setTrayOpen] = useState(false);
+  const [openPanel, setOpenPanel] = useState<PanelId | null>(null);
   const goLive = useCallback((on: boolean) => {
     const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
     if (!reduced && typeof doc.startViewTransition === "function") {
@@ -226,7 +236,7 @@ export function App() {
   }, []);
   const micLevel = useCallback((v: number) => {
     setLevel("user", v);
-    for (const el of document.querySelectorAll<HTMLElement>(".presence .wave, .dock .mic")) el.style.setProperty("--lvl", v.toFixed(2));
+    for (const el of document.querySelectorAll<HTMLElement>(".presence .wave, .dock .mic, .dock .voice-hero-btn")) el.style.setProperty("--lvl", v.toFixed(2));
   }, []);
   const speaker = useSpeaker(voicePrefs, level, (reason) => {
     // Said once per session: without a voice they simply answer in text.
@@ -469,6 +479,27 @@ export function App() {
     window.addEventListener("keydown", close);
     return () => { window.removeEventListener("pointerdown", close); window.removeEventListener("keydown", close); };
   }, [modesOpen]);
+  const trayRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (live) { setTrayOpen(false); setOpenPanel(null); }
+  }, [live]);
+  useEffect(() => {
+    if (!trayOpen && !openPanel) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent) {
+        if (e.key === "Escape") { setTrayOpen(false); setOpenPanel(null); }
+        return;
+      }
+      const target = e.target as Element | null;
+      if (trayRef.current?.contains(target) || popoverRef.current?.contains(target)) return;
+      setTrayOpen(false);
+      setOpenPanel(null);
+    };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", close);
+    return () => { window.removeEventListener("pointerdown", close); window.removeEventListener("keydown", close); };
+  }, [trayOpen, openPanel]);
   useEffect(() => {
     void ipc.systemInfo().then(setSys);
     void ipc.permissions().then(setPerms);
@@ -505,8 +536,9 @@ export function App() {
     : "idle";
   const activeMode = MODES.find((m) => m.id === mode) ?? MODES[0]!;
   const coreFocus = hoverNode ?? node;
-  // Real agent activity arrives with the agent runtimes (M16); cursor play on the core is not activity.
-  const coreActivity = convo.busy || speaker.talking || hearing ? 1 : 0;
+  // Active voice only (real speech spoken or heard) wakes the core heartbeat;
+  // silent text chat leaves the core in calm resting mode.
+  const coreActivity = speaker.talking || hearing ? 1 : 0;
   const presence = usePresenceMood({
     draft,
     sentAt,
@@ -541,7 +573,41 @@ export function App() {
     listening.cancel();
     goLive(false);
   };
-  const panelList = live ? (["collab"] as const) : activeMode.panels;
+  const trayPanels = activeMode.panels;
+  const renderPanelContent = (p: PanelId) => {
+    if (p === "focus") return <FocusPanel />;
+    if (p === "collab") {
+      return (
+        <CollabPanel
+          onAction={settleAction}
+          turns={convo.turns}
+          busy={convo.busy || !!speaker.talking}
+          ready={!!brain?.ready}
+          onStop={() => { convo.stop(); speaker.stop(); }}
+          onClear={convo.clear}
+          onIntel={() => setIntelOpen(true)}
+        />
+      );
+    }
+    if (p === "memory") {
+      return (
+        <MemoryPanel
+          info={memoryInfo}
+          memories={memories}
+          consent={memConsent}
+          onConsent={(on) => void ipc.memorySetConsent(on).then(setMemConsent)}
+          onReview={() => setMemOpen(true)}
+          onForget={(id) => {
+            void ipc.forgetMemory(id).then(() => {
+              setMemories((cur) => cur.filter((x) => x.id !== id));
+              void ipc.memorySummary().then(setMemoryInfo);
+            });
+          }}
+        />
+      );
+    }
+    return <AwarenessPanel perms={perms} setPerms={setPerms} sys={sys} />;
+  };
   const checkUpdates = () => {
     if (!inDesktop()) {
       setUpdateInfo({
@@ -632,7 +698,8 @@ export function App() {
       <Sidebar section={section} onSection={go} sys={sys} live={live} />
       <main className="main" data-page={section !== "presence"}>
         {section !== "presence" ? <ScreenView screen={section} ctx={screenCtx} /> : <>
-        <section className="stage" aria-label="Presence" data-theme="dark">
+        <section className="stage" aria-label="Presence" data-theme={theme}>
+          <StageBackdrop motion={motion} reduced={reduced} activity={coreActivity} focus={coreFocus} theme={theme} />
           <StageAura reduced={reduced} />
           <Presence
             name="Sharee"
@@ -653,18 +720,23 @@ export function App() {
               {nodes.map((n) => {
                 const active = hoverNode === n.id || node === n.id;
                 const sideClass = n.pos.endsWith("l") ? "left" : "right";
+                const rawPos = nodePos[n.id];
+                const effPos = live ? undefined : rawPos;
                 return (
                   <g key={n.id} className={`trace ${sideClass} ${active ? "active" : ""}`} style={{ ["--node-c" as string]: NODE_COLORS[n.id] }}>
-                    <path className="trace-base" data-flow={n.id} d={tracePath(n, nodePos[n.id]).d} />
+                    <path className="trace-base" data-flow={n.id} d={tracePath(n, effPos).d} />
                   </g>
                 );
               })}
             </svg>
             <DataLinks colors={NODE_COLORS} focus={coreFocus} burst={burst} activity={coreActivity} reduced={reduced} layoutKey={`${live}-${JSON.stringify(nodePos)}`} />
-            <span className="sr-only" role="status">Collective Intelligence core · {coreActivity > 0 ? "active" : "idle"}</span>
-            {nodes.map((n) => (
-              <button key={n.id} className={`node ${n.pos} ${nodePos[n.id] ? "moved" : ""}`} data-node={n.id} data-spot aria-pressed={node === n.id}
-                style={{ ["--node-c" as string]: NODE_COLORS[n.id], ...(nodePos[n.id] ? { left: `${nodePos[n.id]!.x}%`, top: `${nodePos[n.id]!.y}%`, right: "auto", bottom: "auto" } : {}) }}
+            <span className="sr-only" role="status">Collective Intelligence core · {coreActivity > 0 ? "voice heartbeat active" : "resting"}</span>
+            {nodes.map((n) => {
+              const rawPos = nodePos[n.id];
+              const effPos = live ? undefined : rawPos;
+              return (
+              <button key={n.id} className={`node ${n.pos} ${effPos ? "moved" : ""}`} data-node={n.id} data-spot aria-pressed={node === n.id}
+                style={{ ["--node-c" as string]: NODE_COLORS[n.id], ...(effPos ? { left: `${effPos.x}%`, top: `${effPos.y}%`, right: "auto", bottom: "auto" } : {}) }}
                 title="Drag to move · double-click to put back"
                 onPointerDown={(e) => {
                   if (e.button !== 0) return;
@@ -691,7 +763,8 @@ export function App() {
                 onPointerEnter={() => setHoverNode(n.id)} onPointerLeave={() => setHoverNode(null)} onFocus={() => setHoverNode(n.id)} onBlur={() => setHoverNode(null)}>
                 <Icon name={n.icon} size={15} /><span>{n.id}</span>
               </button>
-            ))}
+              );
+            })}
           </div>
           <Presence
             name="Nexa"
@@ -705,49 +778,100 @@ export function App() {
             onVoice={() => setVoiceOpen(true)}
             video={nexaVideo}
           />
-          <nav className="modes" aria-label="Workspace mode" ref={modesRef} data-open={modesOpen}>
-            <span className="mode-ink" aria-hidden="true" />
-            {MODES.map((m) => (
-              <button key={m.id} className="mode" data-spot aria-pressed={m.id === mode}
-                aria-expanded={m.id === mode ? modesOpen : undefined}
-                tabIndex={modesOpen || m.id === mode ? 0 : -1}
-                onClick={() => {
-                  if (!modesOpen) { setModesOpen(true); return; }
-                  setMode(m.id);
-                  setModesOpen(false);
-                }}>
-                <Icon name={m.icon} size={16} /><span className="mode-label">{m.label}</span>
-                {m.id === mode && <Icon name="chev" size={13} className="mode-chev" />}
-              </button>
-            ))}
-          </nav>
-        </section>
-        <section className="panels" style={{ ["--cols" as string]: panelList.length }}>
-          {panelList.map((p) => (
-            <div key={live ? "live-chat" : `${mode}-${p}`} className={`panel-slot ${live ? "chat-slot" : ""}`}>
-              {p === "focus" && <FocusPanel />}
-              {p === "collab" && <CollabPanel onAction={settleAction} turns={convo.turns} busy={convo.busy || !!speaker.talking} ready={!!brain?.ready} onStop={() => { convo.stop(); speaker.stop(); }} onClear={convo.clear} onIntel={() => setIntelOpen(true)} />}
-              {p === "memory" && (
-                <MemoryPanel
-                  info={memoryInfo}
-                  memories={memories}
-                  consent={memConsent}
-                  onConsent={(on) => void ipc.memorySetConsent(on).then(setMemConsent)}
-                  onReview={() => setMemOpen(true)}
-                  onForget={(id) => {
-                    void ipc.forgetMemory(id).then(() => {
-                      setMemories((cur) => cur.filter((x) => x.id !== id));
-                      void ipc.memorySummary().then(setMemoryInfo);
-                    });
-                  }}
-                />
-              )}
-              {p === "awareness" && <AwarenessPanel perms={perms} setPerms={setPerms} sys={sys} />}
+          {!live && openPanel && (
+            <div className="panel-popover" ref={popoverRef} role="region" aria-label={PANEL_META[openPanel].label}>
+              <div className="popover-bar">
+                <div className="popover-tabs" role="tablist" aria-label="Workspace cards">
+                  {trayPanels.map((p) => {
+                    const meta = PANEL_META[p];
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        role="tab"
+                        aria-selected={openPanel === p}
+                        className={`popover-tab ${openPanel === p ? "on" : ""}`}
+                        onClick={() => setOpenPanel(p)}
+                      >
+                        <Icon name={meta.icon} size={14} />
+                        <span>{meta.short}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <button type="button" className="ghost popover-close" onClick={() => setOpenPanel(null)} aria-label="Close card" title="Close">
+                  <Icon name="x" size={14} />
+                </button>
+              </div>
+              <div className="panel-slot popover-slot">
+                {renderPanelContent(openPanel)}
+              </div>
             </div>
-          ))}
+          )}
+          <div className="stage-controls">
+            <nav className="modes" aria-label="Workspace mode" ref={modesRef} data-open={modesOpen}>
+              <span className="mode-ink" aria-hidden="true" />
+              {MODES.map((m) => (
+                <button key={m.id} className="mode" data-spot aria-pressed={m.id === mode}
+                  aria-expanded={m.id === mode ? modesOpen : undefined}
+                  tabIndex={modesOpen || m.id === mode ? 0 : -1}
+                  onClick={() => {
+                    if (!modesOpen) { setTrayOpen(false); setModesOpen(true); return; }
+                    setMode(m.id);
+                    setModesOpen(false);
+                  }}>
+                  <Icon name={m.icon} size={16} /><span className="mode-label">{m.label}</span>
+                  {m.id === mode && <Icon name="chev" size={13} className="mode-chev" />}
+                </button>
+              ))}
+            </nav>
+            <div className="panel-tray" ref={trayRef} data-open={trayOpen} role="group" aria-label="Workspace cards">
+              <button
+                type="button"
+                className={`tray-pill tray-trigger ${openPanel ? "has-active" : ""}`}
+                data-spot
+                aria-expanded={trayOpen}
+                onClick={() => { setModesOpen(false); setTrayOpen((o) => !o); }}
+                title="Open Today's Focus, Conversation, Memories, or Awareness cards"
+              >
+                <Icon name={openPanel ? PANEL_META[openPanel].icon : "layers"} size={16} />
+                <span>{openPanel ? PANEL_META[openPanel].label : `Cards · ${trayPanels.length}`}</span>
+                <Icon name="chev" size={13} className="mode-chev" />
+              </button>
+              {trayPanels.map((p) => {
+                const meta = PANEL_META[p];
+                const isOpen = openPanel === p;
+                return (
+                  <button
+                    key={p}
+                    type="button"
+                    className={`tray-pill tray-item ${isOpen ? "on" : ""}`}
+                    data-spot
+                    aria-pressed={isOpen}
+                    tabIndex={trayOpen ? 0 : -1}
+                    onClick={() => {
+                      setOpenPanel((cur) => (cur === p ? null : p));
+                      setTrayOpen(false);
+                    }}
+                  >
+                    <Icon name={meta.icon} size={15} />
+                    <span>{meta.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </section>
+        {live && (
+          <section className="panels" style={{ ["--cols" as string]: 1 }}>
+            <div key="live-chat" className="panel-slot chat-slot">
+              {renderPanelContent("collab")}
+            </div>
+          </section>
+        )}
         </>}
         <Dock
+          live={live}
           prefill={prefill}
           onDraft={setDraft}
           ready={!!brain?.ready}
@@ -761,7 +885,6 @@ export function App() {
           reading={reading}
           onContext={(k) => actions.current[k]()}
           onFile={openFile}
-          onAutomate={() => go("computer")}
         />
       </main>
       {node && <Inspector node={nodes.find((n) => n.id === node)!} onClose={() => setNode(null)} />}
@@ -1465,6 +1588,7 @@ function AwarenessPanel({ perms, setPerms, sys }: { perms: PermissionsView | nul
 }
 
 function Dock({
+  live,
   prefill,
   onDraft,
   onSend,
@@ -1478,8 +1602,8 @@ function Dock({
   reading,
   onContext,
   onFile,
-  onAutomate,
 }: {
+  live: boolean;
   /** Text put into the message box from elsewhere (e.g. "Talk to Nexa"). */
   prefill: { text: string; at: number };
   onDraft: (text: string) => void;
@@ -1496,7 +1620,6 @@ function Dock({
   reading: ContextKind | null;
   onContext: (k: ContextAction) => void;
   onFile: (f: File) => void;
-  onAutomate?: () => void;
 }) {
   const [menu, setMenu] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -1519,6 +1642,73 @@ function Dock({
     : mic === "finishing" ? "Finishing what you said…"
     : "Talk to Sharee and Nexa";
   const hint = useCycle(["Talk to Sharee, Nexa, or both…", "Ask Nexa to plan your morning…", "Ask Sharee to review your project…", "Ask both to debate an idea…"], 4200);
+  const voicePrompt = heard.text
+    ? heard.text
+    : mic === "listening"
+      ? "Listening… speak naturally to Sharee & Nexa"
+      : mic === "starting"
+        ? "Starting microphone…"
+        : mic === "finishing"
+          ? "Finishing what you said…"
+          : "Tap the mic to speak with Sharee & Nexa";
+
+  const focusControl = (
+    <div className="focus-wrap">
+      <button type="button" className="focus-btn" data-state={reading ? "looking" : "idle"} onClick={() => setMenu((m) => !m)} disabled={reading !== null}
+        aria-haspopup="menu" aria-expanded={menu}
+        title={reading ? "Reading…" : "Give them something to look at"} aria-label={reading ? "Reading what you chose" : "Give Sharee and Nexa something to look at"}>
+        <Icon name="crosshair" size={20} />
+      </button>
+      {menu && (
+        <div className="context-menu" role="menu" onMouseLeave={() => setMenu(false)}>
+          <button type="button" role="menuitem" onClick={() => pick("look")}><Icon name="screen" size={16} /><span><b>Look at my screen</b><small>The window you are working in, once</small></span></button>
+          <button type="button" role="menuitem" onClick={() => pick("selection")}><Icon name="apps" size={16} /><span><b>Selected text</b><small>What you selected in another app</small></span></button>
+          <button type="button" role="menuitem" onClick={() => { setMenu(false); fileRef.current?.click(); }}><Icon name="file" size={16} /><span><b>A file…</b><small>Text, PDF, Word, Markdown</small></span></button>
+          <button type="button" role="menuitem" onClick={() => pick("website")}><Icon name="world" size={16} /><span><b>A website…</b><small>Paste a link</small></span></button>
+          <button type="button" role="menuitem" onClick={() => pick("camera")}><Icon name="camera" size={16} /><span><b>Show something to the camera</b><small>One photo of a page or note, now</small></span></button>
+        </div>
+      )}
+    </div>
+  );
+
+  const fileInput = (
+    <input ref={fileRef} type="file" hidden accept=".txt,.md,.markdown,.csv,.tsv,.json,.log,.xml,.yaml,.yml,.pdf,.docx,.doc,.rtf,.odt,.html,.htm"
+      onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onFile(f); }} />
+  );
+
+  const dockNotes = (
+    <>
+      {note && <p className="dock-note" role="status">{note} <button className="link" onClick={() => { setNote(null); onIntel(); }}>Open Intelligence</button></p>}
+      {!note && notice && (
+        <p className="dock-note" role="status">{notice.text}{" "}
+          {notice.action && <button className="link" onClick={notice.action.run}>{notice.action.label}</button>}
+        </p>
+      )}
+    </>
+  );
+
+  if (!live) {
+    return (
+      <footer className="dock dock--voice">
+        <div className="voice-console">
+          <span className="voice-wave-glyph" aria-hidden="true"><Icon name="wave" size={20} /></span>
+          <div className="voice-console-copy">
+            <span className="voice-console-tag"><i className={`dot ${mic !== "idle" ? "" : "off"}`} />{mic !== "idle" ? "Voice Session" : "Voice Chat"}</span>
+            <p className="voice-console-prompt">{voicePrompt}</p>
+          </div>
+          <button type="button" className="voice-hero-btn" data-state={mic} aria-pressed={mic !== "idle"} aria-label={micLabel} title={micLabel} onClick={onMic}>
+            <span className="voice-hero-ring" aria-hidden="true" />
+            <Icon name="mic" size={20} />
+            <span>{mic === "listening" ? "Listening…" : mic === "starting" ? "Starting…" : mic === "finishing" ? "Finishing…" : "Talk by Voice"}</span>
+          </button>
+          {focusControl}
+          {fileInput}
+        </div>
+        {dockNotes}
+      </footer>
+    );
+  }
+
   return (
     <footer className="dock">
       <div className="talk-wrap">
@@ -1537,37 +1727,10 @@ function Dock({
           </span>
           <button type="button" className="mic" data-state={mic} aria-pressed={mic !== "idle"} aria-label={micLabel} title={micLabel} onClick={onMic}><Icon name="mic" size={22} /></button>
         </form>
-        <div className="focus-wrap">
-          <button className="focus-btn" data-state={reading ? "looking" : "idle"} onClick={() => setMenu((m) => !m)} disabled={reading !== null}
-            aria-haspopup="menu" aria-expanded={menu}
-            title={reading ? "Reading…" : "Give them something to look at"} aria-label={reading ? "Reading what you chose" : "Give Sharee and Nexa something to look at"}>
-            <Icon name="crosshair" size={22} />
-          </button>
-          {menu && (
-            <div className="context-menu" role="menu" onMouseLeave={() => setMenu(false)}>
-              <button role="menuitem" onClick={() => pick("look")}><Icon name="screen" size={16} /><span><b>Look at my screen</b><small>The window you are working in, once</small></span></button>
-              <button role="menuitem" onClick={() => pick("selection")}><Icon name="apps" size={16} /><span><b>Selected text</b><small>What you selected in another app</small></span></button>
-              <button role="menuitem" onClick={() => { setMenu(false); fileRef.current?.click(); }}><Icon name="file" size={16} /><span><b>A file…</b><small>Text, PDF, Word, Markdown</small></span></button>
-              <button role="menuitem" onClick={() => pick("website")}><Icon name="world" size={16} /><span><b>A website…</b><small>Paste a link</small></span></button>
-              <button role="menuitem" onClick={() => pick("camera")}><Icon name="camera" size={16} /><span><b>Show something to the camera</b><small>One photo of a page or note, now</small></span></button>
-            </div>
-          )}
-        </div>
-        <input ref={fileRef} type="file" hidden accept=".txt,.md,.markdown,.csv,.tsv,.json,.log,.xml,.yaml,.yml,.pdf,.docx,.doc,.rtf,.odt,.html,.htm"
-          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onFile(f); }} />
+        {focusControl}
+        {fileInput}
       </div>
-      <div className="quick">
-        <button className="quick-btn" data-spot onClick={() => fileRef.current?.click()} disabled={reading !== null} title="Give them a document to read"><Icon name="folder" size={20} />Open File</button>
-        <button className="quick-btn" data-spot onClick={() => pick("search")} disabled={reading !== null} title="Find a file with Spotlight"><Icon name="search" size={20} />Search</button>
-        <button className="quick-btn" data-spot disabled title="Arrives with its milestone"><Icon name="spark" size={20} />Create</button>
-        <button className="quick-btn" data-spot onClick={onAutomate} title="Open Computer Control workflows & actions"><Icon name="play" size={20} />Automate</button>
-      </div>
-      {note && <p className="dock-note" role="status">{note} <button className="link" onClick={() => { setNote(null); onIntel(); }}>Open Intelligence</button></p>}
-      {!note && notice && (
-        <p className="dock-note" role="status">{notice.text}{" "}
-          {notice.action && <button className="link" onClick={notice.action.run}>{notice.action.label}</button>}
-        </p>
-      )}
+      {dockNotes}
     </footer>
   );
 }

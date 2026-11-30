@@ -21,8 +21,8 @@ export type ClipFaces = Partial<Record<ClipName, FaceBox>>;
 
 const FADE_MS = 320;
 const FACE_X = 0.5;
-const FACE_Y = 0.36;
-const FACE_W = 0.4;
+const FACE_Y = 0.47;
+const FACE_W = 0.48;
 
 // box = x, y, w, h of the picture in canvas units (0–1, origin top-left)
 const VERT = `attribute vec2 p; varying vec2 uv; varying vec2 sp; uniform vec4 box;
@@ -205,9 +205,9 @@ export function VideoFace({
       if (box) {
         // Keep the head consistent horizontally while scaling down on compact screens
         // so the shoulders and chin always stay cleanly above the nameplate.
-        w = Math.min((FACE_W * cw) / box.w, (0.52 * ch) / box.w);
+        w = Math.min((FACE_W * cw) / box.w, (0.58 * ch) / box.w);
         h = (w * ih) / iw;
-        const maxH = ch * 1.12;
+        const maxH = ch * 1.16;
         if (h > maxH) {
           h = maxH;
           w = (h * iw) / ih;

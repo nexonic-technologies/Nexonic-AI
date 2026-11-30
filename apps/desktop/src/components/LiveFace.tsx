@@ -28,8 +28,8 @@ export type FaceAtlas = {
 
 // Where every face sits in its stage, so Sharee and Nexa share one eye line and size.
 const FACE_X = 0.5;
-const FACE_Y = 0.36;
-const FACE_W = 0.36;
+const FACE_Y = 0.47;
+const FACE_W = 0.43;
 
 export type Temperament = {
   blinkMin: number; // ms between blinks

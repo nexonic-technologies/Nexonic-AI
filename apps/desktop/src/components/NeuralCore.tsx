@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import type { MotionLevel } from "@nexonic/design-system";
+import { levels } from "../lib/levels";
 
 /**
  * Collective Intelligence core.
@@ -106,11 +107,20 @@ export function NeuralCore({
       // A hovered node floods the core with its colour.
       uFocusCol: { value: new THREE.Color("#ffffff") },
       uFocusK: { value: 0 },
+      // Real-time voice heartbeat driven strictly by live audio levels (0 in rest/text chat).
+      uBeat: { value: 0 },
+      uVoiceMix: { value: new THREE.Vector3(0, 0, 0) },
     };
 
     const bandGLSL = /* glsl */ `
-      uniform float uTime, uActivity, uBand, uLight;
-      uniform vec3 uSharee, uNexa, uBase;
+      uniform float uTime, uActivity, uBand, uLight, uBeat;
+      uniform vec3 uSharee, uNexa, uBase, uVoiceMix;
+      vec3 heartbeat(vec3 p){
+        if (uBeat <= 0.001) return vec3(0.0);
+        float rLen = length(p);
+        float wave = 1.0 + 0.14 * sin(rLen * 2.2 - uBeat * 3.14159);
+        return p * (uBeat * 0.2 * wave);
+      }
       float wrapd(float a, float b){ float d = mod(a - b + 3.14159265, 6.2831853) - 3.14159265; return abs(d); }
       vec2 bands(float theta){
         float w = 0.55 + uActivity * 0.25;
@@ -167,6 +177,10 @@ export function NeuralCore({
         // Sharee's and Nexa's bands still orbit through it
         c = mix(c, uSharee * 1.3, clamp(b.x * 0.5, 0.0, 1.0));
         c = mix(c, uNexa * 1.3, clamp(b.y * 0.5, 0.0, 1.0));
+        // Real-time voice speaker glow on live speech only
+        c = mix(c, uSharee * 1.45, clamp(uVoiceMix.x * 0.55, 0.0, 0.7));
+        c = mix(c, uNexa * 1.45, clamp(uVoiceMix.y * 0.55, 0.0, 0.7));
+        c = mix(c, vec3(0.68, 0.45, 1.0) * 1.45, clamp(uVoiceMix.z * 0.6, 0.0, 0.75));
         return c;
       }
     `;
@@ -225,13 +239,13 @@ export function NeuralCore({
         varying vec3 vCol; varying float vA;
         void main(){
           vec2 b = bands(aTheta);
-          float speed = 0.18 + aSeed * 0.25 + uActivity * 0.9;
+          float speed = 0.18 + aSeed * 0.25 + uActivity * 0.9 + uBeat * 0.85;
           float pulse = pow(0.5 + 0.5 * sin((aU * 6.0 - uTime * speed * 6.0 + aSeed * 40.0)), 8.0);
           float g;
-          vec3 p = position + field(position, g);
-          vCol = tint(b, aTheta) + vec3(0.35, 0.45, 0.6) * g;
+          vec3 p = position + heartbeat(position) + field(position, g);
+          vCol = tint(b, aTheta) + vec3(0.35, 0.45, 0.6) * g + vec3(0.24, 0.34, 0.55) * uBeat;
           float edge = smoothstep(0.0, 0.08, aU) * smoothstep(1.0, 0.92, aU);
-          vA = edge * (0.07 + 0.22 * pulse + 0.32 * (b.x + b.y) + 0.55 * g) * (1.0 + uActivity * 0.8) * mix(1.0, 1.6, uLight);
+          vA = edge * (0.07 + 0.22 * pulse + 0.32 * (b.x + b.y) + 0.55 * g + 0.65 * uBeat) * (1.0 + uActivity * 0.5 + uBeat * 0.55) * mix(1.0, 1.6, uLight);
           gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
         }`,
       fragmentShader: /* glsl */ `
@@ -279,13 +293,13 @@ export function NeuralCore({
           vec3 c = vec3(cos(aTheta), sin(aTheta), 0.0);
           vec3 n = normalize(position - c * ${R.toFixed(2)});
           float g;
-          vec3 base = position + field(position, g);
+          vec3 base = position + heartbeat(position) + field(position, g);
           vec3 toPtr = normalize(uPtr - base + vec3(1e-4));
           vec3 dirN = normalize(mix(n, toPtr, clamp(g * 1.6, 0.0, 0.9)));
-          float grow = aLen * (0.18 + 1.6 * k + uActivity * 0.6 + 1.4 * g);
+          float grow = aLen * (0.18 + 1.6 * k + uActivity * 0.4 + uBeat * 1.25 + 1.4 * g);
           vec3 p = base + dirN * grow * aTip;
-          vCol = tint(b, aTheta) + vec3(0.3, 0.4, 0.55) * g;
-          vA = mix(0.5, 0.0, aTip) * (0.15 + 0.85 * k + 0.9 * g);
+          vCol = tint(b, aTheta) + vec3(0.3, 0.4, 0.55) * g + vec3(0.24, 0.32, 0.52) * uBeat;
+          vA = mix(0.5, 0.0, aTip) * (0.15 + 0.85 * k + 0.72 * uBeat + 0.9 * g);
           gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
         }`,
       fragmentShader: /* glsl */ `
@@ -316,17 +330,17 @@ export function NeuralCore({
         attribute vec3 aSeed;
         varying vec3 vCol; varying float vA;
         void main(){
-          float th = aSeed.x + uTime * (0.05 + aSeed.z * 0.08) * (1.0 + uActivity * 2.0);
+          float th = aSeed.x + uTime * (0.05 + aSeed.z * 0.08) * (1.0 + uActivity * 1.6 + uBeat * 1.2);
           float ph = aSeed.y + uTime * (0.3 + aSeed.z * 0.5);
           float rr = ${r.toFixed(2)} * (0.9 + aSeed.z * 0.35);
           vec3 p = vec3((${R.toFixed(2)} + rr * cos(ph)) * cos(th), (${R.toFixed(2)} + rr * cos(ph)) * sin(th), rr * sin(ph));
           vec2 b = bands(th);
           float g;
-          p += field(p, g) * 1.6;
-          vCol = tint(b, th) + vec3(0.2) + vec3(0.3, 0.4, 0.5) * g;
-          vA = (0.25 + 0.75 * (b.x + b.y) + g) * (0.4 + aSeed.z * 0.6);
+          p += heartbeat(p) * 1.1 + field(p, g) * 1.6;
+          vCol = tint(b, th) + vec3(0.2) + vec3(0.3, 0.4, 0.5) * g + vec3(0.2, 0.28, 0.45) * uBeat;
+          vA = (0.25 + 0.75 * (b.x + b.y) + 0.75 * uBeat + g) * (0.4 + aSeed.z * 0.6);
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
-          gl_PointSize = (1.0 + aSeed.z * 2.2 + (b.x + b.y) * 1.5) * uPixel * (7.4 / -mv.z);
+          gl_PointSize = (1.0 + aSeed.z * 2.2 + (b.x + b.y) * 1.5 + uBeat * 2.4) * uPixel * (7.4 / -mv.z);
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
@@ -359,10 +373,10 @@ export function NeuralCore({
         attribute vec4 aSeed;
         varying vec3 vCol; varying float vA;
         void main(){
-          float t = uTime * (0.12 + aSeed.w * 0.18) * (1.0 + uActivity * 1.5);
+          float t = uTime * (0.12 + aSeed.w * 0.18) * (1.0 + uActivity * 1.4 + uBeat * 1.1);
           float th = aSeed.x + t;
           float ph = aSeed.y + sin(t * 0.7 + aSeed.w * 6.28) * 0.35;
-          float rad = ${(R - r * 1.05).toFixed(2)} * (0.18 + 0.82 * aSeed.z) * (1.0 + 0.06 * sin(uTime * 1.3 + aSeed.w * 20.0));
+          float rad = ${(R - r * 1.05).toFixed(2)} * (0.18 + 0.82 * aSeed.z) * (1.0 + 0.06 * sin(uTime * 1.3 + aSeed.w * 20.0) + uBeat * 0.32);
           vec3 p = rad * vec3(sin(ph) * cos(th), sin(ph) * sin(th), cos(ph) * 0.55);
           // flowing streams: particles drift along slow swirling currents
           p.xy += 0.08 * vec2(sin(p.y * 3.0 + uTime * 0.8), cos(p.x * 3.0 - uTime * 0.7));
@@ -371,10 +385,10 @@ export function NeuralCore({
           float pth = atan(p.y, p.x);
           vec2 b = bands(pth);
           float core = 1.0 - aSeed.z;
-          vCol = mix(tint(b, pth), vec3(0.85, 0.92, 1.0), core * 0.35) + vec3(0.3, 0.4, 0.55) * g;
-          vA = (0.42 + 0.5 * (b.x + b.y) * aSeed.z + 0.7 * core * core + uFocusK * 0.25 + g) * (0.45 + aSeed.w * 0.65);
+          vCol = mix(tint(b, pth), vec3(0.85, 0.92, 1.0), core * 0.35) + vec3(0.3, 0.4, 0.55) * g + vec3(0.24, 0.32, 0.5) * uBeat;
+          vA = (0.42 + 0.5 * (b.x + b.y) * aSeed.z + 0.7 * core * core + uFocusK * 0.25 + 0.65 * uBeat + g) * (0.45 + aSeed.w * 0.65);
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
-          gl_PointSize = (1.2 + aSeed.w * 2.2 + core * 1.8) * uPixel * (7.4 / -mv.z);
+          gl_PointSize = (1.2 + aSeed.w * 2.2 + core * 1.8 + uBeat * 2.1) * uPixel * (7.4 / -mv.z);
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
@@ -387,7 +401,7 @@ export function NeuralCore({
       const { width, height } = el.getBoundingClientRect();
       renderer.setSize(width, height, false);
       camera.aspect = width / Math.max(height, 1);
-      camera.position.z = 10.1 * Math.max(1, 1.08 / camera.aspect);
+      camera.position.z = 8.8 * Math.max(1, 1.06 / camera.aspect);
       camera.updateProjectionMatrix();
     };
     const ro = new ResizeObserver(resize);
@@ -492,6 +506,7 @@ export function NeuralCore({
     const onVis = () => { visible = document.visibilityState === "visible"; last = performance.now(); };
     document.addEventListener("visibilitychange", onVis);
     let band = 1.2;
+    let voiceEnv = 0;
     const focusColor = new THREE.Color();
 
     const frame = (now: number) => {
@@ -501,6 +516,19 @@ export function NeuralCore({
       last = now;
       const t = (shared.uTime.value += reduced ? dt * 0.15 : dt);
       shared.uActivity.value += (activityRef.current - shared.uActivity.value) * Math.min(dt * 2.5, 1);
+
+      // Real-time speech heartbeat envelope strictly coupled to live voice levels (0 in rest/text mode).
+      const rawS = levels.sharee;
+      const rawN = levels.nexa;
+      const rawU = levels.user;
+      const rawVoice = Math.min(1, Math.max(rawS, rawN, rawU));
+      const voiceRate = rawVoice > voiceEnv ? Math.min(1, dt * 28) : Math.min(1, dt * 9.5);
+      voiceEnv += (rawVoice - voiceEnv) * voiceRate;
+      if (voiceEnv < 0.002 && rawVoice === 0) voiceEnv = 0;
+      const beat = voiceEnv > 0 ? Math.pow(voiceEnv, 0.72) : 0;
+      shared.uBeat.value = reduced ? beat * 0.35 : beat;
+      shared.uVoiceMix.value.lerp(new THREE.Vector3(rawS, rawN, rawU), Math.min(1, dt * 16));
+      if (rawVoice === 0 && shared.uVoiceMix.value.lengthSq() < 1e-4) shared.uVoiceMix.value.set(0, 0, 0);
 
       const want = bandFollow ?? (focusRef.current ? NODE_ANGLES[focusRef.current] : undefined);
       if (want !== undefined) {
