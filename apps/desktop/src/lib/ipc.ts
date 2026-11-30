@@ -198,6 +198,44 @@ export interface Personalization {
   defaultMode: "world" | "collaborate" | "analyze" | "create" | "automate";
 }
 
+export type LicenseTier = "community" | "pro" | "team" | "enterprise";
+
+export interface VerifiedLicenseView {
+  keyId: string;
+  tier: LicenseTier;
+  holder: string;
+  organization: string;
+  email: string;
+  seats: number;
+  issuedAt: number;
+  expiresAt?: number | null;
+  expired: boolean;
+  features: string[];
+}
+
+export interface AccountProfile {
+  organization: string;
+  email: string;
+}
+
+export interface PlanFeature {
+  id: string;
+  label: string;
+  unlocked: boolean;
+}
+
+export interface LicensingStatus {
+  installId: string;
+  activeTier: LicenseTier;
+  sourceLicense: string;
+  state: "community" | "active" | "expired" | "invalid";
+  license?: VerifiedLicenseView | null;
+  account: AccountProfile;
+  seats: number;
+  features: PlanFeature[];
+  verifyError?: string | null;
+}
+
 export type Capability =
   | "Camera"
   | "Microphone"
@@ -431,6 +469,12 @@ export const ipc = {
   personalizationGet: () => call<Personalization>("personalization_get"),
   personalizationSave: (settings: Personalization) => call<Personalization>("personalization_save", { settings }),
   personalizationReset: () => call<Personalization>("personalization_reset"),
+  /** M42: Offline Ed25519 commercial licensing and local account profile. */
+  licensingStatus: () => call<LicensingStatus>("licensing_status"),
+  licensingSaveAccount: (account: AccountProfile) => call<LicensingStatus>("licensing_save_account", { account }),
+  licensingActivate: (key: string) => call<LicensingStatus>("licensing_activate", { key }),
+  licensingClear: () => call<LicensingStatus>("licensing_clear"),
+  licensingExportBundle: () => call<string>("licensing_export_bundle"),
   /** With "Learn from our conversations" on: the brain on this Mac notes lasting things about the user. */
   learnNote: (text: string) => call<number>("learn_note", { text }),
   learnedList: () => call<Learned[]>("learned_list"),

@@ -14,6 +14,7 @@ mod custom;
 mod finetune;
 mod keychain;
 mod learn;
+mod licensing;
 mod listen;
 mod mutual;
 mod personalize;
@@ -684,7 +685,7 @@ pub struct ProviderStatus {
     pub models: Vec<ModelEntry>,
 }
 
-fn now_secs() -> u64 {
+pub(crate) fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -944,7 +945,12 @@ pub fn run() {
             finetune::finetune_clear,
             personalize::personalization_get,
             personalize::personalization_save,
-            personalize::personalization_reset
+            personalize::personalization_reset,
+            licensing::licensing_status,
+            licensing::licensing_save_account,
+            licensing::licensing_activate,
+            licensing::licensing_clear,
+            licensing::licensing_export_bundle
         ])
         .build(tauri::generate_context!())
         .expect("error while building Nexonic AI")
