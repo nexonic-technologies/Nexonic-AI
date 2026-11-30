@@ -20,6 +20,7 @@ mod licensing;
 mod listen;
 mod mutual;
 mod personalize;
+mod proactive;
 mod recall;
 mod see;
 mod skills;
@@ -945,6 +946,11 @@ pub fn run() {
             ambient::ambient_shortcut_ok,
             background::background_settings,
             background::background_set,
+            proactive::proactive_list,
+            proactive::proactive_check,
+            proactive::proactive_dismiss,
+            proactive::proactive_mark_seen,
+            proactive::proactive_clear,
             learn::learn_note,
             learn::learned_list,
             learn::learned_forget,

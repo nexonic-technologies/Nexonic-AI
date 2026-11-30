@@ -246,6 +246,27 @@ export interface HardeningStatus {
   storageNote: string;
 }
 
+export interface ProactiveAdvice {
+  id: string;
+  agent: string;
+  kind: string;
+  title: string;
+  body: string;
+  createdAt: number;
+  seen: boolean;
+}
+
+export interface ProactiveState {
+  items: ProactiveAdvice[];
+  lastChecked?: number;
+}
+
+export interface ProactiveCheckResult {
+  status: "added" | "none" | "no_context" | "no_brain";
+  advice?: ProactiveAdvice;
+  state: ProactiveState;
+}
+
 export type Capability =
   | "Camera"
   | "Microphone"
@@ -499,6 +520,12 @@ export const ipc = {
   licensingExportBundle: () => call<string>("licensing_export_bundle"),
   /** M43: Live runtime security & hardening posture. */
   hardeningStatus: () => call<HardeningStatus>("hardening_status"),
+  /** M34: On-device proactive advice notes gated by BackgroundReasoning. */
+  proactiveList: () => call<ProactiveState>("proactive_list"),
+  proactiveCheck: () => call<ProactiveCheckResult>("proactive_check"),
+  proactiveDismiss: (id: string) => call<ProactiveState>("proactive_dismiss", { id }),
+  proactiveMarkSeen: (id: string) => call<ProactiveState>("proactive_mark_seen", { id }),
+  proactiveClear: () => call<ProactiveState>("proactive_clear"),
   /** With "Learn from our conversations" on: the brain on this Mac notes lasting things about the user. */
   learnNote: (text: string) => call<number>("learn_note", { text }),
   learnedList: () => call<Learned[]>("learned_list"),
