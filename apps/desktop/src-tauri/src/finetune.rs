@@ -439,8 +439,8 @@ pub fn finetune_build_dataset(
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let chatml = format_chatml_dataset(&examples);
     let jsonl = format_jsonl_dataset(&examples)?;
-    std::fs::write(dir.join("dataset.txt"), chatml).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("dataset.jsonl"), jsonl).map_err(|e| e.to_string())?;
+    crate::hardening::write_private_file(&dir.join("dataset.txt"), chatml.as_bytes())?;
+    crate::hardening::write_private_file(&dir.join("dataset.jsonl"), jsonl.as_bytes())?;
     let _ = app.emit("finetune-changed", ());
     Ok(status_from(&app, &state))
 }

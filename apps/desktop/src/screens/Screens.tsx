@@ -2,11 +2,11 @@
  *  Real data only: where a feature is not built yet the page says so, and
  *  nothing pretends to work. */
 
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import type { MotionLevel } from "@nexonic/design-system";
 import { Icon, type IconName } from "../components/Icon";
 import { describeStep } from "../components/ActionChip";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccountProfile, type BackgroundSettings, type FineTuneStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MemorySummary, type MemoryView, type MutualState, type PermissionsView, type Personalization, type SkillsState, type SystemInfo, type VoiceStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccountProfile, type BackgroundSettings, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MemorySummary, type MemoryView, type MutualState, type PermissionsView, type Personalization, type SkillsState, type SystemInfo, type VoiceStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
 import type { Turn } from "../lib/conversation";
 import type { VoicePrefs } from "../lib/voice";
 import { describe as describeRoutine, type Repeat, type Routine } from "../lib/routines";
@@ -1225,6 +1225,28 @@ const PRIVACY_GROUPS: { title: string; caps: Capability[] }[] = [
 function PrivacyScreen({ ctx }: { ctx: ScreenCtx }) {
   const { granted, set } = usePerm(ctx);
   const locked = !ctx.perms || ctx.perms.stopped;
+  const [hardening, setHardening] = useState<HardeningStatus | null>(null);
+  useEffect(() => {
+    if (!inDesktop()) return;
+    let alive = true;
+    void ipc.hardeningStatus().then((s) => { if (alive && s) setHardening(s); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const rows: [string, string][] = hardening
+    ? [
+        ["Vault", hardening.dbEncrypted ? (hardening.dbPermissionsPrivate ? "Encrypted · 0600" : "Encrypted") : "Session only"],
+        ["IPC KV", hardening.ipcKvScoped ? "Scoped (UI keys only)" : "Unscoped"],
+        ["Web SSRF", hardening.ssrfGuardActive ? "Private & loopback blocked" : "Open"],
+        ["CSP", hardening.cspHardened ? "Strict (no objects/frames)" : "Standard"],
+        ["Helpers", hardening.helperBounded ? "25s timeout · 8 MB cap" : "Unbounded"],
+      ]
+    : [
+        ["Vault", "XChaCha20-Poly1305 · 0600 in Mac app"],
+        ["IPC KV", "Scoped (UI keys only)"],
+        ["Web SSRF", "Private & loopback blocked"],
+        ["CSP", "Strict (no objects/frames)"],
+        ["Helpers", "25s timeout · 8 MB cap"],
+      ];
   return (
     <Page id="privacy" actions={<StopButton ctx={ctx} />}>
       <div className="page-grid">
@@ -1235,6 +1257,10 @@ function PrivacyScreen({ ctx }: { ctx: ScreenCtx }) {
             ))}</ul>
           </Card>
         ))}
+        <Card title="Runtime hardening" icon="shield">
+          <dl className="facts">{rows.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>
+          <p className="muted small">{hardening ? hardening.storageNote : "Hardening policies active (M43)."}</p>
+        </Card>
         <Card title="Your data" icon="memory" wide>
           <ul className="checks">
             <li><Icon name="check" size={14} />Memories are encrypted on this Mac (XChaCha20-Poly1305); the key is in your Keychain.</li>

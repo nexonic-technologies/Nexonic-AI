@@ -99,6 +99,12 @@ pub fn match_app(apps: &[String], want: &str) -> Option<String> {
 /// Only plain web links.
 pub fn web_link(raw: &str) -> Result<String, String> {
     let raw = raw.trim();
+    if raw.is_empty()
+        || raw.len() > 2048
+        || raw.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err("That is not a web address.".into());
+    }
     let with_scheme = if raw.contains("://") {
         raw.to_string()
     } else {
@@ -106,6 +112,9 @@ pub fn web_link(raw: &str) -> Result<String, String> {
     };
     let url =
         reqwest::Url::parse(&with_scheme).map_err(|_| "That is not a web address.".to_string())?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("Web addresses cannot contain embedded login credentials.".into());
+    }
     match url.scheme() {
         "http" | "https" if url.host_str().is_some_and(|h| h.contains('.')) => Ok(url.to_string()),
         _ => Err("Only http and https web addresses can be opened.".into()),
@@ -220,7 +229,9 @@ fn open_with_dirs(
 pub fn check_act(kind: &str, value: &str) -> Result<String, String> {
     let v = value.trim_matches(|c: char| c == '"' || c == '\'' || c.is_whitespace());
     match kind {
-        "type" if !value.is_empty() && value.chars().count() <= 2000 => Ok(value.to_string()),
+        "type" if !value.is_empty() && !value.contains('\0') && value.chars().count() <= 2000 => {
+            Ok(value.to_string())
+        }
         "type" => Err("Nothing to type, or too much (2,000 characters at most).".into()),
         "keys" => {
             let ok = !v.is_empty()
@@ -639,6 +650,8 @@ mod tests {
         assert!(web_link("file:///etc/passwd").is_err());
         assert!(web_link("javascript:alert(1)").is_err());
         assert!(web_link("localhost").is_err());
+        assert!(web_link("https://user:pass@example.com").is_err());
+        assert!(web_link("https://example.com\nopen").is_err());
     }
 
     #[test]

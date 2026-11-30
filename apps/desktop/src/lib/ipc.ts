@@ -236,6 +236,16 @@ export interface LicensingStatus {
   verifyError?: string | null;
 }
 
+export interface HardeningStatus {
+  dbEncrypted: boolean;
+  dbPermissionsPrivate: boolean;
+  ipcKvScoped: boolean;
+  ssrfGuardActive: boolean;
+  cspHardened: boolean;
+  helperBounded: boolean;
+  storageNote: string;
+}
+
 export type Capability =
   | "Camera"
   | "Microphone"
@@ -475,6 +485,8 @@ export const ipc = {
   licensingActivate: (key: string) => call<LicensingStatus>("licensing_activate", { key }),
   licensingClear: () => call<LicensingStatus>("licensing_clear"),
   licensingExportBundle: () => call<string>("licensing_export_bundle"),
+  /** M43: Live runtime security & hardening posture. */
+  hardeningStatus: () => call<HardeningStatus>("hardening_status"),
   /** With "Learn from our conversations" on: the brain on this Mac notes lasting things about the user. */
   learnNote: (text: string) => call<number>("learn_note", { text }),
   learnedList: () => call<Learned[]>("learned_list"),

@@ -19,6 +19,7 @@ use tauri::{AppHandle, Manager, State};
 use crate::AppState;
 
 const TIMEOUT: Duration = Duration::from_secs(25);
+const MAX_HELPER_OUTPUT: u64 = 8 * 1024 * 1024;
 
 /// What the helper saw.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -92,9 +93,12 @@ pub(crate) fn run_helper(helper: PathBuf, args: Vec<String>) -> Result<String, S
         .map_err(|e| format!("The helper could not start: {e}"))?;
     let mut stdout = child.stdout.take().ok_or("no helper output")?;
     let reader = std::thread::spawn(move || {
-        let mut out = String::new();
-        let _ = stdout.read_to_string(&mut out);
-        out
+        let mut buf = Vec::new();
+        let _ = stdout
+            .by_ref()
+            .take(MAX_HELPER_OUTPUT)
+            .read_to_end(&mut buf);
+        String::from_utf8_lossy(&buf).into_owned()
     });
     let started = Instant::now();
     loop {

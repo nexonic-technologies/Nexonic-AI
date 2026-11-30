@@ -5,9 +5,14 @@
 //! the helper `nexonic-see` (Accessibility, PDFKit, AppKit); nothing is sent
 //! until the user sends it, and uploaded copies are deleted right after.
 
+use std::io::Read;
+use std::net::{IpAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+
+static TMP_FILE_SEQ: AtomicU64 = AtomicU64::new(1);
 
 use nexonic_permissions::Capability;
 use serde::{Deserialize, Serialize};
@@ -267,8 +272,9 @@ pub async fn context_file(
         .map_err(|e| e.to_string())?
         .join("context");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(&name);
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    let seq = TMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let path = dir.join(format!("{seq}-{name}"));
+    crate::hardening::write_private_file(&path, bytes)?;
     let result = run(
         &app,
         vec!["read".into(), path.to_string_lossy().into_owned()],
@@ -382,29 +388,108 @@ pub async fn context_open_found(
 const MAX_PAGE: usize = 4 * 1024 * 1024;
 const MAX_TEXT: usize = 12_000;
 
-/// Only web pages: http(s) with a host.
+/// True only for globally routable public IP addresses (blocks loopback, private LAN,
+/// CGNAT, link-local metadata, documentation, benchmark, multicast, and IPv4-mapped local ranges).
+pub fn is_public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            let cgnat = a == 100 && (b & 0xc0) == 64;
+            let bench = a == 198 && (b == 18 || b == 19);
+            !v4.is_private()
+                && !v4.is_loopback()
+                && !v4.is_link_local()
+                && !v4.is_unspecified()
+                && !v4.is_broadcast()
+                && !v4.is_multicast()
+                && !v4.is_documentation()
+                && !cgnat
+                && !bench
+                && a != 0
+                && a < 240
+        }
+        IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return is_public_ip(IpAddr::V4(mapped));
+            }
+            let seg = v6.segments();
+            let unique_local = (seg[0] & 0xfe00) == 0xfc00;
+            let link_local = (seg[0] & 0xffc0) == 0xfe80;
+            !v6.is_loopback()
+                && !v6.is_unspecified()
+                && !v6.is_multicast()
+                && !unique_local
+                && !link_local
+        }
+    }
+}
+
+fn is_public_host(host: &str) -> bool {
+    let bare = host.trim_matches(['[', ']']);
+    if let Ok(ip) = bare.parse::<IpAddr>() {
+        return is_public_ip(ip);
+    }
+    let dom = bare.trim_end_matches('.').to_ascii_lowercase();
+    if dom.is_empty() || !dom.contains('.') || dom.starts_with('.') || dom.contains("..") {
+        return false;
+    }
+    dom != "localhost"
+        && ![
+            ".localhost",
+            ".local",
+            ".internal",
+            ".localdomain",
+            ".lan",
+            ".home",
+            ".arpa",
+        ]
+        .iter()
+        .any(|sfx| dom.ends_with(sfx))
+}
+
+fn resolve_public_host(url: &reqwest::Url) -> Result<(), String> {
+    let Some(host) = url.host_str() else {
+        return Err("Missing web host.".into());
+    };
+    let port = url.port_or_known_default().unwrap_or(443);
+    if let Ok(addrs) = (host, port).to_socket_addrs() {
+        for addr in addrs {
+            if !is_public_ip(addr.ip()) {
+                return Err(
+                    "Private, loopback, or internal network addresses cannot be read.".into(),
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Only public web pages: http(s) with a valid non-internal host and no embedded credentials.
 pub fn web_url(input: &str) -> Result<String, String> {
     let s = input.trim();
+    if s.is_empty() || s.len() > 2048 || s.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("Paste a web address such as https://example.com/page.".into());
+    }
     let with_scheme = if s.starts_with("http://") || s.starts_with("https://") {
         s.to_string()
     } else {
         format!("https://{s}")
     };
-    let host = with_scheme
-        .split("://")
-        .nth(1)
-        .unwrap_or("")
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or("");
-    if host.is_empty()
-        || !host.contains('.')
-        || host.contains('@')
-        || s.contains(char::is_whitespace)
-    {
-        return Err("Paste a web address such as https://example.com/page.".into());
+    let url = reqwest::Url::parse(&with_scheme)
+        .map_err(|_| "Paste a web address such as https://example.com/page.".to_string())?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("Only http and https web addresses can be read.".into());
     }
-    Ok(with_scheme)
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("Web addresses cannot contain embedded credentials.".into());
+    }
+    let Some(host) = url.host_str() else {
+        return Err("Paste a web address such as https://example.com/page.".into());
+    };
+    if !is_public_host(host) {
+        return Err("Private, loopback, or internal network addresses cannot be read.".into());
+    }
+    Ok(url.to_string())
 }
 
 fn decode_entities(s: &str) -> String {
@@ -558,14 +643,33 @@ pub async fn context_website(
 ) -> Result<ContextText, String> {
     allowed(&state, Capability::WebsiteContext, "Website context")?;
     let url = web_url(&url)?;
+    let parsed = reqwest::Url::parse(&url).map_err(|e| e.to_string())?;
     let fetched = url.clone();
     let html = tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+        resolve_public_host(&parsed)?;
         let client = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(20))
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() >= 5 {
+                    return attempt.error("Too many redirects.");
+                }
+                let ok = web_url(attempt.url().as_str())
+                    .and_then(|u| reqwest::Url::parse(&u).map_err(|e| e.to_string()))
+                    .and_then(|u| resolve_public_host(&u))
+                    .is_ok();
+                if ok {
+                    attempt.follow()
+                } else {
+                    attempt.error("Blocked redirect to a private or invalid address.")
+                }
+            }))
             .user_agent("Mozilla/5.0 (Macintosh; Apple Silicon) NexonicAI/0.1 (reads one page the user asked for)")
             .build()
             .map_err(|e| e.to_string())?;
         let resp = client.get(&fetched).send().map_err(|e| format!("The page could not be reached: {e}"))?;
+        if web_url(resp.url().as_str()).is_err() {
+            return Err("Blocked redirect to a private or invalid address.".into());
+        }
         if !resp.status().is_success() {
             return Err(format!("The page answered {}.", resp.status()));
         }
@@ -573,7 +677,10 @@ pub async fn context_website(
         if !kind.is_empty() && !kind.contains("html") && !kind.contains("text") {
             return Err("That link is not a web page (it may be a file to download).".into());
         }
-        let bytes = resp.bytes().map_err(|e| e.to_string())?;
+        let mut bytes = Vec::new();
+        resp.take((MAX_PAGE + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
         if bytes.len() > MAX_PAGE {
             return Err("The page is too large to read.".into());
         }
@@ -673,6 +780,17 @@ mod tests {
         assert!(web_url("localhost").is_err());
         assert!(web_url("https://user@host.com").is_err());
         assert!(web_url("two words.com").is_err());
+        // M43 SSRF blocks: loopback, RFC1918 LAN, link-local metadata, integer IP, IPv6 mapped, .internal/.local
+        assert!(web_url("http://127.0.0.1:8080/").is_err());
+        assert!(web_url("http://169.254.169.254/latest/meta-data/").is_err());
+        assert!(web_url("http://192.168.1.1/").is_err());
+        assert!(web_url("http://10.0.0.1/").is_err());
+        assert!(web_url("http://100.64.0.1/").is_err());
+        assert!(web_url("http://2130706433/").is_err());
+        assert!(web_url("http://[::1]:1420/").is_err());
+        assert!(web_url("http://[::ffff:127.0.0.1]/").is_err());
+        assert!(web_url("http://printer.local/").is_err());
+        assert!(web_url("http://metadata.google.internal/").is_err());
     }
 
     #[test]

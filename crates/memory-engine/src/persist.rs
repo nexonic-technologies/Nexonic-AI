@@ -50,12 +50,36 @@ pub struct PersistentMemory {
     store: MemoryStore,
 }
 
+/// Restricts a regular file on Unix so only the owning user can read or write it (`0600`).
+pub fn restrict_private_file(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(meta) = std::fs::metadata(path) {
+            if meta.is_file() {
+                let mut perms = meta.permissions();
+                perms.set_mode(0o600);
+                let _ = std::fs::set_permissions(path, perms);
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
 impl PersistentMemory {
     /// Opens (or creates) the database at `path` and loads it with `key`.
-    /// A wrong key is detected on open and refused.
+    /// Enforces owner-only file permissions (`0600` on Unix) on the database
+    /// and its WAL/SHM files. A wrong key is detected on open and refused.
     pub fn open(path: &Path, key: &[u8; 32]) -> Result<Self, MemoryError> {
         let db = Connection::open(path).map_err(err)?;
-        Self::init(db, key)
+        let me = Self::init(db, key)?;
+        restrict_private_file(path);
+        if let Some(s) = path.to_str() {
+            restrict_private_file(Path::new(&format!("{s}-wal")));
+            restrict_private_file(Path::new(&format!("{s}-shm")));
+        }
+        Ok(me)
     }
 
     /// In-memory database, for tests.
@@ -566,6 +590,18 @@ mod tests {
         };
         let m = PersistentMemory::open(&path, &key).unwrap();
         assert!(m.get(Reader::Agent(AgentId::Nexa), id).is_ok());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn database_file_uses_owner_only_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = tmp();
+        let key = generate_key();
+        let _m = PersistentMemory::open(&path, &key).unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
         let _ = std::fs::remove_file(&path);
     }
 }
