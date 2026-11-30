@@ -189,6 +189,15 @@ export interface FineTuneStatus {
   lastLogTail?: string;
 }
 
+export type AccentPalette = "classic" | "aurora" | "cobalt" | "violet";
+
+export interface Personalization {
+  userName: string;
+  workspaceTitle: string;
+  accent: AccentPalette;
+  defaultMode: "world" | "collaborate" | "analyze" | "create" | "automate";
+}
+
 export type Capability =
   | "Camera"
   | "Microphone"
@@ -418,6 +427,10 @@ export const ipc = {
   /** Menu-bar running and Open at login (background reminders). */
   backgroundSettings: () => call<BackgroundSettings>("background_settings"),
   backgroundSet: (p: { keepRunning?: boolean; openAtLogin?: boolean }) => call<BackgroundSettings>("background_set", p),
+  /** M41: Local workspace & companion personalization stored in encrypted SQLite. */
+  personalizationGet: () => call<Personalization>("personalization_get"),
+  personalizationSave: (settings: Personalization) => call<Personalization>("personalization_save", { settings }),
+  personalizationReset: () => call<Personalization>("personalization_reset"),
   /** With "Learn from our conversations" on: the brain on this Mac notes lasting things about the user. */
   learnNote: (text: string) => call<number>("learn_note", { text }),
   learnedList: () => call<Learned[]>("learned_list"),

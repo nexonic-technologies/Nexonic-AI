@@ -81,6 +81,49 @@
   --shadow-panel: 0 1px 2px rgb(15 23 42 / 0.06), 0 16px 32px -20px rgb(15 23 42 / 0.25);
 }
 
+/* M41: Accent colour palettes across Dark, Light, and always-dark Stage scopes. */
+:root[data-accent="aurora"],
+[data-accent="aurora"] [data-theme="dark"] {
+  --sharee: #34d399;
+  --sharee-rgb: 52 211 153;
+  --nexa: #fb923c;
+  --nexa-rgb: 251 146 60;
+}
+:root[data-theme="light"][data-accent="aurora"] {
+  --sharee: #059669;
+  --sharee-rgb: 5 150 105;
+  --nexa: #ea580c;
+  --nexa-rgb: 234 88 12;
+}
+
+:root[data-accent="cobalt"],
+[data-accent="cobalt"] [data-theme="dark"] {
+  --sharee: #60a5fa;
+  --sharee-rgb: 96 165 250;
+  --nexa: #fbbf24;
+  --nexa-rgb: 251 191 36;
+}
+:root[data-theme="light"][data-accent="cobalt"] {
+  --sharee: #2563eb;
+  --sharee-rgb: 37 99 235;
+  --nexa: #d97706;
+  --nexa-rgb: 217 119 6;
+}
+
+:root[data-accent="violet"],
+[data-accent="violet"] [data-theme="dark"] {
+  --sharee: #a78bfa;
+  --sharee-rgb: 167 139 250;
+  --nexa: #f472b6;
+  --nexa-rgb: 244 114 182;
+}
+:root[data-theme="light"][data-accent="violet"] {
+  --sharee: #7c3aed;
+  --sharee-rgb: 124 58 237;
+  --nexa: #e11d48;
+  --nexa-rgb: 225 29 72;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root { --dur-fast: 0ms; --dur-base: 0ms; --dur-slow: 0ms; --dur-scene: 0ms; }
 }

@@ -15,7 +15,7 @@ import { useCustomAvatars } from "./lib/avatars";
 import { VideoFace, type ClipFaces, type ClipName, type ClipSet, type FaceBox } from "./components/VideoFace";
 import { MOOD_LABEL, TEMPERAMENT, usePresenceMood } from "./lib/presenceMood";
 import { CountUp, RollText, ScrambleText, SplitText, useCycle } from "./components/MotionText";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type VoiceStatus, type ContextText, type FoundFile, type BrainStatus, type Capability, type CompletionResult, type MemorySummary, type MemoryView, type PermissionsView, type ProviderStatus, type SystemInfo, type UpdateStatus } from "./lib/ipc";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type Personalization, type VoiceStatus, type ContextText, type FoundFile, type BrainStatus, type Capability, type CompletionResult, type MemorySummary, type MemoryView, type PermissionsView, type ProviderStatus, type SystemInfo, type UpdateStatus } from "./lib/ipc";
 import { useConversation, type Turn, type TurnAction } from "./lib/conversation";
 import { usePersisted, useReducedMotion } from "./lib/store";
 import { DEFAULT_VOICE_PREFS, useSpeaker, withDefaults, type VoicePrefs } from "./lib/voice";
@@ -115,12 +115,32 @@ function tracePath(n: (typeof NODES)[number], pos?: { x: number; y: number }) {
   return { d: `M ${px.toFixed(1)} ${py.toFixed(1)} H ${mx.toFixed(1)} L ${hub[0].toFixed(1)} ${hub[1].toFixed(1)}`, pin: [px, py] as [number, number], hub };
 }
 
+const DEFAULT_PERSONALIZATION: Personalization = {
+  userName: "",
+  workspaceTitle: "My Intelligence Environment",
+  accent: "classic",
+  defaultMode: "world",
+};
+
+function userInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "";
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]![0] ?? ""}${parts[parts.length - 1]![0] ?? ""}`.toUpperCase();
+}
+
 export function App() {
   const reduced = useReducedMotion();
   const [theme, setTheme] = usePersisted<Theme>("theme", "dark");
-  const [motion] = usePersisted<MotionLevel>("motion", "balanced");
+  const [motion, setMotion] = usePersisted<MotionLevel>("motion", "balanced");
+  const [profile, setProfile] = usePersisted<Personalization>("personalization", DEFAULT_PERSONALIZATION);
   const [section, setSection] = useState<Section>("presence");
-  const [mode, setMode] = usePersisted<Mode>("mode", "world");
+  const modeManual = useRef(false);
+  const [mode, setModeState] = useState<Mode>(() => profile.defaultMode ?? "world");
+  const setMode = useCallback((m: Mode) => {
+    modeManual.current = true;
+    setModeState(m);
+  }, []);
   // A live session: Sharee, the core and Nexa stack on the left and the
   // conversation opens on the right. Starts with Start or the first message.
   const [live, setLive] = useState(false);
@@ -374,6 +394,52 @@ export function App() {
   );
 
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+  useEffect(() => { document.documentElement.dataset.accent = profile.accent; }, [profile.accent]);
+  useEffect(() => {
+    if (!inDesktop()) return;
+    let alive = true;
+    let unlisten: (() => void) | undefined;
+    void ipc.personalizationGet().then((p) => {
+      if (!alive || !p) return;
+      setProfile(p);
+      if (!modeManual.current) setModeState(p.defaultMode);
+    });
+    void import("@tauri-apps/api/event").then(async ({ listen }) => {
+      const u = await listen<Personalization>("personalization-changed", (e) => {
+        if (alive) setProfile(e.payload);
+      });
+      if (alive) unlisten = u;
+      else u();
+    });
+    return () => { alive = false; unlisten?.(); };
+  }, [setProfile]);
+
+  const saveProfile = useCallback(async (next: Personalization): Promise<Personalization> => {
+    const userName = next.userName.trim().replace(/\s+/g, " ");
+    if (userName.length > 40) throw new Error("Preferred name should be 40 characters or fewer.");
+    const rawTitle = next.workspaceTitle.trim().replace(/\s+/g, " ");
+    if (rawTitle.length > 48) throw new Error("Workspace title should be 48 characters or fewer.");
+    const normalized: Personalization = {
+      userName,
+      workspaceTitle: rawTitle || DEFAULT_PERSONALIZATION.workspaceTitle,
+      accent: next.accent,
+      defaultMode: next.defaultMode,
+    };
+    const saved = inDesktop() ? await ipc.personalizationSave(normalized) : normalized;
+    if (!saved) return normalized;
+    if (saved.defaultMode !== profile.defaultMode) setModeState(saved.defaultMode);
+    setProfile(saved);
+    return saved;
+  }, [profile.defaultMode, setProfile]);
+
+  const resetProfile = useCallback(async (): Promise<Personalization> => {
+    const saved = inDesktop() ? await ipc.personalizationReset() : DEFAULT_PERSONALIZATION;
+    const out = saved ?? DEFAULT_PERSONALIZATION;
+    setProfile(out);
+    setModeState(out.defaultMode);
+    setMotion("balanced");
+    return out;
+  }, [setMotion, setProfile]);
   usePointerLight(reduced);
   const modesRef = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -514,6 +580,11 @@ export function App() {
     activity,
     theme,
     onTheme: () => setTheme(theme === "dark" ? "light" : "dark"),
+    motion,
+    onMotion: setMotion,
+    profile,
+    onSaveProfile: saveProfile,
+    onResetProfile: resetProfile,
     avatarsReady: Boolean(avatars.status && (avatars.status.sharee.idle || avatars.status.nexa.idle)),
     face: (who) => {
       const v = videoFor(who);
@@ -544,8 +615,13 @@ export function App() {
       <input ref={screenFile} type="file" hidden accept=".txt,.md,.csv,.json,.pdf,.docx,.doc,.rtf,.odt,.html,.htm"
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) { setSection("presence"); openFile(f); } }} />
       <Header
+        workspaceTitle={profile.workspaceTitle}
+        userName={profile.userName}
+        activityCount={activity.length}
         onSearch={() => setPalette(true)}
         onAbout={() => setAboutOpen(true)}
+        onNotifications={() => go("activity")}
+        onProfile={() => go("settings")}
         updateAvailable={Boolean(updateInfo?.updateAvailable)}
         theme={theme}
         onTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
@@ -873,8 +949,13 @@ function Mark() {
 }
 
 function Header({
+  workspaceTitle,
+  userName,
+  activityCount,
   onSearch,
   onAbout,
+  onNotifications,
+  onProfile,
   updateAvailable,
   theme,
   onTheme,
@@ -882,8 +963,13 @@ function Header({
   onStart,
   onStop,
 }: {
+  workspaceTitle: string;
+  userName: string;
+  activityCount: number;
   onSearch: () => void;
   onAbout: () => void;
+  onNotifications: () => void;
+  onProfile: () => void;
   updateAvailable: boolean;
   theme: Theme;
   onTheme: () => void;
@@ -891,6 +977,7 @@ function Header({
   onStart: () => void;
   onStop: () => void;
 }) {
+  const initials = userInitials(userName);
   return (
     <header className="header">
       <button className="brand" onClick={onAbout} title="About Nexonic AI & Nexonic Technologies">
@@ -898,7 +985,7 @@ function Header({
         <div><SplitText as="b" text="NEXONIC" delay={60} stagger={40} /><span>INTELLIGENCE</span></div>
       </button>
       <div className="title">
-        <SplitText as="h1" text="My Intelligence Environment" delay={180} stagger={14} />
+        <SplitText key={workspaceTitle} as="h1" text={workspaceTitle} delay={180} stagger={14} />
         <p>{["Two Minds", "One Collective Intelligence", "Built Around You"].map((w, i) => (
           <span key={w} className="tag-word" style={{ animationDelay: `${520 + i * 140}ms` }}>{i > 0 && <i>·</i>}{w}</span>
         ))}</p>
@@ -921,8 +1008,22 @@ function Header({
       <button className="icon-btn plain" onClick={onTheme} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}>
         <Icon name={theme === "dark" ? "sun" : "moon"} size={20} />
       </button>
-      <button className="icon-btn plain" aria-label="Notifications (none)"><Icon name="bell" size={20} /></button>
-      <button className="avatar" aria-label="Profile"><Icon name="user" size={20} /></button>
+      <button
+        className="icon-btn plain"
+        onClick={onNotifications}
+        aria-label={activityCount > 0 ? `Notifications (${activityCount})` : "Notifications (none)"}
+        title="Open Activity Center"
+      >
+        <Icon name="bell" size={20} />
+      </button>
+      <button
+        className={`avatar${initials ? " named" : ""}`}
+        onClick={onProfile}
+        aria-label={userName ? `Profile: ${userName}` : "Workspace & profile settings"}
+        title={userName ? `${userName} · Workspace & profile settings` : "Workspace & profile settings"}
+      >
+        {initials || <Icon name="user" size={20} />}
+      </button>
     </header>
   );
 }

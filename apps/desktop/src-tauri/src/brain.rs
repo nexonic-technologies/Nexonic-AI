@@ -506,6 +506,9 @@ fn with_custom(
         )
     });
     let mut out = style.unwrap_or_default();
+    if let Some(p) = crate::personalize::prompt_section(state) {
+        out.push_str(&p);
+    }
     if can_open {
         out.push_str(crate::custom::ACTION_NOTE);
     }

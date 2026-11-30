@@ -2,10 +2,11 @@
  *  Real data only: where a feature is not built yet the page says so, and
  *  nothing pretends to work. */
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import type { MotionLevel } from "@nexonic/design-system";
 import { Icon, type IconName } from "../components/Icon";
 import { describeStep } from "../components/ActionChip";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type BackgroundSettings, type FineTuneStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type MemorySummary, type MemoryView, type MutualState, type PermissionsView, type SkillsState, type SystemInfo, type VoiceStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type BackgroundSettings, type FineTuneStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type MemorySummary, type MemoryView, type MutualState, type PermissionsView, type Personalization, type SkillsState, type SystemInfo, type VoiceStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
 import type { Turn } from "../lib/conversation";
 import type { VoicePrefs } from "../lib/voice";
 import { describe as describeRoutine, type Repeat, type Routine } from "../lib/routines";
@@ -67,6 +68,11 @@ export interface ScreenCtx {
   activity: ActivityItem[];
   theme: "dark" | "light";
   onTheme: () => void;
+  motion: MotionLevel;
+  onMotion: (m: MotionLevel) => void;
+  profile: Personalization;
+  onSaveProfile: (next: Personalization) => Promise<Personalization>;
+  onResetProfile: () => Promise<Personalization>;
   avatarsReady: boolean;
   // Pieces that live in App (rendered inline on their screen).
   face: (agent: Agent) => ReactNode;
@@ -1380,7 +1386,82 @@ function BackgroundCard() {
   );
 }
 
+const PALETTES: { id: AccentPalette; label: string; dark: [string, string]; light: [string, string] }[] = [
+  { id: "classic", label: "Classic Cyan & Amber", dark: ["#00dec6", "#ffb568"], light: ["#0ea5e9", "#f59e0b"] },
+  { id: "aurora", label: "Aurora Emerald & Coral", dark: ["#34d399", "#fb923c"], light: ["#059669", "#ea580c"] },
+  { id: "cobalt", label: "Cobalt Blue & Gold", dark: ["#60a5fa", "#fbbf24"], light: ["#2563eb", "#d97706"] },
+  { id: "violet", label: "Violet & Rose", dark: ["#a78bfa", "#f472b6"], light: ["#7c3aed", "#e11d48"] },
+];
+
+const MOTION_OPTIONS: { id: MotionLevel; label: string }[] = [
+  { id: "off", label: "Off" },
+  { id: "minimal", label: "Minimal" },
+  { id: "balanced", label: "Balanced" },
+  { id: "cinematic", label: "Cinematic" },
+];
+
 function SettingsScreen({ ctx }: { ctx: ScreenCtx }) {
+  const [name, setName] = useState(ctx.profile.userName);
+  const [title, setTitle] = useState(ctx.profile.workspaceTitle);
+  const [defaultMode, setDefaultMode] = useState<Personalization["defaultMode"]>(ctx.profile.defaultMode);
+  const [busy, setBusy] = useState(false);
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setName(ctx.profile.userName);
+    setTitle(ctx.profile.workspaceTitle);
+    setDefaultMode(ctx.profile.defaultMode);
+  }, [ctx.profile.userName, ctx.profile.workspaceTitle, ctx.profile.defaultMode]);
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    setSavedMsg(null);
+    try {
+      const saved = await ctx.onSaveProfile({ ...ctx.profile, userName: name, workspaceTitle: title, defaultMode });
+      setName(saved.userName);
+      setTitle(saved.workspaceTitle);
+      setDefaultMode(saved.defaultMode);
+      setSavedMsg("Saved workspace & profile");
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setAccent = async (accent: AccentPalette) => {
+    setBusy(true);
+    setError(null);
+    setSavedMsg(null);
+    try {
+      await ctx.onSaveProfile({ ...ctx.profile, accent });
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const reset = async () => {
+    setBusy(true);
+    setError(null);
+    setSavedMsg(null);
+    try {
+      const out = await ctx.onResetProfile();
+      setName(out.userName);
+      setTitle(out.workspaceTitle);
+      setDefaultMode(out.defaultMode);
+      setSavedMsg("Restored defaults");
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const links: { s: Screen; text: string }[] = [
     { s: "voice", text: "Voice Studio" }, { s: "intelligence", text: "Intelligence Center" }, { s: "privacy", text: "Privacy & Permissions" },
     { s: "personality", text: "Personality Studio" }, { s: "onboarding", text: "Run the welcome again" }, { s: "licensing", text: "Licensing & Account" },
@@ -1388,8 +1469,93 @@ function SettingsScreen({ ctx }: { ctx: ScreenCtx }) {
   return (
     <Page id="settings">
       <div className="page-grid">
-        <Card title="Appearance" icon={ctx.theme === "dark" ? "moon" : "sun"}>
+        <Card title="Workspace & profile" icon="user">
+          <form className="profile-form" onSubmit={save}>
+            <div className="profile-row">
+              <label className="profile-field">
+                Your name
+                <input
+                  className="field"
+                  maxLength={40}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="How Sharee & Nexa address you"
+                />
+              </label>
+              <label className="profile-field">
+                Workspace title
+                <input
+                  className="field"
+                  maxLength={48}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="My Intelligence Environment"
+                />
+              </label>
+            </div>
+            <label className="profile-field">
+              Launch workspace mode
+              <select
+                className="field"
+                value={defaultMode}
+                onChange={(e) => setDefaultMode(e.target.value as Personalization["defaultMode"])}
+              >
+                {ctx.modes.map((m) => (
+                  <option key={m.id} value={m.id}>{m.label}</option>
+                ))}
+              </select>
+            </label>
+            <div className="profile-actions">
+              <button type="submit" className="primary-btn" disabled={busy}>Save profile</button>
+              <button type="button" className="secondary" disabled={busy} onClick={reset}>Reset defaults</button>
+              {savedMsg && <span className="sug-note">{savedMsg}</span>}
+            </div>
+            {error && <p className="skill-err">{error}</p>}
+          </form>
+          <p className="muted small">Stored encrypted on this Mac. Sharee and Nexa address you by name when set.</p>
+        </Card>
+        <Card title="Appearance & motion" icon={ctx.theme === "dark" ? "moon" : "sun"}>
           <label className="inline-switch">Dark theme<Toggle on={ctx.theme === "dark"} onChange={ctx.onTheme} label="Dark theme" /></label>
+          <div className="motion-row">
+            <span className="muted small">Accent palette</span>
+            <div className="palette-grid" role="group" aria-label="Accent palette">
+              {PALETTES.map((p) => {
+                const pair = ctx.theme === "dark" ? p.dark : p.light;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`palette-opt ${ctx.profile.accent === p.id ? "on" : ""}`}
+                    aria-pressed={ctx.profile.accent === p.id}
+                    disabled={busy}
+                    onClick={() => setAccent(p.id)}
+                  >
+                    <span className="palette-dots" aria-hidden="true">
+                      <i style={{ background: pair[0] }} />
+                      <i style={{ background: pair[1] }} />
+                    </span>
+                    <span>{p.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="motion-row">
+            <span className="muted small">Core motion intensity</span>
+            <div className="seg" role="group" aria-label="Core motion intensity">
+              {MOTION_OPTIONS.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className={ctx.motion === m.id ? "on" : ""}
+                  aria-pressed={ctx.motion === m.id}
+                  onClick={() => ctx.onMotion(m.id)}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <p className="muted small">Reduced motion follows your Mac (System Settings → Accessibility → Display).</p>
         </Card>
         <BackgroundCard />
