@@ -4,7 +4,8 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "../components/Icon";
-import { capabilityLabel, inDesktop, ipc, type BackgroundSettings, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type MemorySummary, type MemoryView, type PermissionsView, type SkillsState, type SystemInfo, type VoiceStatus } from "../lib/ipc";
+import { describeStep } from "../components/ActionChip";
+import { capabilityLabel, inDesktop, ipc, type BackgroundSettings, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type MemorySummary, type MemoryView, type PermissionsView, type SkillsState, type SystemInfo, type VoiceStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
 import type { Turn } from "../lib/conversation";
 import type { VoicePrefs } from "../lib/voice";
 import { describe as describeRoutine, type Repeat, type Routine } from "../lib/routines";
@@ -654,6 +655,164 @@ const PLACES: { label: string; path: string }[] = [
   { label: "Pictures", path: "~/Pictures" }, { label: "Home", path: "~" },
 ];
 
+function WorkflowsCard({ ctx, on }: { ctx: ScreenCtx; on: boolean }) {
+  const [presets, setPresets] = useState<WorkflowPreset[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [steps, setSteps] = useState<WorkflowStep[]>([]);
+  const [kind, setKind] = useState<WorkflowStep["kind"]>("app");
+  const [target, setTarget] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [report, setReport] = useState<WorkflowReport | null>(null);
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    void ipc.computerWorkflowsList().then((list) => setPresets(list ?? []));
+  }, []);
+
+  const addStep = () => {
+    const clean = kind === "type" ? target : target.trim();
+    if (!clean.trim() || steps.length >= 8) return;
+    setErr("");
+    setSteps((cur) => [...cur, { kind, target: clean }]);
+    setTarget("");
+  };
+
+  const runSteps = (list: WorkflowStep[], label?: string) => {
+    setErr("");
+    setNote("");
+    setReport(null);
+    if (!inDesktop()) {
+      setErr("Running Computer Control workflows needs the Mac desktop app.");
+      return;
+    }
+    if (!on) {
+      setErr("Turn on Computer automation above first.");
+      return;
+    }
+    setBusy(true);
+    void ipc.computerWorkflow(list).then((res) => {
+      if (!res) return;
+      setReport(res);
+      const summary = label
+        ? `${label}: ${res.completed} of ${res.total} steps completed`
+        : `${res.completed} of ${res.total} workflow steps completed`;
+      setNote(summary);
+      ctx.log("computer", summary);
+    }).catch((e) => setErr(String(e))).finally(() => setBusy(false));
+  };
+
+  const savePreset = () => {
+    setErr("");
+    setNote("");
+    if (!inDesktop()) {
+      setErr("Saved workflows store to your encrypted Mac vault in the desktop app.");
+      return;
+    }
+    void ipc.computerWorkflowsSave(name, steps).then((next) => {
+      if (next) setPresets(next);
+      setNote(`Saved workflow "${name.trim()}".`);
+      setName("");
+      setOpen(false);
+    }).catch((e) => setErr(String(e)));
+  };
+
+  const removePreset = (id: string) => {
+    setErr("");
+    void ipc.computerWorkflowsDelete(id).then((next) => {
+      if (next) setPresets(next);
+    }).catch((e) => setErr(String(e)));
+  };
+
+  const STEP_KINDS: { value: WorkflowStep["kind"]; label: string; hint: string }[] = [
+    { value: "app", label: "Open app", hint: "App name (e.g. Notes)" },
+    { value: "url", label: "Open website", hint: "URL (e.g. https://nexonictechnologies.com)" },
+    { value: "folder", label: "Open folder", hint: "Folder inside home (e.g. ~/Documents)" },
+    { value: "type", label: "Type text", hint: "Text to type into active app" },
+    { value: "keys", label: "Press keys", hint: "Shortcut (e.g. cmd+s)" },
+    { value: "click", label: "Click button", hint: "Exact button or menu name" },
+    { value: "wait", label: "Pause (ms)", hint: "Milliseconds 100-3000 (e.g. 400)" },
+  ];
+  const hint = STEP_KINDS.find((k) => k.value === kind)?.hint ?? "Target";
+
+  return (
+    <Card title="Multi-step workflows" icon="play" meta={<Tag kind={on ? "live" : "off"}>{presets ? `${presets.length} saved` : "—"}</Tag>} wide>
+      <div className="proactive-bar">
+        <p className="muted small" style={{ margin: 0 }}>Chain up to 8 confirmed steps (open apps, links, type, press keys, click, pause). Nothing runs until you approve, and Emergency Stop halts any sequence before the next step.</p>
+        <button type="button" className="secondary" onClick={() => { setOpen((v) => !v); setErr(""); }}>
+          <Icon name={open ? "x" : "plus"} size={13} />{open ? "Close builder" : "New workflow"}
+        </button>
+      </div>
+
+      {open && (
+        <div className="skill-form">
+          <form className="wf-add-row" onSubmit={(e) => { e.preventDefault(); addStep(); }}>
+            <select className="field" aria-label="Workflow step kind" value={kind} onChange={(e) => setKind(e.target.value as WorkflowStep["kind"])}>
+              {STEP_KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
+            </select>
+            <input className="field" aria-label="Workflow step target" placeholder={hint} value={target} onChange={(e) => setTarget(e.target.value)} />
+            <button type="submit" className="secondary" disabled={!target.trim() || steps.length >= 8}><Icon name="plus" size={13} />Add step</button>
+          </form>
+
+          {steps.length > 0 && (
+            <>
+              <ol className="wf-builder-list">
+                {steps.map((s, idx) => (
+                  <li key={`${idx}-${s.kind}-${s.target}`}>
+                    <span>{idx + 1}. {describeStep({ kind: s.kind === "keys" ? "press" : s.kind === "reveal" ? "file" : s.kind, target: s.target })}</span>
+                    <button type="button" className="icon-btn" aria-label={`Remove step ${idx + 1}`} onClick={() => setSteps((cur) => cur.filter((_, i) => i !== idx))}>
+                      <Icon name="x" size={12} />
+                    </button>
+                  </li>
+                ))}
+              </ol>
+              <div className="wf-save-row">
+                <input className="field" aria-label="Workflow name" maxLength={60} placeholder="Workflow name (e.g. Morning Workspace)" value={name} onChange={(e) => setName(e.target.value)} />
+                <button type="button" className="secondary" disabled={busy || name.trim().length < 2} onClick={savePreset}>Save workflow</button>
+                <button type="button" className="primary-btn" disabled={busy} onClick={() => runSteps(steps)}>
+                  {busy ? "Running…" : `Run (${steps.length})`}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {presets === null ? null : presets.length === 0
+        ? (!open && <p className="muted" style={{ marginTop: 10 }}>{inDesktop() ? "No saved workflows yet. Click New workflow or ask Sharee in chat for a multi-step action." : "Saved workflows live in your Mac vault; click New workflow to try the builder."}</p>)
+        : (
+          <ul className="list suggestion-list" style={{ marginTop: 10 }}>
+            {[...presets].reverse().map((w) => (
+              <li key={w.id}>
+                <Tag kind="partial">{w.steps.length} steps</Tag>
+                <div className="sug-copy">
+                  <b>{w.name}</b>
+                  <small>{w.steps.map((s) => describeStep({ kind: s.kind === "keys" ? "press" : s.kind === "reveal" ? "file" : s.kind, target: s.target })).join(" → ")}</small>
+                </div>
+                <button type="button" className="primary-btn" disabled={busy} onClick={() => runSteps(w.steps, w.name)}>Run</button>
+                <button type="button" className="icon-btn" aria-label={`Delete workflow: ${w.name}`} onClick={() => removePreset(w.id)}><Icon name="x" size={12} /></button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+      {report && (
+        <ul className="wf-steps" style={{ marginTop: 8 }}>
+          {report.steps.map((s) => (
+            <li key={s.index} className={s.ok ? "done" : "failed"}>
+              <span>{s.index + 1}. {s.kind}: {s.target}</span>
+              <small>{s.detail}</small>
+            </li>
+          ))}
+        </ul>
+      )}
+      {err && <p className="small skill-err" role="alert">{err}</p>}
+      {note && <p className="small sug-note" role="status">{note}</p>}
+    </Card>
+  );
+}
+
 function ComputerScreen({ ctx }: { ctx: ScreenCtx }) {
   const { granted, set } = usePerm(ctx);
   const locked = !ctx.perms || ctx.perms.stopped;
@@ -706,6 +865,7 @@ function ComputerScreen({ ctx }: { ctx: ScreenCtx }) {
           </div>
           {status && <p className={status.ok ? "ok small" : "chat-error"} role="status">{status.text}</p>}
         </Card>
+        <WorkflowsCard ctx={ctx} on={on} />
       </div>
       <h4 className="section-h">Show them what you're working on <Tag kind="live">Active</Tag></h4>
       <div className="tile-grid">
@@ -716,7 +876,7 @@ function ComputerScreen({ ctx }: { ctx: ScreenCtx }) {
           </button>
         ))}
       </div>
-      <p className="muted small">One step at a time, each confirmed by you. Multi-step workflows on their own are not built yet (M32, later). The emergency stop turns everything off at once.</p>
+      <p className="muted small">Single actions and confirmed multi-step workflows (up to 8 steps) run under Computer automation and halt immediately on Emergency stop.</p>
     </Page>
   );
 }

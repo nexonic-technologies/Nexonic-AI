@@ -96,6 +96,33 @@ export interface SkillsState {
   pending: SkillProposal[];
 }
 
+export interface WorkflowStep {
+  kind: "app" | "url" | "file" | "folder" | "reveal" | "type" | "keys" | "press" | "click" | "wait";
+  target: string;
+}
+
+export interface WorkflowPreset {
+  id: string;
+  name: string;
+  steps: WorkflowStep[];
+  createdAt: number;
+}
+
+export interface WorkflowStepResult {
+  index: number;
+  kind: string;
+  target: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface WorkflowReport {
+  completed: number;
+  total: number;
+  stoppedOnError: boolean;
+  steps: WorkflowStepResult[];
+}
+
 export type Capability =
   | "Camera"
   | "Microphone"
@@ -311,6 +338,12 @@ export const ipc = {
     call<string>("computer_open", { kind, target }),
   /** Types text, presses keys or clicks a named button in the app the user was using; needs Computer automation. */
   computerAct: (kind: "type" | "keys" | "click", value: string) => call<string>("computer_act", { kind, value }),
+  /** M32: Runs a confirmed sequence of up to 8 Computer Control steps. */
+  computerWorkflow: (steps: WorkflowStep[]) => call<WorkflowReport>("computer_workflow", { steps }),
+  computerWorkflowsList: () => call<WorkflowPreset[]>("computer_workflows_list"),
+  computerWorkflowsSave: (name: string, steps: WorkflowStep[]) =>
+    call<WorkflowPreset[]>("computer_workflows_save", { name, steps }),
+  computerWorkflowsDelete: (id: string) => call<WorkflowPreset[]>("computer_workflows_delete", { id }),
   /** The floating Ambient Assistant window. */
   ambientToggle: () => call<boolean>("ambient_toggle"),
   ambientHide: () => call<void>("ambient_hide"),
