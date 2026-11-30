@@ -12,7 +12,7 @@ import { useCustomAvatars } from "./lib/avatars";
 import { VideoFace, type ClipFaces, type ClipName, type ClipSet, type FaceBox } from "./components/VideoFace";
 import { MOOD_LABEL, TEMPERAMENT, usePresenceMood } from "./lib/presenceMood";
 import { CountUp, RollText, SplitText, useCycle } from "./components/MotionText";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type Personalization, type VoiceStatus, type BrainStatus, type Capability, type CompletionResult, type MemorySummary, type MemoryView, type PermissionsView, type ProviderStatus, type SystemInfo, type UpdateStatus } from "./lib/ipc";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type Personalization, type ProactiveAdvice, type VoiceStatus, type BrainStatus, type Capability, type CompletionResult, type MemorySummary, type MemoryView, type PermissionsView, type ProviderStatus, type SystemInfo, type UpdateStatus } from "./lib/ipc";
 import { contextBrainSummary, type ContextKind, type ContextMenuChoice, type ContextNotice } from "./lib/contextTools";
 import { useConversation, type Turn, type TurnAction } from "./lib/conversation";
 import { usePersisted, useReducedMotion } from "./lib/store";
@@ -269,6 +269,8 @@ export function App() {
   }, (message) => setNotice({ text: `The voice could not speak, so the reply stays as text: ${message}`, action: { label: "Open Voice", run: () => setVoiceOpen(true) } }),
   (engine) => !voiceStatus || voiceStatus[engine].available);
 
+  const speakerRef = useRef(speaker);
+  speakerRef.current = speaker;
   const permsRef = useRef(perms);
   permsRef.current = perms;
   const granted = (c: Capability, p = perms) => !!p && !p.stopped && p.items.some((i) => i.capability === c && i.granted);
@@ -320,6 +322,36 @@ export function App() {
       if (succeeded) setBurst({ id: "Action", at: performance.now() });
     };
   }, []);
+  // Proactive advice (M34): gentle on-device check-ins when BackgroundReasoning is allowed.
+  useEffect(() => {
+    if (!inDesktop()) return;
+    let gone = false;
+    let stop: (() => void) | undefined;
+    void import("@tauri-apps/api/event").then(({ listen }) =>
+      listen<ProactiveAdvice>("proactive-advice", (ev) => {
+        if (gone) return;
+        const a = ev.payload;
+        log("spark", `${a.agent} advice: ${a.title}`);
+        const who: Agent = a.agent === "Nexa" ? "Nexa" : "Sharee";
+        setNotice({
+          text: `${who}: ${a.title} — ${a.body}`,
+          action: {
+            label: `Ask ${who}`,
+            run: () => {
+              setNotice(null);
+              go("group");
+              setPrefill({ text: `${who}, let's talk about "${a.title}": `, at: performance.now() });
+              void ipc.proactiveMarkSeen(a.id);
+            },
+          },
+        });
+        if (granted("ProactiveVoice", permsRef.current)) {
+          speakerRef.current.feed(who, reminderId.current--, `${a.title}. ${a.body}`, true);
+        }
+      }).then((u) => { if (gone) u(); else stop = u; }),
+    );
+    return () => { gone = true; stop?.(); };
+  }, [go, log]);
   const settleAction = (id: number, a: TurnAction) => {
     convo.settle(id, a);
     if (a.state === "done") {
@@ -621,7 +653,7 @@ export function App() {
     goLive: () => { log("play", "Session started"); go("group"); },
     setMode,
     modes: MODES,
-    talkTo: (agent) => { go("group"); setPrefill({ text: agent === "both" ? "Both of you, " : `${agent}, `, at: performance.now() }); },
+    talkTo: (agent, topic) => { go("group"); setPrefill({ text: topic ? `${agent === "both" ? "Both of you" : agent}, let's talk about ${topic}: ` : agent === "both" ? "Both of you, " : `${agent}, `, at: performance.now() }); },
     context: (k) => { setSection("presence"); context.trigger(k); },
     openFile: () => { setSection("presence"); context.pickMenu("file"); },
     activity,

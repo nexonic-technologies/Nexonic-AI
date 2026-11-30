@@ -6,7 +6,7 @@ import { Fragment, useEffect, useMemo, useState, type FormEvent, type ReactNode 
 import type { MotionLevel } from "@nexonic/design-system";
 import { Icon, type IconName } from "../components/Icon";
 import { describeStep } from "../components/ActionChip";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccountProfile, type BackgroundSettings, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MemorySummary, type MemoryView, type MutualState, type PermissionsView, type Personalization, type SkillsState, type SystemInfo, type VoiceStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccountProfile, type BackgroundSettings, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MemorySummary, type MemoryView, type MutualState, type PermissionsView, type Personalization, type ProactiveState, type SkillsState, type SystemInfo, type VoiceStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
 import type { Turn } from "../lib/conversation";
 import type { VoicePrefs } from "../lib/voice";
 import { describe as describeRoutine, type Repeat, type Routine } from "../lib/routines";
@@ -33,7 +33,7 @@ export interface ScreenCtx {
   goLive: () => void;
   setMode: (m: Mode) => void;
   modes: { id: Mode; label: string; icon: IconName; panels: string[] }[];
-  talkTo: (agent: Agent | "both") => void;
+  talkTo: (agent: Agent | "both", topic?: string) => void;
   context: (k: "look" | "selection" | "camera" | "search" | "website") => void;
   openFile: () => void;
   activity: ActivityItem[];
@@ -886,6 +886,118 @@ function RoutineForm({ onAdd }: { onAdd: (r: Routine) => void }) {
   );
 }
 
+function ProactiveCard({ ctx }: { ctx: ScreenCtx }) {
+  const { granted, set } = usePerm(ctx);
+  const on = granted("BackgroundReasoning");
+  const voiceOn = granted("ProactiveVoice");
+  const [state, setState] = useState<ProactiveState | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    let gone = false;
+    const refresh = () => {
+      void ipc.proactiveList().then((s) => {
+        if (!gone) setState(s ?? { items: [] });
+      });
+    };
+    refresh();
+    if (!inDesktop()) return () => { gone = true; };
+    let stop: (() => void) | undefined;
+    void import("@tauri-apps/api/event").then(({ listen }) =>
+      listen("proactive-changed", refresh).then((u) => { if (gone) u(); else stop = u; }),
+    );
+    return () => { gone = true; stop?.(); };
+  }, []);
+
+  const checkNow = () => {
+    setNote("");
+    setErr("");
+    if (!inDesktop()) {
+      setNote("Proactive check-ins run privately on your Mac in the desktop app.");
+      return;
+    }
+    if (!on) {
+      setErr("Turn on Background reasoning above first so Sharee and Nexa can check in.");
+      return;
+    }
+    setChecking(true);
+    void ipc.proactiveCheck().then((res) => {
+      if (!res) return;
+      setState(res.state);
+      if (res.status === "added" && res.advice) {
+        const msg = `${res.advice.agent} shared a note: ${res.advice.title}`;
+        setNote(msg);
+        ctx.log("spark", msg);
+      } else if (res.status === "none") {
+        setNote("Checked in — nothing urgent needs interrupting right now.");
+      } else if (res.status === "no_context") {
+        setNote("Add a Today's Focus task, a routine, or turn on learning first.");
+      } else if (res.status === "no_brain") {
+        setNote("The brain on this Mac is busy or not installed right now.");
+      }
+    }).catch((e) => setErr(String(e))).finally(() => setChecking(false));
+  };
+
+  const dismiss = (id: string, title: string) => {
+    setErr("");
+    void ipc.proactiveDismiss(id).then((s) => {
+      if (s) setState(s);
+      ctx.log("spark", `Dismissed proactive note: ${title}`);
+    }).catch((e) => setErr(String(e)));
+  };
+
+  const clearAll = () => {
+    setErr("");
+    void ipc.proactiveClear().then((s) => {
+      if (s) setState(s);
+    }).catch((e) => setErr(String(e)));
+  };
+
+  const items = state?.items ?? [];
+
+  return (
+    <Card title="Proactive advice" icon="spark" meta={<Tag kind={on ? "live" : "off"}>{on ? `${items.length} notes` : "Off"}</Tag>} wide>
+      <div className="proactive-bar">
+        <label className="inline-switch">Proactive check-ins (Background reasoning · on this Mac)
+          <Toggle on={on} disabled={!ctx.perms || ctx.perms.stopped} onChange={(v) => set("BackgroundReasoning", v)} label="Proactive check-ins" />
+        </label>
+        <button type="button" className="secondary" disabled={checking} onClick={checkNow}>
+          <Icon name="refresh" size={13} />{checking ? "Checking…" : "Check in now"}
+        </button>
+      </div>
+      {state === null ? null : items.length === 0
+        ? <p className="muted">{inDesktop() ? (on ? "No proactive notes yet. Sharee and Nexa check in quietly on your Mac every 30 minutes when Focus items or routines exist." : "Turn on Background reasoning above to receive occasional helpful nudges about Today's Focus and routines.") : "Proactive check-ins and background notes run on your Mac in the desktop app."}</p>
+        : (
+          <>
+            <ul className="list suggestion-list">
+              {[...items].reverse().map((a) => (
+                <li key={a.id}>
+                  <Tag kind="partial">{a.agent}</Tag>
+                  <div className="sug-copy">
+                    <b>{a.title}</b>
+                    <small>{a.body}</small>
+                    <small>{a.kind === "focus" ? "Focus" : a.kind === "routine" ? "Routine" : "Check-in"} · {ago(a.createdAt)}</small>
+                  </div>
+                  <button className="primary-btn" onClick={() => {
+                    void ipc.proactiveMarkSeen(a.id);
+                    ctx.talkTo(a.agent === "Nexa" ? "Nexa" : "Sharee", `"${a.title}"`);
+                  }}>Ask {a.agent}</button>
+                  <button className="icon-btn" aria-label={`Dismiss: ${a.title}`} onClick={() => dismiss(a.id, a.title)}><Icon name="x" size={12} /></button>
+                </li>
+              ))}
+            </ul>
+            <button type="button" className="link" onClick={clearAll}>Clear proactive notes</button>
+          </>
+        )}
+      {err && <p className="small proactive-err" role="alert">{err}</p>}
+      {note && <p className="small sug-note" role="status">{note}</p>}
+      <p className="muted small">Runs locally at most once per 30 minutes using Today&apos;s Focus, active routines, and learned notes — nothing leaves your Mac for background checks.{voiceOn ? " Proactive voice is on, so new notes can also be read aloud." : " Proactive voice is off, so notes stay visual until you open them."}</p>
+    </Card>
+  );
+}
+
 function ActivityScreen({ ctx }: { ctx: ScreenCtx }) {
   const list = ctx.routines;
   const { granted } = usePerm(ctx);
@@ -915,6 +1027,7 @@ function ActivityScreen({ ctx }: { ctx: ScreenCtx }) {
                 <li key={`${a.at}-${a.text}`}><Icon name={a.icon} size={14} /><span>{a.text}</span><small>{new Date(a.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</small></li>
               ))}</ul>}
         </Card>
+        <ProactiveCard ctx={ctx} />
       </div>
     </Page>
   );
@@ -1195,9 +1308,9 @@ function StopButton({ ctx }: { ctx: ScreenCtx }) {
 const PRIVACY_GROUPS: { title: string; caps: Capability[] }[] = [
   { title: "Senses", caps: ["Microphone", "Camera", "Screen", "Applications", "FilesAndFolders", "WebsiteContext"] },
   { title: "Between Sharee and Nexa", caps: ["InterAgentCommunication"] },
-  { title: "Acting for you", caps: ["ComputerAutomation", "ProactiveVoice"] },
+  { title: "Acting for you", caps: ["ComputerAutomation", "BackgroundReasoning", "ProactiveVoice"] },
   { title: "Learning", caps: ["AutomaticMemoryLearning", "AutomaticSkillAcquisition"] },
-  { title: "Not used yet (later milestones)", caps: ["BackgroundReasoning", "CloudContextSharing", "RawRecordingRetention"] },
+  { title: "Not used yet (later milestones)", caps: ["CloudContextSharing", "RawRecordingRetention"] },
 ];
 
 function PrivacyScreen({ ctx }: { ctx: ScreenCtx }) {

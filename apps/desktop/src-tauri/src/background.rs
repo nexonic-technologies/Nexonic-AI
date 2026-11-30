@@ -144,6 +144,7 @@ pub fn start(app: &AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(20));
         tick(&app);
+        crate::proactive::maybe_tick(&app);
     });
 }
 
