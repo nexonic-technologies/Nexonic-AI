@@ -138,8 +138,17 @@ fn model_candidates(app: &AppHandle) -> Vec<PathBuf> {
     paths
 }
 
-fn find_model(app: &AppHandle) -> Option<PathBuf> {
+pub(crate) fn find_model(app: &AppHandle) -> Option<PathBuf> {
     model_candidates(app).into_iter().find(|p| p.is_file())
+}
+
+pub(crate) fn reload_local(brain: &BrainState) {
+    #[cfg(target_os = "macos")]
+    if let Ok(mut slot) = brain.engine.lock() {
+        *slot = None;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = brain;
 }
 
 fn find_embed_model(app: &AppHandle) -> Option<PathBuf> {
@@ -505,6 +514,9 @@ fn with_custom(
     }
     if let Some(s) = crate::skills::prompt_section(state, agent, user_text) {
         out.push_str(&s);
+    }
+    if let Some(mu) = crate::mutual::prompt_section(state, agent) {
+        out.push_str(&mu);
     }
     if let Some(m) = memory {
         out.push_str(&m);
@@ -969,7 +981,13 @@ fn local_reply(
             sys.refresh_memory();
             sys.total_memory()
         });
-        *slot = Some(LocalEngine::start(&path, context_for_memory(memory))?);
+        let ovr = crate::finetune::active_override(app);
+        let model_path = ovr.tuned_model.unwrap_or(path);
+        *slot = Some(LocalEngine::start_with_lora(
+            &model_path,
+            context_for_memory(memory),
+            ovr.lora_adapter.as_deref(),
+        )?);
     }
     let engine = slot.as_ref().expect("engine was just loaded");
     engine.chat(messages, opts, Arc::clone(&brain.stop), send)

@@ -77,26 +77,62 @@ impl LocalEngine {
     /// Loads the model and starts the worker, with every layer on the GPU
     /// (`NEXONIC_GPU_LAYERS` overrides, e.g. 0 for CPU only).
     pub fn start(path: &Path, ctx_tokens: u32) -> Result<Self, RouterError> {
+        Self::start_with_lora(path, ctx_tokens, None)
+    }
+
+    /// Loads the model (and optional GGUF LoRA adapter) with default GPU layers.
+    pub fn start_with_lora(
+        path: &Path,
+        ctx_tokens: u32,
+        lora_path: Option<&Path>,
+    ) -> Result<Self, RouterError> {
         let gpu_layers = std::env::var("NEXONIC_GPU_LAYERS")
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(1000);
-        Self::start_with(path, ctx_tokens, gpu_layers)
+        Self::start_with_options(path, ctx_tokens, gpu_layers, lora_path)
     }
 
     pub fn start_with(path: &Path, ctx_tokens: u32, gpu_layers: u32) -> Result<Self, RouterError> {
+        Self::start_with_options(path, ctx_tokens, gpu_layers, None)
+    }
+
+    pub fn start_with_options(
+        path: &Path,
+        ctx_tokens: u32,
+        gpu_layers: u32,
+        lora_path: Option<&Path>,
+    ) -> Result<Self, RouterError> {
         if !path.is_file() {
             return Err(RouterError::LocalUnavailable(format!(
                 "model file not found at {}",
                 path.display()
             )));
         }
+        if let Some(lp) = lora_path {
+            if !lp.is_file() {
+                return Err(RouterError::LocalUnavailable(format!(
+                    "LoRA adapter not found at {}",
+                    lp.display()
+                )));
+            }
+        }
         let (jobs, rx) = mpsc::channel::<Job>();
         let (ready_tx, ready_rx) = mpsc::channel::<Result<(), RouterError>>();
         let model_path = path.to_path_buf();
+        let lora_owned = lora_path.map(Path::to_path_buf);
         thread::Builder::new()
             .name("nexonic-local-model".into())
-            .spawn(move || worker(&model_path, ctx_tokens, gpu_layers, &rx, &ready_tx))
+            .spawn(move || {
+                worker(
+                    &model_path,
+                    lora_owned.as_deref(),
+                    ctx_tokens,
+                    gpu_layers,
+                    &rx,
+                    &ready_tx,
+                )
+            })
             .map_err(|e| RouterError::LocalUnavailable(format!("could not start worker: {e}")))?;
         ready_rx
             .recv()
@@ -147,6 +183,7 @@ impl LocalEngine {
 
 fn worker(
     path: &Path,
+    lora_path: Option<&Path>,
     ctx_tokens: u32,
     gpu_layers: u32,
     jobs: &mpsc::Receiver<Job>,
@@ -161,7 +198,7 @@ fn worker(
     };
     // llama.cpp caps this at the real layer count.
     let params = LlamaModelParams::default().with_n_gpu_layers(gpu_layers);
-    let model = match LlamaModel::load_from_file(backend, path, &params) {
+    let mut model = match LlamaModel::load_from_file(backend, path, &params) {
         Ok(m) => m,
         Err(e) => {
             let _ = ready.send(Err(RouterError::LocalUnavailable(format!(
@@ -170,10 +207,22 @@ fn worker(
             return;
         }
     };
+    let mut adapter = match lora_path {
+        Some(lp) => match model.lora_adapter_init(lp) {
+            Ok(ad) => Some(ad),
+            Err(e) => {
+                let _ = ready.send(Err(RouterError::LocalUnavailable(format!(
+                    "could not load LoRA adapter: {e}"
+                ))));
+                return;
+            }
+        },
+        None => None,
+    };
     let _ = ready.send(Ok(()));
     for job in jobs {
         let events = job.events.clone();
-        let result = generate(backend, &model, ctx_tokens, &job);
+        let result = generate(backend, &model, adapter.as_mut(), ctx_tokens, &job);
         let _ = events.send(Event::Done(result));
     }
 }
@@ -181,6 +230,7 @@ fn worker(
 fn generate(
     backend: &LlamaBackend,
     model: &LlamaModel,
+    adapter: Option<&mut llama_cpp_2::model::LlamaLoraAdapter>,
     ctx_tokens: u32,
     job: &Job,
 ) -> Result<String, RouterError> {
@@ -205,6 +255,10 @@ fn generate(
     let mut ctx = model
         .new_context(backend, ctx_params)
         .map_err(|e| fail("could not create context", &e))?;
+    if let Some(ad) = adapter {
+        ctx.lora_adapter_set(ad, 1.0)
+            .map_err(|e| fail("could not attach LoRA adapter", &e))?;
+    }
 
     let mut batch = LlamaBatch::new(BATCH, 1);
     let last = tokens.len() - 1;
@@ -284,6 +338,21 @@ mod tests {
     fn missing_model_is_reported() {
         let err = LocalEngine::start(Path::new("/nonexistent/model.gguf"), 4096).unwrap_err();
         assert!(matches!(err, RouterError::LocalUnavailable(_)));
+    }
+
+    #[test]
+    fn missing_lora_adapter_is_reported() {
+        let fake_model =
+            std::env::temp_dir().join(format!("nx-fake-m-{}.gguf", std::process::id()));
+        std::fs::write(&fake_model, b"not a gguf").unwrap();
+        let err = LocalEngine::start_with_lora(
+            &fake_model,
+            4096,
+            Some(Path::new("/nonexistent/adapter.gguf")),
+        )
+        .unwrap_err();
+        assert!(matches!(err, RouterError::LocalUnavailable(_)));
+        std::fs::remove_file(fake_model).ok();
     }
 
     fn timed_run(gpu_layers: u32) {
