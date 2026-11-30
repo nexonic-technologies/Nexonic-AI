@@ -115,15 +115,20 @@ def prepare(pipe, clip_path: Path, anchors_path: Path) -> Clip:
 
     fps, colour, alpha = read_packed(clip_path)
     anchors = anchors_from(anchors_path, len(colour))
+    dtype = getattr(pipe, "_dtype", mx.float32)
     matrices, crops, lats = [], [], []
     for frame, anc in zip(colour, anchors):
         m = box_matrix(anc)
         crop = cv2.warpAffine(frame, m, (MUSETALK_SIZE, MUSETALK_SIZE), flags=cv2.INTER_AREA, borderMode=cv2.BORDER_REPLICATE)
+        # Evaluate each frame on its own; stacking 180+ lazy VAE graphs exhausts 16 GB Macs.
+        lat = pipe.get_latents_for_unet(crop).astype(dtype)
+        mx.eval(lat)
         matrices.append(m)
         crops.append(crop)
-        lats.append(pipe.get_latents_for_unet(crop))
+        lats.append(lat)
     latents = mx.concatenate(lats, axis=0)
     mx.eval(latents)
+    mx.clear_cache()
     return Clip(fps, colour, alpha, matrices, crops, latents)
 
 
@@ -209,6 +214,7 @@ def main() -> None:
     from musetalk_mlx.pipeline_mlx import MuseTalkPipeline
 
     mx.set_default_device(mx.gpu)
+    mx.set_cache_limit(512 * 1024 * 1024)
     t = time.perf_counter()
     pipe = MuseTalkPipeline.from_pretrained_mlx(args.weights)
     load_s = time.perf_counter() - t

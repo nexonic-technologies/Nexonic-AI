@@ -85,6 +85,7 @@ class MouthSyncGeometryTests(unittest.TestCase):
         self.assertEqual(out.shape, gen.shape)
         self.assertEqual(out.dtype, np.uint8)
 
+@unittest.skipUnless(HAS_CV, "cv2 and numpy required for lip-sync tests")
 class LipSyncTests(unittest.TestCase):
     def test_ping_pong_plays_forward_then_back(self):
         from lipsync import ping_pong
