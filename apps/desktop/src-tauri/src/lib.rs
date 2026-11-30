@@ -12,6 +12,7 @@ mod computer;
 mod context;
 mod custom;
 mod finetune;
+mod hardening;
 mod keychain;
 mod learn;
 mod licensing;
@@ -24,7 +25,7 @@ mod skills;
 mod voice;
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use nexonic_memory_engine::persist::{generate_key, PersistentMemory};
@@ -43,6 +44,7 @@ pub struct AppState {
     memory: Mutex<PersistentMemory>,
     router: Mutex<ModelRouter>,
     persistent: bool,
+    pub(crate) db_path: Option<PathBuf>,
     /// Why the encrypted on-disk store could not be opened, if it failed.
     /// The app then runs on a temporary in-memory store and says so.
     storage_error: Option<String>,
@@ -75,6 +77,7 @@ impl AppState {
             memory: Mutex::new(mem),
             router: Mutex::new(router),
             persistent: true,
+            db_path: Some(path.to_path_buf()),
             storage_error: None,
         })
     }
@@ -87,6 +90,7 @@ impl AppState {
             memory: Mutex::new(mem),
             router: Mutex::new(ModelRouter::default()),
             persistent: false,
+            db_path: None,
             storage_error: None,
         })
     }
@@ -110,6 +114,7 @@ impl AppState {
                     memory: Mutex::new(mem),
                     router: Mutex::new(ModelRouter::default()),
                     persistent: false,
+                    db_path: None,
                     storage_error: Some(err),
                 }
             }
@@ -497,7 +502,7 @@ fn memory_export(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<St
         .download_dir()
         .map_err(|e| format!("Downloads folder not found: {e}"))?;
     let path = dir.join(format!("Nexonic AI memories {}.json", now_secs()));
-    std::fs::write(&path, json).map_err(|e| format!("could not write {}: {e}", path.display()))?;
+    hardening::write_private_file(&path, json.as_bytes())?;
     Ok(path.display().to_string())
 }
 
@@ -552,20 +557,23 @@ fn remember_exchange(
 
 #[tauri::command]
 fn kv_get(state: State<'_, AppState>, key: String) -> Result<Option<String>, String> {
-    if key.trim().is_empty() {
-        return Err("kv key must not be empty".into());
+    if !hardening::is_allowed_ui_kv_key(&key) {
+        return Err("Restricted kv key.".into());
     }
     let m = state.memory.lock().map_err(|e| e.to_string())?;
-    m.get_value(&key).map_err(|e| e.to_string())
+    m.get_value(key.trim()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn kv_set(state: State<'_, AppState>, key: String, value: String) -> Result<(), String> {
-    if key.trim().is_empty() {
-        return Err("kv key must not be empty".into());
+    if !hardening::is_allowed_ui_kv_key(&key) {
+        return Err("Restricted kv key.".into());
+    }
+    if value.len() > hardening::MAX_KV_VALUE_BYTES {
+        return Err("kv value exceeds maximum allowed size.".into());
     }
     let mut m = state.memory.lock().map_err(|e| e.to_string())?;
-    m.put(&key, &value).map_err(|e| e.to_string())
+    m.put(key.trim(), &value).map_err(|e| e.to_string())
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -950,7 +958,8 @@ pub fn run() {
             licensing::licensing_save_account,
             licensing::licensing_activate,
             licensing::licensing_clear,
-            licensing::licensing_export_bundle
+            licensing::licensing_export_bundle,
+            hardening::hardening_status
         ])
         .build(tauri::generate_context!())
         .expect("error while building Nexonic AI")
