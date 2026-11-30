@@ -269,3 +269,23 @@ kbd { min-width: 30px; height: 28px; padding: 0 8px; display: inline-grid; place
   color: var(--sharee); border-color: rgb(var(--sharee-rgb) / 0.5); background: rgb(var(--sharee-rgb) / 0.12);
 }
 @media (max-width: 720px) { .profile-row, .palette-grid { grid-template-columns: 1fr; } }
+
+/* M42: Licensing & Account */
+.mono { font-family: var(--font-mono); font-size: 12px; }
+.lic-badge {
+  display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 999px;
+  font: 500 11px/1.3 var(--font-sans); border: 1px solid var(--line-strong); color: var(--text-muted);
+}
+.lic-badge.active { color: var(--sharee); border-color: rgb(var(--sharee-rgb) / 0.55); background: rgb(var(--sharee-rgb) / 0.12); }
+.lic-badge.expired, .lic-badge.invalid { color: var(--nexa); border-color: rgb(var(--nexa-rgb) / 0.5); background: rgb(var(--nexa-rgb) / 0.1); }
+.lic-features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; list-style: none; padding: 0; margin: 0; }
+@media (max-width: 720px) { .lic-features { grid-template-columns: 1fr; } }
+.lic-features li {
+  display: grid; grid-template-columns: 16px 1fr auto; align-items: center; gap: 8px;
+  padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); font: 400 12.5px/1.35 var(--font-sans); color: var(--text-muted);
+}
+.lic-features li.on { color: var(--text); border-color: rgb(var(--sharee-rgb) / 0.35); background: rgb(var(--sharee-rgb) / 0.06); }
+.lic-features li svg { color: var(--text-muted); }
+.lic-features li.on svg { color: var(--sharee); }
+.lic-features li small { font: 500 11px/1 var(--font-mono); color: var(--text-muted); }
+.lic-features li.on small { color: var(--sharee); }

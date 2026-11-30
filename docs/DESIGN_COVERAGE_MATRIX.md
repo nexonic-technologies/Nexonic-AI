@@ -30,4 +30,4 @@ Updated 29 Nov 2026 (later): Personality editing, opening things on the Mac, the
 | 17 | Your World | home stage in the Your World mode | — | layout audit | ✅ page |
 | 18 | Settings | SettingsScreen + About inline | check_updates, avatars | layout audit | ✅ page |
 | 19 | Customer Onboarding | OnboardingScreen (real setup checklist) | brain, voice, permissions, consent, avatars | layout audit | ✅ page |
-| 20 | Licensing & Account | LicensingScreen | system_info | layout audit | ✅ page · 🔶 accounts/licensing for teams planned (M42) |
+| 20 | Licensing & Account | LicensingScreen | `licensing.rs` (`licensing_status`, offline Ed25519 `NX1` key activation, local org account, install ID, diagnostic JSON export) | Rust tests + layout audit | ✅ page · offline licensing & local account foundation live (M42) |
