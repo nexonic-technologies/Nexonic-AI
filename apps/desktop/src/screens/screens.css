@@ -210,4 +210,11 @@ kbd { min-width: 30px; height: 28px; padding: 0 8px; display: inline-grid; place
 .suggestion-list .primary-btn { height: 28px; padding: 0 11px; white-space: nowrap; }
 .suggestion-list .icon-btn { width: 28px; height: 28px; }
 .sug-note { margin-top: 8px; color: var(--success, #34d399); }
+.skills-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 0 6px; }
+.skills-head .section-h { margin: 0; }
+.skills-head .secondary { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; }
+.skill-form { margin-top: 8px; padding: 12px; border-radius: 10px; border: 1px solid var(--line); }
+.skill-steps { min-height: 70px; resize: vertical; }
+.skill-list { margin-top: 6px; }
+.skill-err { margin-top: 8px; color: var(--danger, #f87171); }
 @media (max-width: 720px) { .suggestion-list li { grid-template-columns: auto 1fr auto; } .suggestion-list .primary-btn { grid-column: 2; justify-self: start; } }

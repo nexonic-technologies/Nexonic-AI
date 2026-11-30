@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "../components/Icon";
-import { capabilityLabel, inDesktop, ipc, type BackgroundSettings, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type MemorySummary, type MemoryView, type PermissionsView, type SystemInfo, type VoiceStatus } from "../lib/ipc";
+import { capabilityLabel, inDesktop, ipc, type BackgroundSettings, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type MemorySummary, type MemoryView, type PermissionsView, type SkillsState, type SystemInfo, type VoiceStatus } from "../lib/ipc";
 import type { Turn } from "../lib/conversation";
 import type { VoicePrefs } from "../lib/voice";
 import { describe as describeRoutine, type Repeat, type Routine } from "../lib/routines";
@@ -373,12 +373,181 @@ function LearnedCard({ ctx }: { ctx: ScreenCtx }) {
   );
 }
 
+function SkillsCard({ ctx }: { ctx: ScreenCtx }) {
+  const { granted, set } = usePerm(ctx);
+  const on = granted("AutomaticSkillAcquisition");
+  const [skills, setSkills] = useState<SkillsState | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [agent, setAgent] = useState<"both" | "Sharee" | "Nexa">("both");
+  const [name, setName] = useState("");
+  const [triggers, setTriggers] = useState("");
+  const [steps, setSteps] = useState("");
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    let gone = false;
+    const refresh = () => {
+      void ipc.skillsState().then((s) => {
+        if (!gone) setSkills(s ?? { active: [], pending: [] });
+      });
+    };
+    refresh();
+    if (!inDesktop()) return () => { gone = true; };
+    const stops: (() => void)[] = [];
+    void import("@tauri-apps/api/event").then(({ listen }) =>
+      Promise.all([listen("skills-changed", refresh), listen("learned-changed", refresh)])
+        .then((unsubs) => {
+          if (gone) unsubs.forEach((u) => u());
+          else stops.push(...unsubs);
+        }),
+    );
+    return () => {
+      gone = true;
+      stops.forEach((u) => u());
+    };
+  }, []);
+
+  const approve = (id: string, title: string) => {
+    setNote("");
+    setErr("");
+    void ipc.skillsApprove(id).then((s) => {
+      if (s) setSkills(s);
+      const msg = `Approved skill "${title}".`;
+      setNote(msg);
+      ctx.log("evolution", msg);
+    }).catch((e) => setErr(String(e)));
+  };
+
+  const dismiss = (id: string, title: string) => {
+    setNote("");
+    setErr("");
+    void ipc.skillsDismiss(id).then((s) => {
+      if (s) setSkills(s);
+      ctx.log("evolution", `Dismissed skill proposal: ${title}`);
+    }).catch((e) => setErr(String(e)));
+  };
+
+  const toggle = (id: string, enabled: boolean) => {
+    setErr("");
+    void ipc.skillsToggle(id, enabled).then((s) => {
+      if (s) setSkills(s);
+    }).catch((e) => setErr(String(e)));
+  };
+
+  const remove = (id: string, title: string) => {
+    setNote("");
+    setErr("");
+    void ipc.skillsDelete(id).then((s) => {
+      if (s) setSkills(s);
+      ctx.log("evolution", `Removed skill: ${title}`);
+    }).catch((e) => setErr(String(e)));
+  };
+
+  const submit = () => {
+    setNote("");
+    setErr("");
+    if (!inDesktop()) {
+      setErr("Custom skills save to your encrypted Mac vault in the desktop app.");
+      return;
+    }
+    void ipc.skillsCreate(agent, name, triggers, steps).then((s) => {
+      if (s) setSkills(s);
+      const msg = `Saved skill "${name.trim()}".`;
+      setName("");
+      setTriggers("");
+      setSteps("");
+      setAdding(false);
+      setNote(msg);
+      ctx.log("evolution", msg);
+    }).catch((e) => setErr(String(e)));
+  };
+
+  const pending = skills?.pending ?? [];
+  const active = skills?.active ?? [];
+
+  return (
+    <Card title="Acquired skills" icon="spark" meta={<Tag kind={on ? "live" : "off"}>{on ? `${active.length} active` : "Off"}</Tag>} wide>
+      <label className="inline-switch">Suggest reusable skills automatically (on this Mac)
+        <Toggle on={on} disabled={!ctx.perms || ctx.perms.stopped} onChange={(v) => set("AutomaticSkillAcquisition", v)} label="Suggest reusable skills automatically" />
+      </label>
+      <p className="muted small">Every few messages, the brain on this Mac can propose a repeatable workflow or domain skill you taught them. Proposals wait here until you approve them, or you can teach a skill manually.</p>
+
+      {pending.length > 0 && (
+        <>
+          <h4 className="section-h">Pending approval</h4>
+          <ul className="list suggestion-list">
+            {[...pending].reverse().map((p) => (
+              <li key={p.id}>
+                <Tag kind="partial">{p.agent === "both" ? "Both" : p.agent}</Tag>
+                <div className="sug-copy">
+                  <b>{p.name}</b>
+                  <small>{p.steps}{p.triggers.length > 0 ? ` · triggers: ${p.triggers.join(", ")}` : " · general"}</small>
+                </div>
+                <button className="primary-btn" onClick={() => approve(p.id, p.name)}>Approve skill</button>
+                <button className="icon-btn" aria-label={`Dismiss skill: ${p.name}`} onClick={() => dismiss(p.id, p.name)}><Icon name="x" size={12} /></button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      <div className="skills-head">
+        <h4 className="section-h">Active skills ({active.length})</h4>
+        <button type="button" className="secondary" onClick={() => { setAdding((v) => !v); setErr(""); }}>
+          <Icon name={adding ? "x" : "plus"} size={13} />{adding ? "Close form" : "Teach a skill"}
+        </button>
+      </div>
+
+      {adding && (
+        <form className="routine-form skill-form" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+          <div className="seg" role="radiogroup" aria-label="Skill applies to">
+            <button type="button" role="radio" aria-checked={agent === "both"} className={agent === "both" ? "on" : ""} onClick={() => setAgent("both")}>Sharee &amp; Nexa</button>
+            <button type="button" role="radio" aria-checked={agent === "Sharee"} className={agent === "Sharee" ? "on" : ""} onClick={() => setAgent("Sharee")}>Sharee</button>
+            <button type="button" role="radio" aria-checked={agent === "Nexa"} className={agent === "Nexa" ? "on" : ""} onClick={() => setAgent("Nexa")}>Nexa</button>
+          </div>
+          <input className="field" value={name} onChange={(e) => setName(e.target.value)} maxLength={60}
+            placeholder="Skill name (e.g. Rust PR Checklist)" aria-label="Skill name" />
+          <input className="field" value={triggers} onChange={(e) => setTriggers(e.target.value)} maxLength={120}
+            placeholder="Trigger keywords, comma-separated (leave blank for general)" aria-label="Trigger keywords" />
+          <textarea className="field skill-steps" value={steps} onChange={(e) => setSteps(e.target.value)} maxLength={320}
+            placeholder="Concise steps Sharee or Nexa should follow when this skill applies…" aria-label="Skill steps" />
+          <div className="row-actions">
+            <button className="primary-btn" type="submit" disabled={name.trim().length < 3 || steps.trim().length < 10}>Save skill</button>
+          </div>
+        </form>
+      )}
+
+      {skills === null ? null : active.length === 0
+        ? <p className="muted">{inDesktop() ? (on ? "No active skills yet. Talk with them or click Teach a skill." : "No active skills yet. Turn Skill acquisition on above or teach one manually.") : "Acquired skills live in your Mac vault in the desktop app."}</p>
+        : (
+          <ul className="routine-list skill-list">
+            {[...active].reverse().map((s) => (
+              <li key={s.id} className={s.enabled ? undefined : "off"}>
+                <Icon name="spark" size={15} />
+                <div>
+                  <b>{s.name}</b>
+                  <small>{s.agent === "both" ? "Sharee & Nexa" : s.agent} · {s.triggers.length > 0 ? `triggers: ${s.triggers.join(", ")}` : "general"} · {s.steps}</small>
+                </div>
+                <Tag kind={s.source === "learned" ? "live" : "partial"}>{s.source === "learned" ? "Learned" : "Custom"}</Tag>
+                <Toggle on={s.enabled} onChange={(v) => toggle(s.id, v)} label={`${s.name} enabled`} />
+                <button className="icon-btn" aria-label={`Delete skill: ${s.name}`} onClick={() => remove(s.id, s.name)}><Icon name="x" size={12} /></button>
+              </li>
+            ))}
+          </ul>
+        )}
+      {err && <p className="small skill-err" role="alert">{err}</p>}
+      {note && <p className="small sug-note" role="status">{note}</p>}
+    </Card>
+  );
+}
+
 function EvolutionScreen({ ctx }: { ctx: ScreenCtx }) {
   const { granted } = usePerm(ctx);
   const plan: [string, string, string][] = [
     ["M35", "Personality evolution", "Started: gentle style proposals from how you talk (approved above or edited in Personality Studio)."],
     ["M36", "Behavioural learning", "Started: notes lasting facts and proposes recurring routines for Activity Center. Next: unspoken pattern detection."],
-    ["M37", "Skill acquisition", "New abilities added as skills you approve."],
+    ["M37", "Skill acquisition", "Started: on-device skill proposals & manual skills applied quietly once approved. Next: multi-step tool skills."],
     ["M38", "Mutual learning", "Sharee and Nexa learn from each other's strengths."],
     ["M39", "Local fine-tuning", "The brain on this Mac adapted to you, privately."],
   ];
@@ -386,6 +555,7 @@ function EvolutionScreen({ ctx }: { ctx: ScreenCtx }) {
     <Page id="evolution">
       <div className="page-grid">
         <LearnedCard ctx={ctx} />
+        <SkillsCard ctx={ctx} />
         <Card title="Learning today" icon="evolution" meta={<Tag kind="live">Active</Tag>} wide>
           <ul className="checks">
             <li><Icon name="check" size={14} />Remember what you ask them to ("remember that …"), always.</li>
@@ -394,13 +564,13 @@ function EvolutionScreen({ ctx }: { ctx: ScreenCtx }) {
             <li><Icon name="check" size={14} />Fold old notes into a few short ones once an area passes 60 notes (brain on this Mac only).</li>
             <li><Icon name="check" size={14} />Nexa keeps her own notes of conversations she listens to.</li>
             <li><Icon name="check" size={14} />Note lasting things about you and propose routines or style tweaks when learning is on ({granted("AutomaticMemoryLearning") ? "on" : "off now"}).</li>
+            <li><Icon name="check" size={14} />Propose reusable workflow skills on this Mac when Skill acquisition is on ({granted("AutomaticSkillAcquisition") ? "on" : "off now"}), and apply approved skills automatically.</li>
           </ul>
         </Card>
         <Card title="Coming next" icon="target" meta={<Tag kind="planned">Planned</Tag>} wide>
           <table className="plan-table"><tbody>
             {plan.map(([m, t, d]) => <tr key={m}><td className="mono">{m}</td><td><b>{t}</b></td><td className="muted">{d}</td></tr>)}
           </tbody></table>
-          <p className="muted small">Skill acquisition is {granted("AutomaticSkillAcquisition") ? "on" : "off"} in Privacy & Permissions; nothing uses it until M37 ships.</p>
         </Card>
       </div>
     </Page>

@@ -471,9 +471,15 @@ pub async fn agent_reply(
         .map_err(|e| format!("reply worker failed: {e}"))?
 }
 
-/// The user's Personality Studio settings and, while Computer automation is
-/// on, the instruction to propose an ACTION line, ahead of what is recalled.
-fn with_custom(state: &AppState, agent: &str, memory: Option<String>) -> Option<String> {
+/// The user's Personality Studio settings, active acquired skills, and, while
+/// Computer automation is on, the instruction to propose an ACTION line, ahead
+/// of what is recalled.
+fn with_custom(
+    state: &AppState,
+    agent: &str,
+    user_text: &str,
+    memory: Option<String>,
+) -> Option<String> {
     let style = state
         .memory
         .lock()
@@ -496,6 +502,9 @@ fn with_custom(state: &AppState, agent: &str, memory: Option<String>) -> Option<
     }
     if let Some(l) = crate::learn::prompt_section(state) {
         out.push_str(&l);
+    }
+    if let Some(s) = crate::skills::prompt_section(state, agent, user_text) {
+        out.push_str(&s);
     }
     if let Some(m) = memory {
         out.push_str(&m);
@@ -538,7 +547,12 @@ fn reply_blocking(
         }
         None => Vec::new(),
     };
-    let section = with_custom(&state, agent, crate::recall::memory_section(&remembered));
+    let section = with_custom(
+        &state,
+        agent,
+        &user_text,
+        crate::recall::memory_section(&remembered),
+    );
 
     let local_ready = st.local.installed && st.local.supported;
     let keyed: Vec<&str> = st
