@@ -30,6 +30,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run build:web
       - run: npm test
+      - run: npm run eval
 
   macos:
     name: macOS app (Apple Silicon)
