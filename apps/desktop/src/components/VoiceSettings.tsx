@@ -2,9 +2,27 @@ import { useEffect, useState } from "react";
 import { Icon } from "./Icon";
 import { engineVoiceFor, type Agent, type VoiceEngine, type VoicePrefs } from "../lib/voice";
 import { pickLocale } from "../lib/listen";
-import { ipc, type ListenStatus, type VoiceOption, type VoiceStatus } from "../lib/ipc";
+import { ipc, type ListenStatus, type LocalVoiceProgress, type VoiceOption, type VoiceStatus } from "../lib/ipc";
+
+const LOCAL_FALLBACK_VOICES: VoiceOption[] = [
+  { id: "M4", label: "Armaan · young, calm & gentle" },
+  { id: "M3", label: "Zain · warm & poised" },
+  { id: "M1", label: "Rayan · clear & balanced" },
+  { id: "M5", label: "Ayan · relaxed & soft" },
+  { id: "M2", label: "Omar · steady baritone" },
+  { id: "F1", label: "Noor · young, soft & gentle" },
+  { id: "F3", label: "Alya · warm & graceful" },
+  { id: "F4", label: "Zara · bright & warm" },
+  { id: "F2", label: "Hana · light & calm" },
+  { id: "F5", label: "Maya · poised & gentle" },
+];
 
 const ENGINES: { id: VoiceEngine; title: string; note: string }[] = [
+  {
+    id: "local",
+    title: "On-device human voice · Offline (Windows & Mac)",
+    note: "Young, soft, natural voices in English and Urdu running locally on your CPU (~404 MB one-time pack, ~560 MB RAM, no API key required).",
+  },
   { id: "elevenlabs", title: "ElevenLabs · your key", note: "Young, lifelike voices in English and Urdu (Eleven v4 Turbo), including the ones in your voice library. Replies' text goes to ElevenLabs." },
   { id: "openai", title: "OpenAI · your key", note: "Natural, expressive voices (gpt-4o-mini-tts). Replies' text goes to OpenAI." },
 ];
@@ -48,6 +66,8 @@ export function VoiceSettings({
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [elevenVoices, setElevenVoices] = useState<VoiceOption[]>([]);
+  const [downloading, setDownloading] = useState(false);
+  const [progress, setProgress] = useState<LocalVoiceProgress | null>(null);
   useEffect(() => {
     if (prefs.engine !== "elevenlabs" || !status?.elevenlabs.available) return;
     void ipc.voiceElevenlabsVoices().then((v) => {
@@ -94,13 +114,54 @@ export function VoiceSettings({
         <div className="engine-list" role="radiogroup" aria-label="Voices">
           {ENGINES.map(({ id, title, note }) => {
             const st = status?.[id];
+            const isLocal = id === "local";
+            const localPct = progress && progress.totalBytes > 0
+              ? Math.min(100, Math.round((progress.doneBytes / progress.totalBytes) * 100))
+              : 0;
             return (
               <label key={id} className={`brain-card ${prefs.engine === id ? "on" : ""}`}>
                 <input type="radio" name="voice-engine" checked={prefs.engine === id} onChange={() => set({ engine: id })} />
                 <div>
-                  <b>{title}{st?.available && <span className="key-tag">Key saved</span>}</b>
+                  <b>
+                    {title}
+                    {st?.available && <span className="key-tag">{isLocal ? "Ready offline" : "Key saved"}</span>}
+                  </b>
                   <small>{note}</small>
-                  {prefs.engine === id && (
+                  {isLocal && prefs.engine === "local" && (
+                    <div className="brain-row">
+                      {!st?.available ? (
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={downloading}
+                          onClick={() => {
+                            setError(null);
+                            setDownloading(true);
+                            void ipc.voiceSetupLocal((p) => setProgress(p))
+                              .then((s) => { if (s) onStatus(s); })
+                              .catch((e) => setError(String(e)))
+                              .finally(() => { setDownloading(false); setProgress(null); });
+                          }}
+                        >
+                          {downloading ? `Downloading… ${localPct}%` : "Download Offline Voice (~404 MB)"}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="ghost"
+                          onClick={() => {
+                            setError(null);
+                            void ipc.voiceRemoveLocal()
+                              .then((s) => { if (s) onStatus(s); })
+                              .catch((e) => setError(String(e)));
+                          }}
+                        >
+                          Remove pack
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {!isLocal && prefs.engine === id && (
                     <div className="brain-row">
                       <input type="password" autoComplete="off" spellCheck={false} aria-label={`${title} API key`}
                         placeholder={st?.available ? "Replace key…" : id === "openai" ? "Paste OpenAI key (or add it in Intelligence)" : "Paste ElevenLabs key"}
@@ -110,7 +171,13 @@ export function VoiceSettings({
                       {id === "elevenlabs" && st?.available && <button className="ghost" onClick={() => void ipc.voiceClearKey("elevenlabs").then((s) => s && onStatus(s))}>Remove</button>}
                     </div>
                   )}
-                  {prefs.engine === id && !st?.available && <small className="warn">Until a key is saved, Sharee and Nexa answer in text only.</small>}
+                  {prefs.engine === id && !st?.available && !downloading && (
+                    <small className="warn">
+                      {isLocal
+                        ? "Download the compact voice pack once (~404 MB) to hear Sharee and Nexa offline."
+                        : "Until a key is saved, Sharee and Nexa answer in text only."}
+                    </small>
+                  )}
                 </div>
               </label>
             );
@@ -119,7 +186,12 @@ export function VoiceSettings({
         {error && <p className="chat-error" role="alert">{error}</p>}
         {(["Sharee", "Nexa"] as Agent[]).map((agent) => {
           const engine = prefs.engine;
-          const list = engine === "elevenlabs" ? elevenVoices : (status?.[engine].voices ?? []);
+          const list =
+            engine === "elevenlabs"
+              ? elevenVoices
+              : engine === "local"
+                ? (status?.local.voices?.length ? status.local.voices : LOCAL_FALLBACK_VOICES)
+                : (status?.[engine].voices ?? []);
           const value = engineVoiceFor(prefs, engine, agent);
           const ready = !!status?.[engine].available;
           return (
@@ -144,7 +216,9 @@ export function VoiceSettings({
           <small>{prefs.rate.toFixed(2)}×</small>
         </div>
         <small className="muted">
-          {`Only the text of each reply is sent to ${prefs.engine === "openai" ? "OpenAI" : "ElevenLabs"}, which charges for it on your account. The key stays in your Keychain. Without internet, a key or credits, they answer in text only.`}
+          {prefs.engine === "local"
+            ? "Everything runs offline on your CPU across Windows and macOS (~560 MB peak RAM). Zero reply text leaves your device."
+            : `Only the text of each reply is sent to ${prefs.engine === "openai" ? "OpenAI" : "ElevenLabs"}, which charges for it on your account. The key stays in your Keychain. Without internet, a key or credits, they answer in text only.`}
         </small>
 
         <h4 className="intel-h">Conversation</h4>

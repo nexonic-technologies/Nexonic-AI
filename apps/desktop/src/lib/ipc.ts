@@ -364,7 +364,7 @@ export interface FoundFile {
   name: string;
   folder: string;
 }
-/** Voices: the user's own ElevenLabs / OpenAI key. */
+/** Voices: on-device Supertonic 3 plus the user's own ElevenLabs / OpenAI key. */
 export interface VoiceOption {
   id: string;
   label: string;
@@ -374,7 +374,19 @@ export interface VoiceEngineStatus {
   reason: string | null;
   voices: VoiceOption[];
 }
+export interface LocalEngineStatus extends VoiceEngineStatus {
+  downloaded: boolean;
+  downloading: boolean;
+  estimatedBytes: number;
+}
+export interface LocalVoiceProgress {
+  stage: string;
+  file: string;
+  doneBytes: number;
+  totalBytes: number;
+}
 export interface VoiceStatus {
+  local: LocalEngineStatus;
   elevenlabs: VoiceEngineStatus;
   openai: VoiceEngineStatus;
 }
@@ -568,7 +580,14 @@ export const ipc = {
   /** One clip, or every clip of that character when `kind` is omitted. */
   avatarRestore: (agent: "sharee" | "nexa", kind?: AvatarKind) => call<void>("avatar_restore", { agent, kind: kind ?? null }),
   voiceStatus: () => call<VoiceStatus>("voice_status"),
-  /** One sentence as MP3 audio from the cloud voice. */
+  /** Downloads the compact (~404 MB) Supertonic 3 ONNX files into app data. */
+  voiceSetupLocal: (onEvent: (e: LocalVoiceProgress) => void) => {
+    const channel = new Channel<LocalVoiceProgress>();
+    channel.onmessage = onEvent;
+    return call<VoiceStatus>("voice_setup_local", { onEvent: channel });
+  },
+  voiceRemoveLocal: () => call<VoiceStatus>("voice_remove_local"),
+  /** One sentence as WAV (on-device) or MP3 (cloud) audio from the chosen engine. */
   voiceSay: (engine: string, voice: string, agent: string, text: string, speed: number) =>
     call<ArrayBuffer>("voice_say", { engine, voice, agent, text, speed }),
   voiceElevenlabsVoices: () => call<VoiceOption[]>("voice_elevenlabs_voices"),

@@ -196,7 +196,7 @@ function AgentScreen({ ctx, agent }: { ctx: ScreenCtx; agent: Agent }) {
           <p className="muted">{p.speaks}</p>
           <dl className="facts">
             <dt>Brain</dt><dd>{ctx.brain?.ready ? ctx.brainName : "No brain chosen yet"}</dd>
-            <dt>Voice</dt><dd>{voiceReady ? (engine === "openai" ? "OpenAI voice" : "ElevenLabs voice") : "Text only · add a voice key in Voice Studio"}</dd>
+            <dt>Voice</dt><dd>{voiceReady ? (engine === "local" ? "On-device human voice" : engine === "openai" ? "OpenAI voice" : "ElevenLabs voice") : "Text only · set up voice in Voice Studio"}</dd>
             {agent === "Nexa" && <><dt>Joins in</dt><dd>{granted("InterAgentCommunication") ? "Yes, when she has her own view" : "Off · turn on in Personality Studio"}</dd></>}
           </dl>
         </div>
@@ -1602,7 +1602,7 @@ function OnboardingScreen({ ctx }: { ctx: ScreenCtx }) {
   const { granted } = usePerm(ctx);
   const steps: { title: string; text: string; done: boolean; go: () => void; action: string }[] = [
     { title: "Choose a brain", text: "The free brain on this Mac works offline; OpenRouter free models or your own keys add cloud brains.", done: !!ctx.brain?.ready, go: () => ctx.go("intelligence"), action: "Intelligence" },
-    { title: "Give them voices", text: "Paste your ElevenLabs key so Sharee and Nexa speak with their own young voices.", done: !!ctx.voiceStatus?.[ctx.voicePrefs.engine].available, go: () => ctx.go("voice"), action: "Voice Studio" },
+    { title: "Give them voices", text: "Download the compact offline human voice pack (~404 MB) or add an ElevenLabs key in Voice Studio.", done: !!ctx.voiceStatus?.[ctx.voicePrefs.engine].available, go: () => ctx.go("voice"), action: "Voice Studio" },
     { title: "Let them hear you", text: "Turn on the microphone; speech is recognised on this Mac only.", done: granted("Microphone"), go: () => ctx.go("awareness"), action: "Awareness" },
     { title: "Remember conversations", text: "Optional: they keep what you talk about, encrypted on this Mac.", done: !!ctx.memConsent, go: () => ctx.go("memory"), action: "Memory Studio" },
     { title: "Let Nexa join in", text: "Optional: Nexa adds her own view after Sharee.", done: granted("InterAgentCommunication"), go: () => ctx.go("personality"), action: "Personality" },
