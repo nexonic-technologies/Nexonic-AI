@@ -61,6 +61,17 @@ impl std::fmt::Debug for LocalEngine {
     }
 }
 
+/// Context size allocated for a single turn: avoids reserving a 16K KV buffer
+/// when the conversation fits in 2K–4K, while scaling seamlessly up to `max_ctx`.
+pub fn turn_context_size(prompt_tokens: usize, max_new: usize, max_ctx: u32) -> u32 {
+    let cap = max_ctx.max(512) as usize;
+    let needed = prompt_tokens
+        .saturating_add(max_new)
+        .saturating_add(256)
+        .next_power_of_two();
+    needed.clamp(2_048.min(cap), cap) as u32
+}
+
 /// Context size that fits the Mac: smaller on 8 GB machines.
 pub fn context_for_memory(memory_bytes: u64) -> u32 {
     const GB: u64 = 1024 * 1024 * 1024;
@@ -249,9 +260,15 @@ fn generate(
         )));
     }
 
+    let turn_ctx = turn_context_size(tokens.len(), max_new, ctx_tokens);
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get().clamp(2, 8) as i32)
+        .unwrap_or(4);
     let ctx_params = LlamaContextParams::default()
-        .with_n_ctx(NonZeroU32::new(ctx_tokens))
-        .with_n_batch(BATCH as u32);
+        .with_n_ctx(NonZeroU32::new(turn_ctx))
+        .with_n_batch(BATCH as u32)
+        .with_n_threads(threads)
+        .with_n_threads_batch(threads);
     let mut ctx = model
         .new_context(backend, ctx_params)
         .map_err(|e| fail("could not create context", &e))?;
@@ -332,6 +349,14 @@ mod tests {
         assert_eq!(context_for_memory(4 * GB), 4_096);
         assert_eq!(context_for_memory(8 * GB), 8_192);
         assert_eq!(context_for_memory(24 * GB), 16_384);
+    }
+
+    #[test]
+    fn turn_context_scales_with_conversation_length() {
+        assert_eq!(turn_context_size(300, 700, 16_384), 2_048);
+        assert_eq!(turn_context_size(1_800, 700, 16_384), 4_096);
+        assert_eq!(turn_context_size(10_000, 700, 16_384), 16_384);
+        assert_eq!(turn_context_size(2_000, 700, 4_096), 4_096);
     }
 
     #[test]

@@ -89,7 +89,7 @@ impl PersistentMemory {
 
     fn init(db: Connection, key: &[u8; 32]) -> Result<Self, MemoryError> {
         db.execute_batch(
-            "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;",
+            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-16384; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;",
         )
         .map_err(err)?;
         db.execute_batch(SCHEMA).map_err(err)?;
@@ -273,24 +273,31 @@ impl PersistentMemory {
 
     /// Stores the embedding of a record, encrypted like everything else.
     pub fn put_vector(&mut self, id: MemoryId, v: &[f32]) -> Result<(), MemoryError> {
-        let bytes: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
+        let mut bytes = Vec::with_capacity(v.len() * 4);
+        for x in v {
+            bytes.extend_from_slice(&x.to_le_bytes());
+        }
         let key = vector_key(id);
         let blob = self.seal(&bytes, format!("kv:{key}").as_bytes())?;
-        self.db
-            .execute(
+        let mut stmt = self
+            .db
+            .prepare_cached(
                 "INSERT INTO kv (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = excluded.v",
-                params![key, blob],
             )
             .map_err(err)?;
+        stmt.execute(params![key, blob]).map_err(err)?;
         Ok(())
     }
 
     /// The stored embedding of a record, if any.
     pub fn vector(&self, id: MemoryId) -> Result<Option<Vec<f32>>, MemoryError> {
         let key = vector_key(id);
-        let blob: Option<Vec<u8>> = self
+        let mut stmt = self
             .db
-            .query_row("SELECT v FROM kv WHERE k = ?1", params![key], |r| r.get(0))
+            .prepare_cached("SELECT v FROM kv WHERE k = ?1")
+            .map_err(err)?;
+        let blob: Option<Vec<u8>> = stmt
+            .query_row(params![key], |r| r.get(0))
             .optional()
             .map_err(err)?;
         let Some(b) = blob else { return Ok(None) };
@@ -328,19 +335,23 @@ impl PersistentMemory {
     /// Encrypted key/value storage for small app state (e.g. the focus list).
     pub fn put(&mut self, key: &str, value: &str) -> Result<(), MemoryError> {
         let blob = self.seal(value.as_bytes(), format!("kv:{key}").as_bytes())?;
-        self.db
-            .execute(
+        let mut stmt = self
+            .db
+            .prepare_cached(
                 "INSERT INTO kv (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = excluded.v",
-                params![key, blob],
             )
             .map_err(err)?;
+        stmt.execute(params![key, blob]).map_err(err)?;
         Ok(())
     }
 
     pub fn get_value(&self, key: &str) -> Result<Option<String>, MemoryError> {
-        let blob: Option<Vec<u8>> = self
+        let mut stmt = self
             .db
-            .query_row("SELECT v FROM kv WHERE k = ?1", params![key], |r| r.get(0))
+            .prepare_cached("SELECT v FROM kv WHERE k = ?1")
+            .map_err(err)?;
+        let blob: Option<Vec<u8>> = stmt
+            .query_row(params![key], |r| r.get(0))
             .optional()
             .map_err(err)?;
         match blob {

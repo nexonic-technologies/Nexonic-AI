@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ort::environment::Environment;
+use ort::session::builder::GraphOptimizationLevel;
 use ort::session::Session;
 use ort::value::Tensor;
 use serde::{Deserialize, Serialize};
@@ -365,6 +366,10 @@ impl SupertonicEngine {
         let load_session = |file: &str| -> Result<Session, String> {
             let mut builder = Session::builder(&env)
                 .map_err(|e| format!("session builder failed: {e}"))?
+                .with_optimization_level(GraphOptimizationLevel::All)
+                .map_err(|e| format!("session optimization setup failed: {e}"))?
+                .with_inter_threads(1)
+                .map_err(|e| format!("session inter-thread setup failed: {e}"))?
                 .with_intra_threads(threads)
                 .map_err(|e| format!("session thread setup failed: {e}"))?;
             builder
