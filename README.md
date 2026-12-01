@@ -80,4 +80,4 @@ Nexonic AI is licensed under the [GNU Affero General Public License v3.0](LICENS
 
 - **Local Reasoning:** [Qwen3.5 2B](https://huggingface.co/Qwen/Qwen.5-2B) (`Apache-2.0`, Q4_K_M GGUF) via `llama.cpp` (`MIT`). Downloaded & SHA-256 verified during release builds in CI.
 - **Semantic Memory Recall:** `multilingual-E5-small` (`MIT`, Q8_0 GGUF) converted cleanly from pinned revision and SHA-256 verified in CI.
-- **Offline Human Voice:** `Supertonic 3` (`MIT`, ONNX) optional in-app download (`~404 MB`) running on CPU across macOS and Windows.
+- **Offline Human Voice:** `Supertonic 3` ONNX model weights (`OpenRAIL-M`, optional `~404 MB` in-app download) executed locally via open-source `ort` runtime (`Apache-2.0`/`MIT`) on CPU across macOS and Windows.
