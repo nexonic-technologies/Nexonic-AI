@@ -69,13 +69,18 @@ test("model bundle config includes required runtime artifacts and excludes remov
 
 test("packaging and CI verification shell scripts pass bash syntax validation", () => {
   for (const rel of [
+    "README.md",
+    "docs/EVALUATION.md",
+    "docs/WINDOWS_ROADMAP.md",
+    "docs/MILESTONES.md",
+    "docs/IMPLEMENTATION_STATUS.md",
     "scripts/verify-dmg.sh",
     "scripts/build-helpers.sh",
     "scripts/build-embed-model.sh",
     "scripts/owner-policy.sh",
   ]) {
     const abs = resolve(ROOT, rel);
-    assert.ok(existsSync(abs), `Missing script: ${rel}`);
-    execFileSync("bash", ["-n", abs]);
+    assert.ok(existsSync(abs), `Missing file: ${rel}`);
+    if (rel.endsWith(".sh")) execFileSync("bash", ["-n", abs]);
   }
 });

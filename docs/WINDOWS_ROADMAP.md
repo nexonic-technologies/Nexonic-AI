@@ -1,0 +1,35 @@
+# Windows 10/11 Engineering Roadmap (M50)
+
+Nexonic AI currently ships first on Apple Silicon macOS. Because the UI (`React + TypeScript + Three.js`), security crates (`permissions`, `memory-engine`, `model-router`), and offline speech engine (`Supertonic 3` CPU ONNX) are already cross-platform, bringing Nexonic AI to Windows focuses on platform-native OS integrations and smooth performance on **4 GB and 8 GB RAM laptops**.
+
+---
+
+## 1. Already Cross-Platform (Ready to Reuse)
+
+- **Interface & Rendering:** `apps/desktop/src/` runs unmodified inside Tauri 2 on Microsoft Edge **WebView2**.
+- **Core Rust Crates:** `nexonic-permissions`, `nexonic-memory-engine` (`rusqlite` + `XChaCha20-Poly1305` + `WAL`), and `nexonic-model-router` (OpenRouter / BYOK + `llama.cpp` backend) compile cross-platform (`rust.yml` already verifies non-macOS crates on `ubuntu-latest`).
+- **Offline Human Voices:** `src-tauri/src/supertonic.rs` (`ort` CPU ONNX) + `speech_prep.rs` require zero Apple frameworks (`~404 MB` pack, `~566 MB` peak RSS, `M4` Sharee & `F1` Nexa English/Urdu presets).
+
+---
+
+## 2. Windows-Specific Milestones Before General Release
+
+| Component | macOS Implementation (Current) | Windows Target Implementation | Priority |
+|---|---|---|---|
+| **Master Key & Secret Vault** | macOS Keychain (`security-framework`) | Windows Credential Manager (`CredWriteW` / `CredReadW` via `windows` crate) + DPAPI key protection | P0 |
+| **Database File ACLs** | POSIX `0600` (`chmod`) in `persist.rs` & `hardening.rs` | NTFS owner-only DACL (strip inherited ACEs, grant current user SID `GENERIC_ALL`) | P0 |
+| **Low-RAM Local Brain Tiers** | `Qwen3.5 2B Q4_K_M` (`16K` -> `2K` KV) on `8–16+ GB` Unified Memory | **8 GB+ RAM:** `Qwen3.5 2B Q4_K_M` (`4K` KV cap, Vulkan/DirectML/CPU AVX2); **4 GB RAM:** `0.8B–1.5B` quantized fallback or OpenRouter free-pool auto-route with zero swap thrash | P0 |
+| **Speech Recognition (`listen.rs`)** | `nexonic-listen` Swift binary (`SFSpeechRecognizer`) | Embedded CPU `whisper.cpp` (`tiny`/`base` quantized) + WASAPI microphone capture with live RMS levels | P1 |
+| **Screen & Document Reading (`see.rs`, `context.rs`)** | `nexonic-see` Swift binary (ScreenCaptureKit + Apple Vision + PDFKit) | Windows Graphics Capture / DXGI + `Windows.Media.Ocr` WinRT APIs + pure-Rust PDF/DOCX extraction (`pdf-extract` / `zip` + XML) | P1 |
+| **Computer Control (`computer.rs`)** | AppleScript / Accessibility `AXUIElement` + `CGEvent` | `ShellExecuteW` + Windows UI Automation (`IUIAutomation`) + `SendInput` (preserving user-per-step confirmation & emergency stop) | P1 |
+| **Installer, Signing & Updates** | `.app` + mounted `.dmg` verification (`scripts/verify-dmg.sh`) | Tauri NSIS `.exe` & WiX `.msi` on `windows-latest`, Authenticode EV signing, `SHA256SUMS.txt` verification, Win32 AppUserModelID toast notifications | P2 |
+
+---
+
+## 3. Target Hardware Budgets (Windows)
+
+| Device Profile | Local Model Tier | Offline Voice (`Supertonic 3`) | Peak App + Model RAM Target |
+|---|---|---|---|
+| **4 GB RAM Laptop** | Cloud free pool (`OpenRouter`) default + optional `0.8B–1.5B Q4` (`2K` KV) | Enabled (`~566 MB` RSS on CPU) | `<= 1.8 GB` total working set |
+| **8 GB RAM Laptop** | `Qwen3.5 2B Q4_K_M` (`4K` max KV, dynamic turn sizing) | Enabled (`~566 MB` RSS on CPU) | `<= 3.2 GB` total working set |
+| **16 GB+ / GPU PC** | `Qwen3.5 2B–4B` (Vulkan / CUDA offload, `8K–16K` KV) | Enabled | `<= 4.5 GB` total working set |
