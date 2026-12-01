@@ -119,21 +119,7 @@ jobs:
       - name: Build app and DMG (ad-hoc signed, models inside)
         run: npm run tauri -- build --target aarch64-apple-darwin --config src-tauri/tauri.model.conf.json
       - name: Verify bundle and write checksums
-        run: |
-          B=target/aarch64-apple-darwin/release/bundle
-          APP="$B/macos/Nexonic AI.app"
-          test -d "$APP"
-          codesign --verify --deep --strict "$APP" && echo "codesign: valid (ad-hoc)"
-          plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist" | grep -qx com.nexonictechnologies.ai
-          lipo -archs "$APP/Contents/MacOS/"* | tee /dev/stderr | grep -q arm64
-          test -f "$APP/Contents/Resources/models/qwen3.5-2b-q4_k_m.gguf" && echo "model: bundled"
-          test -f "$APP/Contents/Resources/models/multilingual-e5-small-q8_0.gguf" && echo "embedding model: bundled"
-          test -x "$APP/Contents/Resources/helpers/nexonic-listen" && echo "listening helper: bundled"
-          test -x "$APP/Contents/Resources/helpers/nexonic-see" && echo "screen helper: bundled"
-          test -x "$APP/Contents/Resources/helpers/nexonic-avatar" && echo "avatar helper: bundled"
-          test ! -e "$APP/Contents/Resources/helpers/nexonic-voice" && echo "no on-Mac voice (removed 29 Nov)"
-          ls "$B"/dmg/*.dmg
-          (cd "$B/dmg" && shasum -a 256 *.dmg | tee SHA256SUMS.txt)
+        run: bash scripts/verify-dmg.sh target/aarch64-apple-darwin/release/bundle
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nexonic-ai-macos-arm64
