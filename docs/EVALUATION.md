@@ -27,6 +27,6 @@ npm run eval
 
 # 2. Run Rust quantitative evaluation suites
 cargo test -p nexonic-memory-engine --test eval_suite -- --nocapture
-cargo test -p nexonic-model-router --test eval_suite -- --nocapture
+cargo test -p nexonic-model-router --features local --test eval_suite -- --nocapture
 cargo test -p nexonic-ai-desktop --lib eval::tests -- --nocapture
 ```

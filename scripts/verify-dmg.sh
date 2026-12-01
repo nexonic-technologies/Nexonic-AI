@@ -13,7 +13,8 @@ EMBED_SHA="64e9d486b70249537ee391c10bed279e975284006fd574bb0aadd01392cf945f"
 verify_app_bundle() {
   local target_app="$1"
   test -d "$target_app"
-  codesign --verify --deep --strict "$target_app" && echo "codesign: valid ($target_app)"
+  codesign --verify --deep --strict "$target_app"
+  echo "codesign: valid ($target_app)"
 
   local bid bver
   bid="$(plutil -extract CFBundleIdentifier raw "$target_app/Contents/Info.plist")"
@@ -60,7 +61,10 @@ for dmg in "${DMGS[@]}"; do
   ATTACHED="$MNT"
 
   verify_app_bundle "$MNT/Nexonic AI.app"
-  [ -L "$MNT/Applications" ] || [ -d "$MNT/Applications" ] || { echo "DMG missing Applications drop link" >&2; exit 1; }
+  [ -L "$MNT/Applications" ] && [ "$(readlink "$MNT/Applications")" = "/Applications" ] || {
+    echo "DMG Applications link invalid or missing" >&2
+    exit 1
+  }
 
   hdiutil detach "$ATTACHED" -quiet
   ATTACHED=""

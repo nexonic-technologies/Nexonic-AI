@@ -64,14 +64,18 @@ const results: EvalRow[] = [];
 
 // 2. Bilingual Voice Speech Prep & Sentence Streaming (EN + Urdu)
 {
-  const raw = "First point `npm test`. دوسری بات شیری کے لیے؟ ثالث نقطہ شیری کے ساتھ۔ Tail";
-  const [sents, rest] = takeSentences(speakable(raw));
-  const ok = sents.length === 3 && rest === "Tail" && withDefaults({ engine: "system" as unknown as "local" }).engine === "local";
+  const raw = "First **point** `npm test` [docs](https://example.com). دوسری بات شیری کے لیے؟ ثالث نقطہ شیری کے ساتھ۔ Tail";
+  const cleaned = speakable(raw);
+  const [sents, rest] = takeSentences(cleaned);
+  const expectedSents = ["First point npm test docs.", "دوسری بات شیری کے لیے؟", "ثالث نقطہ شیری کے ساتھ۔"];
+  const sanitized = !cleaned.includes("https://") && !cleaned.includes("`") && !cleaned.includes("**") && !cleaned.includes("[docs]");
+  const exactSegments = JSON.stringify(sents) === JSON.stringify(expectedSents);
+  const ok = exactSegments && sanitized && rest === "Tail" && withDefaults({ engine: "system" as unknown as "local" }).engine === "local";
   results.push({
     pillar: "Voice Streaming",
-    metric: "EN/Urdu sentence segmentation + pref upgrade",
-    measured: `${sents.length} segments`,
-    target: "3 segments",
+    metric: "EN/Urdu sentence segmentation + speech sanitization + pref upgrade",
+    measured: `${sents.length} segments (sanitized=${sanitized})`,
+    target: "3 clean segments",
     pass: ok,
   });
 }
