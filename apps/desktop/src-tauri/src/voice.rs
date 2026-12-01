@@ -1,20 +1,22 @@
-//! Lifelike voices for Sharee and Nexa, with the user's own key.
+//! Lifelike human voices for Sharee and Nexa: on-device Supertonic 3 (cross-platform CPU ONNX)
+//! plus optional ElevenLabs (Eleven v4 Turbo) or OpenAI text-to-speech.
 //!
-//! ElevenLabs (Eleven v4 Turbo, English and Urdu) or OpenAI text-to-speech.
-//! Only the reply's text is sent to the provider the user chose; keys live in
-//! the macOS Keychain (OpenAI reuses the brain's key). There is no on-Mac
-//! fallback voice (owner 29 Nov: the robotic ones were removed); without a
-//! key, internet or credits Sharee and Nexa answer in text only.
+//! Only the reply's text is sent when a cloud engine is selected; with the
+//! on-device engine, synthesis happens completely locally on Windows and macOS
+//! with ~560 MB peak RAM and zero network calls once weights (~404 MB) are present.
 //!
 //! The interface plays the audio, so the waveform and the talking clip follow
 //! the real sound.
 
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::ipc::Response;
+use tauri::ipc::{Channel, Response};
+use tauri::{AppHandle, Manager};
 
 use crate::keychain;
+use crate::supertonic::{self, LocalVoiceProgress, VoiceState};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -33,7 +35,19 @@ pub struct EngineStatus {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LocalEngineStatus {
+    pub available: bool,
+    pub downloaded: bool,
+    pub downloading: bool,
+    pub estimated_bytes: u64,
+    pub reason: Option<String>,
+    pub voices: Vec<VoiceOption>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct VoiceStatus {
+    pub local: LocalEngineStatus,
     pub elevenlabs: EngineStatus,
     pub openai: EngineStatus,
 }
@@ -186,8 +200,7 @@ fn has_key(provider: &str) -> bool {
         .is_some()
 }
 
-#[tauri::command]
-pub fn voice_status() -> VoiceStatus {
+fn build_voice_status(app: &AppHandle) -> VoiceStatus {
     let key_status = |provider: &str, voices: Vec<VoiceOption>| {
         let ok = has_key(provider);
         EngineStatus {
@@ -196,7 +209,28 @@ pub fn voice_status() -> VoiceStatus {
             voices,
         }
     };
+    let downloaded = supertonic::find_ready_dir(app).is_some();
+    let downloading = app
+        .try_state::<VoiceState>()
+        .is_some_and(|s| s.downloading.load(Ordering::SeqCst));
+    let local_voices = supertonic::PRESET_VOICES
+        .iter()
+        .map(|(id, label)| VoiceOption {
+            id: (*id).into(),
+            label: (*label).into(),
+        })
+        .collect();
     VoiceStatus {
+        local: LocalEngineStatus {
+            available: downloaded,
+            downloaded,
+            downloading,
+            estimated_bytes: supertonic::estimated_bytes(),
+            reason: (!downloaded).then(|| {
+                "Download the compact on-device voice pack (~404 MB) to speak offline.".into()
+            }),
+            voices: local_voices,
+        },
         elevenlabs: key_status(ELEVENLABS, Vec::new()),
         openai: key_status(
             OPENAI,
@@ -209,6 +243,36 @@ pub fn voice_status() -> VoiceStatus {
                 .collect(),
         ),
     }
+}
+
+#[tauri::command]
+pub fn voice_status(app: AppHandle) -> VoiceStatus {
+    build_voice_status(&app)
+}
+
+#[tauri::command]
+pub async fn voice_setup_local(
+    app: AppHandle,
+    on_event: Channel<LocalVoiceProgress>,
+) -> Result<VoiceStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<VoiceState>();
+        supertonic::download_model(&app, &state, &on_event)?;
+        Ok(build_voice_status(&app))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn voice_remove_local(app: AppHandle) -> Result<VoiceStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<VoiceState>();
+        supertonic::remove_managed_model(&app, &state)?;
+        Ok(build_voice_status(&app))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The voices in the user's ElevenLabs library (needs their key).
@@ -262,7 +326,11 @@ pub async fn voice_elevenlabs_voices() -> Result<Vec<VoiceOption>, String> {
 
 /// Saves the ElevenLabs key in the Keychain (OpenAI uses the brain's key).
 #[tauri::command]
-pub fn voice_save_key(provider: String, key: String) -> Result<VoiceStatus, String> {
+pub fn voice_save_key(
+    app: AppHandle,
+    provider: String,
+    key: String,
+) -> Result<VoiceStatus, String> {
     if provider != ELEVENLABS && provider != OPENAI {
         return Err(format!("unknown voice provider: {provider}"));
     }
@@ -271,23 +339,24 @@ pub fn voice_save_key(provider: String, key: String) -> Result<VoiceStatus, Stri
         return Err("that does not look like an API key".into());
     }
     keychain::save_provider_key(&provider, &key)?;
-    Ok(voice_status())
+    Ok(build_voice_status(&app))
 }
 
 #[tauri::command]
-pub fn voice_clear_key(provider: String) -> Result<VoiceStatus, String> {
+pub fn voice_clear_key(app: AppHandle, provider: String) -> Result<VoiceStatus, String> {
     if provider != ELEVENLABS {
         return Err(
             "Only the ElevenLabs key is managed here; the OpenAI key is in Intelligence.".into(),
         );
     }
     keychain::delete_provider_key(&provider)?;
-    Ok(voice_status())
+    Ok(build_voice_status(&app))
 }
 
-/// One sentence, spoken: MP3 bytes from the chosen provider.
+/// One sentence, spoken: WAV (on-device) or MP3 (cloud) bytes from the chosen engine.
 #[tauri::command]
 pub async fn voice_say(
+    app: AppHandle,
     engine: String,
     voice: String,
     agent: String,
@@ -300,6 +369,10 @@ pub async fn voice_say(
     }
     let bytes = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<u8>, String> {
         match engine.as_str() {
+            "local" => {
+                let state = app.state::<VoiceState>();
+                supertonic::synthesize(&app, &state, &voice, &agent, &text, speed)
+            }
             "elevenlabs" => {
                 let key = keychain::load_provider_key(ELEVENLABS)?
                     .ok_or("Add your ElevenLabs key in Voice.")?;

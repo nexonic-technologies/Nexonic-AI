@@ -22,6 +22,8 @@ mod personalize;
 mod recall;
 mod see;
 mod skills;
+mod speech_prep;
+mod supertonic;
 mod voice;
 
 use std::collections::BTreeSet;
@@ -851,6 +853,7 @@ pub fn run() {
             app.manage(AppState::open_or_fallback(&dir.join("memory.sqlite")));
             app.manage(brain::BrainState::default());
             app.manage(listen::ListenState::default());
+            app.manage(supertonic::VoiceState::default());
             app.manage(context::Found::default());
             ambient::register(app.handle());
             if let Err(e) = background::tray(app.handle()) {
@@ -905,6 +908,8 @@ pub fn run() {
             context::context_website,
             context::context_camera,
             voice::voice_status,
+            voice::voice_setup_local,
+            voice::voice_remove_local,
             voice::voice_elevenlabs_voices,
             voice::voice_save_key,
             voice::voice_clear_key,

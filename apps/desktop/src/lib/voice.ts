@@ -1,18 +1,17 @@
 /** Sharee and Nexa speak their replies, sentence by sentence while they
- *  stream in, with lifelike cloud voices and the user's own key:
- *  - "elevenlabs" (default): Eleven v4 Turbo, English and Urdu;
- *  - "openai": gpt-4o-mini-tts.
- *  Only the reply's text goes to that provider. Without a key, internet or
- *  credits they answer in text only: no robotic fallback voice.
+ *  stream in:
+ *  - "local" (default): on-device Supertonic 3 CPU ONNX (Windows & Mac, English & Urdu);
+ *  - "elevenlabs": Eleven v4 Turbo with the user's own key;
+ *  - "openai": gpt-4o-mini-tts with the user's own key.
  *  Nothing is spoken that the brain did not write. */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inDesktop, ipc } from "./ipc";
 
-export type VoiceEngine = "elevenlabs" | "openai";
-/** Default voices per engine: Sharee a man's voice, Nexa a woman's (personas.json).
- *  ElevenLabs voices come from the user's library ("Sharee…"/"Nexa…" are picked automatically). */
+export type VoiceEngine = "local" | "elevenlabs" | "openai";
+/** Default voices per engine: Sharee a gentle young male voice, Nexa a soft young female voice. */
 export const ENGINE_DEFAULTS: Record<VoiceEngine, Record<"Sharee" | "Nexa", string>> = {
+  local: { Sharee: "M4", Nexa: "F1" },
   elevenlabs: { Sharee: "", Nexa: "" },
   openai: { Sharee: "ash", Nexa: "coral" },
 };
@@ -24,7 +23,7 @@ export interface VoicePrefs {
   speak: boolean;
   /** Which voices speak. */
   engine: VoiceEngine;
-  /** Chosen voice per engine and agent (ElevenLabs voice id, OpenAI voice name). */
+  /** Chosen voice per engine and agent (on-device preset id, ElevenLabs voice id, OpenAI voice name). */
   engineVoice: Partial<Record<VoiceEngine, Partial<Record<Agent, string>>>>;
   /** Speaking rate, 0.8–1.2. */
   rate: number;
@@ -34,19 +33,28 @@ export interface VoicePrefs {
   autoSend: boolean;
 }
 
-export const DEFAULT_VOICE_PREFS: VoicePrefs = { speak: true, engine: "elevenlabs", engineVoice: {}, rate: 1, listenLocale: null, autoSend: true };
+export const DEFAULT_VOICE_PREFS: VoicePrefs = { speak: true, engine: "local", engineVoice: {}, rate: 1, listenLocale: null, autoSend: true };
 
 /** Prefs saved by an older version get the new fields; the removed on-Mac
- *  voices ("kokoro", "system") become ElevenLabs. */
+ *  voices ("kokoro", "system") upgrade to the on-device Supertonic 3 engine. */
 export function withDefaults(p: Partial<VoicePrefs> | null | undefined): VoicePrefs {
-  const engine: VoiceEngine = p?.engine === "openai" ? "openai" : "elevenlabs";
+  const engine: VoiceEngine =
+    p?.engine === "openai"
+      ? "openai"
+      : p?.engine === "elevenlabs"
+        ? "elevenlabs"
+        : "local";
   const ev = (p?.engineVoice ?? {}) as VoicePrefs["engineVoice"];
   return {
     ...DEFAULT_VOICE_PREFS,
     ...(p ?? {}),
     engine,
     rate: Math.min(1.2, Math.max(0.8, p?.rate ?? 1)),
-    engineVoice: { elevenlabs: { ...(ev.elevenlabs ?? {}) }, openai: { ...(ev.openai ?? {}) } },
+    engineVoice: {
+      local: { ...(ev.local ?? {}) },
+      elevenlabs: { ...(ev.elevenlabs ?? {}) },
+      openai: { ...(ev.openai ?? {}) },
+    },
   };
 }
 
@@ -164,7 +172,9 @@ export function useSpeaker(
     if (clip.gen !== generation.current) return;
     queue.current.shift();
     if (!bytes) { void pump(); return; }
-    const url = URL.createObjectURL(new Blob([bytes]));
+    const header = new Uint8Array(bytes, 0, Math.min(4, bytes.byteLength));
+    const isWav = header.length === 4 && header[0] === 0x52 && header[1] === 0x49 && header[2] === 0x46 && header[3] === 0x46;
+    const url = URL.createObjectURL(new Blob([bytes], { type: isWav ? "audio/wav" : "audio/mpeg" }));
     const el = new Audio(url);
     playing.current = el;
     const an = analyserFor(el);
@@ -198,7 +208,14 @@ export function useSpeaker(
     if (!text) return;
     const engine = engineNow();
     if (!engine) {
-      cb.current.onSilent(prefsRef.current.engine === "openai" ? "Add your OpenAI key in Voice to hear them." : "Add your ElevenLabs key in Voice to hear them.");
+      const e = prefsRef.current.engine;
+      const hint =
+        e === "local"
+          ? "Download the compact on-device voice (~404 MB) in Voice Studio to hear them offline."
+          : e === "openai"
+            ? "Add your OpenAI key in Voice to hear them."
+            : "Add your ElevenLabs key in Voice to hear them.";
+      cb.current.onSilent(hint);
       return;
     }
     if (engine === "elevenlabs" && !engineVoiceFor(prefsRef.current, engine, agent)) {
@@ -250,8 +267,8 @@ export function useSpeaker(
   const preview = useCallback((agent: Agent, engine: VoiceEngine, voice: string) => {
     stop();
     const line = agent === "Sharee"
-      ? "Hi, I'm Sharee. This is how I'll sound when I answer you."
-      : "Hi, I'm Nexa. This is how I'll sound when I answer you.";
+      ? "Hey, take your time. Tell me what is on your mind, and we will walk through it calmly together."
+      : "Hey there, it is so good to hear from you. Take a breath, no rush at all, I am listening.";
     const gen = generation.current;
     const clip: Clip = {
       agent,
