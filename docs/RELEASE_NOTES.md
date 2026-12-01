@@ -1,5 +1,15 @@
 Early preview of Nexonic AI for Macs with Apple Silicon (M1 or later, macOS 13 or newer).
 
+## New in 0.1.5
+
+- **Offline human voices (Supertonic 3 ONNX).** Sharee (`M4`) and Nexa (`F1`) can now speak completely offline on CPU (~404 MB optional in-app download in **Voice Studio**), supporting English and phonetic Urdu without an internet connection or cloud API key.
+- **Proactive check-ins (`M34`).** With **Background reasoning** on in Awareness & System, Sharee and Nexa check in quietly on your Mac every 30 minutes (or on demand via **Check in now** in **Activity Center**) over open Today's Focus tasks, routines, and learned notes, with optional **Proactive voice**.
+- **Multi-step workflows, reusable skills & mutual learning (`M32`, `M37–M39`).** Run confirmed workflows up to 8 steps from chat `ACTION:` sequences or saved presets; approve learned habits and reusable workflow skills; reflect privately across shared memories; and prepare non-confidential ChatML/JSONL fine-tuning datasets & local LoRA adapters.
+- **Context tools in the floating Ambient window (`M14`).** Press `⌘⇧Space` to share your screen, selected text, files (picker or drag-and-drop), Spotlight file search, web pages, or a camera photo directly inside the floating Ambient window.
+- **Personalization, Offline Licensing & Runtime Hardening (`M41–M43`).** Customize your name, workspace title, Dark/Light accent palettes (`classic`, `aurora`, `cobalt`, `violet`), and Core motion intensity; activate offline Ed25519 `NX1` Pro/Team/Enterprise licences alongside Community AGPL-3.0; and enforce `0600` private SQLite/export permissions, SSRF guards, strict CSP, and scoped KV IPC.
+- **Silk 3D Design Refresh & Live Core Telemetry (`M45`, `M16/M21`).** Interactive Three.js fluid silk backdrop, streamlined `SHAREE`/`NEXA` pills, animated `Overview` drawer, and real-time Inspector telemetry (`Reasoning`, `Perception`, `Memory`, `Planning`, `Learning`, `Action`) driven strictly by live events.
+- **Performance, E2E Suites & Evaluation Harness (`M44`, `M46–M50`).** Dynamic per-turn KV sizing (`2K–4K`), SQLite `WAL` + `prepare_cached`, lazy UI chunks (`1,013 kB` -> `~167 kB`), cross-layer E2E suites (`npm test` & Rust E2E tests), mounted-DMG CI verification (`verify-dmg.sh`), 5-pillar `npm run eval` scorecard, updated docs, and the Windows roadmap.
+
 ## New in 0.1.4
 
 - **Reminders with the window closed.** Closing the window keeps Nexonic AI in the menu bar, so reminders and routines still run. A due reminder shows a Mac notification. The menu-bar icon opens the window or the Ambient Assistant, or quits. Turn this off, or turn on **Open at login**, in **Settings → Background**.
@@ -37,9 +47,8 @@ Early preview of Nexonic AI for Macs with Apple Silicon (M1 or later, macOS 13 o
 
 ## Not yet in this preview
 
-- Lip sync on the video faces.
-- An offline voice as good as the cloud voices.
-- Multi-step tasks on their own (each step is confirmed by you for now).
+- Phoneme lip sync on the video faces (smooth front-facing talking clips loop during speech).
+- Unattended multi-step automation (confirmed single steps and confirmed 1–8 step workflows run with explicit approval).
 - Pictures with the brain on your Mac (it reads the text in them only).
 
 ## Installing

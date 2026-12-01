@@ -624,7 +624,7 @@ export function App() {
   const checkUpdates = () => {
     if (!inDesktop()) {
       setUpdateInfo({
-        currentVersion: "0.1.0",
+        currentVersion: "0.1.5",
         latestVersion: null,
         updateAvailable: false,
         releaseUrl: "https://github.com/nexonic-technologies/Nexonic-AI/releases",
@@ -1774,7 +1774,7 @@ function AboutModal({
           <Mark />
           <div>
             <h3>Nexonic AI</h3>
-            <small>Built by Nexonic Technologies · v{sys?.appVersion ?? "0.1.0"}</small>
+            <small>Built by Nexonic Technologies · v{sys?.appVersion ?? "0.1.5"}</small>
           </div>
           <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
         </header>
