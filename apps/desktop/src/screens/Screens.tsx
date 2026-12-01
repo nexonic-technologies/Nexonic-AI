@@ -57,6 +57,7 @@ export interface ScreenCtx {
   updateRoutines: (fn: (l: Routine[]) => Routine[]) => void;
   runRoutine: (r: Routine) => void;
   log: (icon: IconName, text: string) => void;
+  beginAction?: () => (succeeded?: boolean) => void;
 }
 
 export interface ActivityItem {
@@ -960,16 +961,19 @@ function WorkflowsCard({ ctx, on }: { ctx: ScreenCtx; on: boolean }) {
       setErr("Turn on Computer automation above first.");
       return;
     }
+    const finish = ctx.beginAction?.();
+    let ok = false;
     setBusy(true);
     void ipc.computerWorkflow(list).then((res) => {
       if (!res) return;
+      ok = res.completed > 0;
       setReport(res);
       const summary = label
         ? `${label}: ${res.completed} of ${res.total} steps completed`
         : `${res.completed} of ${res.total} workflow steps completed`;
       setNote(summary);
       ctx.log("computer", summary);
-    }).catch((e) => setErr(String(e))).finally(() => setBusy(false));
+    }).catch((e) => setErr(String(e))).finally(() => { setBusy(false); finish?.(ok); });
   };
 
   const savePreset = () => {
@@ -1094,9 +1098,12 @@ function ComputerScreen({ ctx }: { ctx: ScreenCtx }) {
   const shown = useMemo(() => (apps ?? []).filter((a) => a.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 24), [apps, q]);
   const open = (kind: "app" | "url" | "folder", target: string) => {
     if (!inDesktop()) { setStatus({ ok: false, text: "Opening things works in the Mac app." }); return; }
+    const finish = ctx.beginAction?.();
+    let ok = false;
     ipc.computerOpen(kind, target)
-      .then((what) => { setStatus({ ok: true, text: `Opened ${what}.` }); ctx.log("computer", `Opened ${what}`); })
-      .catch((e) => setStatus({ ok: false, text: String(e) }));
+      .then((what) => { ok = true; setStatus({ ok: true, text: `Opened ${what}.` }); ctx.log("computer", `Opened ${what}`); })
+      .catch((e) => setStatus({ ok: false, text: String(e) }))
+      .finally(() => finish?.(ok));
   };
   const tools: { title: string; icon: IconName; text: string; cap: Capability; run: () => void }[] = [
     { title: "Open a file", icon: "file", text: "PDF, Word, text, web pages: read on this Mac.", cap: "FilesAndFolders", run: ctx.openFile },

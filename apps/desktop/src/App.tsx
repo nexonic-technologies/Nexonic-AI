@@ -113,7 +113,7 @@ const NODES: { id: CognitiveNodeId; icon: IconName; pos: string; owner: string; 
 ];
 
 interface Task { id: string; text: string; done: boolean }
-type ContextKind = "screen" | "selection" | "file" | "camera";
+type ContextKind = "screen" | "selection" | "file" | "camera" | "website";
 type ContextAction = "look" | "selection" | "camera" | "search" | "website";
 /** A note above the message bar, with an optional action. */
 type Notice = { text: string; action?: { label: string; run: () => void } };
@@ -313,14 +313,22 @@ export function App() {
     return true;
   };
   useRoutineEvents(routines.list, routines.update, routines.reload, fireRoutine, (r) => log("bell", `Missed while Nexonic AI was not running: ${r.text}`));
-  const [recentActionActive, setRecentActionActive] = useState(false);
+  const [actionRunningCount, setActionRunningCount] = useState(0);
+  const actionActive = actionRunningCount > 0;
+  const beginAction = useCallback(() => {
+    let done = false;
+    setActionRunningCount((c) => c + 1);
+    return (succeeded = false) => {
+      if (done) return;
+      done = true;
+      setActionRunningCount((c) => Math.max(0, c - 1));
+      if (succeeded) setBurst({ id: "Action", at: performance.now() });
+    };
+  }, []);
   const settleAction = (id: number, a: TurnAction) => {
     convo.settle(id, a);
     if (a.state === "done") {
       log("computer", a.kind === "workflow" || ["type", "press", "click", "wait"].includes(a.kind) ? (a.result ?? "Done") : `Opened ${a.result ?? a.target}`);
-      setRecentActionActive(true);
-      setBurst({ id: "Action", at: performance.now() });
-      window.setTimeout(() => setRecentActionActive(false), 1200);
     }
   };
   const hearing = listening.phase === "listening" || listening.phase === "finishing";
@@ -427,11 +435,12 @@ export function App() {
       convoBusy: convo.busy,
       convoWaiting: convo.waiting,
       convoSpeaking: convo.speaking,
+      convoActiveBrain: convo.activeBrain,
       hearing,
       reading,
-      recentActionActive,
+      actionActive,
     }),
-    [brain, perms, memoryInfo, memConsent, activeRoutines, convo.busy, convo.waiting, convo.speaking, hearing, reading, recentActionActive],
+    [brain, perms, memoryInfo, memConsent, activeRoutines, convo.busy, convo.waiting, convo.speaking, convo.activeBrain, hearing, reading, actionActive],
   );
   const nodeTelemetry = useMemo(() => resolveNodeTelemetry(telemetryInput), [telemetryInput]);
   const liveTelemetryFocus = useMemo(() => activeTelemetryNode(telemetryInput), [telemetryInput]);
@@ -624,6 +633,7 @@ export function App() {
       return (
         <CollabPanel
           onAction={settleAction}
+          onRunAction={beginAction}
           turns={convo.turns}
           busy={convo.busy || !!speaker.talking}
           ready={!!brain?.ready}
@@ -688,6 +698,7 @@ export function App() {
     context: (k) => { setSection("presence"); actions.current[k](); },
     openFile: () => screenFile.current?.click(),
     activity,
+    beginAction,
     theme,
     onTheme: () => setTheme(theme === "dark" ? "light" : "dark"),
     motion,
@@ -1006,8 +1017,13 @@ export function App() {
           <WebsiteSheet
             onClose={() => setWebOpen(false)}
             onRead={async (url) => {
-              const c = await ipc.contextWebsite(url);
-              if (c) { setWebOpen(false); setCtx(fromText("world", "A website", c)); }
+              setReading("website");
+              try {
+                const c = await ipc.contextWebsite(url);
+                if (c) { setWebOpen(false); setCtx(fromText("world", "A website", c)); }
+              } finally {
+                setReading(null);
+              }
             }}
           />
         </Suspense>
@@ -1417,6 +1433,7 @@ function FocusPanel() {
 
 function CollabPanel({
   onAction,
+  onRunAction,
   turns,
   busy,
   ready,
@@ -1425,6 +1442,7 @@ function CollabPanel({
   onIntel,
 }: {
   onAction: (id: number, a: TurnAction) => void;
+  onRunAction: () => (succeeded?: boolean) => void;
   turns: Turn[];
   busy: boolean;
   ready: boolean;
@@ -1465,7 +1483,7 @@ function CollabPanel({
               {t.context && <small className="chat-attach" title={t.context.text.slice(0, 400)}><Icon name="crosshair" size={11} />{t.context.label}</small>}
               {t.context?.image && <img className="chat-pic" src={t.context.image} alt={`${t.context.label}: the picture sent`} />}
               {t.text ? <p>{t.text}{t.streaming && <span className="caret" aria-hidden="true" />}</p> : t.streaming ? <p className="muted">Thinking…</p> : null}
-              {t.action && t.who !== "You" && <ActionChip who={t.who} action={t.action} onSettle={(a) => onAction(t.id, a)} />}
+              {t.action && t.who !== "You" && <ActionChip who={t.who} action={t.action} onSettle={(a) => onAction(t.id, a)} onRunAction={onRunAction} />}
               {t.error && <p className="chat-error">{t.error}</p>}
               {t.note && !t.streaming && <small className="chat-note" title={t.note}>The chosen brain was unavailable; this one answered instead.</small>}
               {t.brain && !t.streaming && <small>{t.brain}{t.remembered ? ` · remembered ${t.remembered} ${t.remembered === 1 ? "thing" : "things"}` : ""}</small>}
