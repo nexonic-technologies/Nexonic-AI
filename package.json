@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "npm run tauri -w apps/desktop -- dev",
     "build:web": "npm run build -w apps/desktop",
+    "test": "npm test -w apps/desktop",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "tauri": "npm run tauri -w apps/desktop --"
   },

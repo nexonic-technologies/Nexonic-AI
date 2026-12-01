@@ -8,6 +8,7 @@
     "dev:web": "vite",
     "build": "tsc --noEmit -p . && vite build",
     "typecheck": "tsc --noEmit -p .",
+    "test": "node --import ./tests/register.mjs --experimental-strip-types --test tests/*.test.ts",
     "preview": "vite preview",
     "tauri": "tauri"
   },
