@@ -1,83 +1,187 @@
 import { useEffect, useRef } from "react";
+import * as THREE from "three";
 import type { MotionLevel, Theme } from "@nexonic/design-system";
 import { levels } from "../lib/levels";
 
 /**
- * Interactive visual intelligence backdrop strictly behind Sharee, the Core,
- * and Nexa. Renders rotating orbital gyro arcs, flowing synaptic Bezier data
- * splines with gliding light packets, a pointer-reactive geometric
- * constellation mesh (nodes, orbital rings, micro-diamonds, plus markers),
- * subtle horizon spectrum ticks, and minimal edge telemetry tags.
- * Never reports fake activity: real speech/thinking accelerates photon flow.
+ * Interactive Three.js fluid silk wave backdrop + 5 subtle corner intelligence wisps
+ * strictly behind Sharee, the Core, and Nexa. Reads active `--sharee-rgb`, `--nexa-rgb`,
+ * and `--intelligence` tokens so Light/Dark modes and all 4 accent palettes harmonize
+ * automatically while keeping foreground portraits, 3D Core, and labels razor-sharp.
+ * Never fakes voice activity: motion stays calm until real audio or speech wakes it.
  */
 
-type ShapeKind = "dot" | "ring" | "diamond" | "cross";
-
-interface LatticeNode {
-  bx: number;
-  by: number;
-  vx: number;
-  vy: number;
-  depth: number;
-  phase: number;
-  size: number;
-  kind: ShapeKind;
-  side: "sharee" | "core" | "nexa";
-}
-
-interface Ripple {
-  x: number;
-  y: number;
-  born: number;
-}
-
-const NODE_RGB: Record<string, string> = {
-  Reasoning: "157, 123, 255",
-  Perception: "63, 200, 255",
-  Memory: "255, 95, 168",
-  Planning: "158, 240, 90",
-  Learning: "255, 210, 74",
-  Action: "255, 122, 69",
+const NODE_HEX: Record<string, string> = {
+  Reasoning: "#9d7bff",
+  Perception: "#3fc8ff",
+  Memory: "#ff5fa8",
+  Planning: "#9ef05a",
+  Learning: "#ffd24a",
+  Action: "#ff7a45",
 };
-
-const MICRO_HUD: readonly { label: string; x: number; y: number; side: "sharee" | "core" | "nexa" }[] = [
-  { label: "NEXONIC // CORE", x: 0.5, y: 0.065, side: "core" },
-  { label: "SHAREE · SYNC", x: 0.14, y: 0.08, side: "sharee" },
-  { label: "NEXA · SYNC", x: 0.86, y: 0.08, side: "nexa" },
-];
 
 const SPEED_SCALE: Record<MotionLevel, number> = {
   off: 0,
   minimal: 0.35,
   balanced: 1,
-  cinematic: 1.55,
+  cinematic: 1.45,
 };
 
 function clamp01(n: number): number {
   return Math.min(1, Math.max(0, n));
 }
 
-function cubicPoint(
-  t: number,
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  x3: number,
-  y3: number,
-): [number, number] {
-  const u = 1 - t;
-  const tt = t * t;
-  const uu = u * u;
-  const uuu = uu * u;
-  const ttt = tt * t;
-  return [
-    uuu * x0 + 3 * uu * t * x1 + 3 * u * tt * x2 + ttt * x3,
-    uuu * y0 + 3 * uu * t * y1 + 3 * u * tt * y2 + ttt * y3,
-  ];
+function readRgbTriplet(style: CSSStyleDeclaration, prop: string, fallback: [number, number, number]): THREE.Color {
+  const raw = style.getPropertyValue(prop).trim();
+  const parts = raw.split(/\s+/).map(Number);
+  if (parts.length === 3 && parts.every((v) => Number.isFinite(v))) {
+    return new THREE.Color(parts[0]! / 255, parts[1]! / 255, parts[2]! / 255);
+  }
+  return new THREE.Color(fallback[0], fallback[1], fallback[2]);
 }
+
+function readCssColor(style: CSSStyleDeclaration, prop: string, fallback: string): THREE.Color {
+  const raw = style.getPropertyValue(prop).trim();
+  if (raw) {
+    try {
+      return new THREE.Color(raw);
+    } catch {
+      // fall through
+    }
+  }
+  return new THREE.Color(fallback);
+}
+
+const VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`;
+
+const FRAG = /* glsl */ `
+  precision highp float;
+  varying vec2 vUv;
+
+  uniform float uTime;
+  uniform float uLight;
+  uniform float uActivity;
+  uniform vec2 uRes;
+  uniform vec2 uPointer;
+  uniform vec3 uRipple; // xy = norm pos, z = age [0..1]
+  uniform vec3 uSharee;
+  uniform vec3 uNexa;
+  uniform vec3 uCore;
+  uniform vec3 uFocusCol;
+  uniform float uFocusK;
+
+  float hash(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash(i);
+    float b = hash(i + vec2(1.0, 0.0));
+    float c = hash(i + vec2(0.0, 1.0));
+    float d = hash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+
+  float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    mat2 rot = mat2(0.82, -0.57, 0.57, 0.82);
+    for (int i = 0; i < 4; i++) {
+      v += a * noise(p);
+      p = rot * p * 1.92;
+      a *= 0.5;
+    }
+    return v;
+  }
+
+  float wisp(vec2 uv, vec2 center, float aspect, float r) {
+    vec2 d = uv - center;
+    d.x *= aspect;
+    float dist = length(d);
+    return exp(-dist * dist / max(0.0001, r * r));
+  }
+
+  void main() {
+    vec2 uv = vUv;
+    float aspect = max(0.5, uRes.x / max(1.0, uRes.y));
+
+    // Gentle pointer parallax + click ripple distortion
+    vec2 par = (uPointer - 0.5) * vec2(0.045, 0.032);
+    vec2 q = uv + par * 0.5;
+    if (uRipple.z > 0.001 && uRipple.z < 1.0) {
+      vec2 rd = uv - uRipple.xy;
+      rd.x *= aspect;
+      float rDist = length(rd);
+      float ring = exp(-pow((rDist - uRipple.z * 0.85) * 8.5, 2.0)) * (1.0 - uRipple.z);
+      q += normalize(rd + 1e-4) * ring * 0.022;
+    }
+
+    // Dual-layer silk wave folds gliding across left (Sharee) -> center (Core) -> right (Nexa)
+    float t = uTime;
+    float n1 = fbm(vec2(q.x * 2.1 + t * 0.08, q.y * 2.4 - t * 0.05));
+    float n2 = fbm(vec2(q.x * 3.1 - t * 0.06 + n1 * 0.85, q.y * 2.0 + t * 0.04));
+
+    float foldA = sin((q.y - 0.52 + (q.x - 0.5) * 0.14) * 7.5 + n1 * 4.4 - t * 0.28);
+    float foldB = cos((q.y - 0.44 - (q.x - 0.5) * 0.12) * 6.0 + n2 * 4.0 + t * 0.22);
+    float silkA = smoothstep(-0.35, 0.92, foldA) * (0.45 + 0.55 * n2);
+    float silkB = smoothstep(-0.25, 0.95, foldB) * (0.40 + 0.60 * n1);
+
+    // Subtle spectral horizontal blend across stage
+    float leftW = smoothstep(0.68, 0.08, q.x);
+    float rightW = smoothstep(0.32, 0.92, q.x);
+    float midW = exp(-pow((q.x - 0.5) * 3.2, 2.0));
+
+    vec3 centerCol = mix(uCore, uFocusCol, uFocusK * 0.72);
+    vec3 silkCol = (uSharee * leftW + centerCol * midW * 0.85 + uNexa * rightW) / max(0.6, leftW + midW * 0.85 + rightW);
+
+    // Keep foreground clear behind left portrait, central Core, and right portrait
+    float clearCore = smoothstep(0.08, 0.36, length((uv - vec2(0.5, 0.44)) * vec2(aspect * 0.82, 1.0)));
+    float clearL = smoothstep(0.06, 0.28, length((uv - vec2(0.16, 0.46)) * vec2(aspect * 0.78, 0.9)));
+    float clearR = smoothstep(0.06, 0.28, length((uv - vec2(0.84, 0.46)) * vec2(aspect * 0.78, 0.9)));
+    float clearMask = 0.28 + 0.72 * min(clearCore, min(clearL, clearR));
+
+    // Vignette towards stage borders so backdrop breathes into chrome cleanly
+    float vigX = smoothstep(0.0, 0.16, uv.x) * smoothstep(1.0, 0.84, uv.x);
+    float vigY = smoothstep(0.0, 0.18, uv.y) * smoothstep(1.0, 0.80, uv.y);
+    float edgeMask = vigX * vigY;
+
+    float silkEnergy = (silkA * 0.56 + silkB * 0.44) * clearMask * edgeMask;
+    float baseGain = uLight > 0.5 ? 0.115 : 0.165;
+    float liveGain = 1.0 + uActivity * 0.42;
+
+    // 5 subtle drifting corner intelligence wisps (2 Sharee, 2 Nexa, 1 Crown Core)
+    float w1 = wisp(uv, vec2(0.09 + 0.025 * sin(t * 0.31), 0.15 + 0.02 * cos(t * 0.27)), aspect, 0.14);
+    float w2 = wisp(uv, vec2(0.13 + 0.02 * cos(t * 0.24), 0.82 + 0.025 * sin(t * 0.29)), aspect, 0.16);
+    float w3 = wisp(uv, vec2(0.91 + 0.025 * cos(t * 0.28), 0.16 + 0.02 * sin(t * 0.25)), aspect, 0.14);
+    float w4 = wisp(uv, vec2(0.87 + 0.02 * sin(t * 0.23), 0.81 + 0.025 * cos(t * 0.30)), aspect, 0.16);
+    float w5 = wisp(uv, vec2(0.50 + 0.03 * sin(t * 0.19), 0.10 + 0.015 * cos(t * 0.26)), aspect, 0.13);
+
+    vec3 wispGlow =
+      (w1 + w2) * uSharee * (uLight > 0.5 ? 0.09 : 0.13) +
+      (w3 + w4) * uNexa * (uLight > 0.5 ? 0.09 : 0.13) +
+      w5 * centerCol * (uLight > 0.5 ? 0.075 : 0.11);
+
+    // Subtle pointer sheen along silk ridges
+    vec2 pDiff = (uv - uPointer) * vec2(aspect, 1.0);
+    float ptrGlow = exp(-dot(pDiff, pDiff) * 7.5) * 0.075 * (0.5 + 0.5 * silkA);
+
+    vec3 col = silkCol * silkEnergy * baseGain * liveGain + wispGlow * liveGain + silkCol * ptrGlow;
+    float alpha = clamp(silkEnergy * (uLight > 0.5 ? 0.42 : 0.62) + (w1 + w2 + w3 + w4 + w5) * 0.16 + ptrGlow, 0.0, 0.85);
+
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
 
 export function StageBackdrop({
   motion = "balanced",
@@ -92,7 +196,7 @@ export function StageBackdrop({
   focus?: string | null;
   theme?: Theme;
 }) {
-  const ref = useRef<HTMLCanvasElement>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
   const activityRef = useRef(activity);
   const focusRef = useRef<string | null>(focus);
   const themeRef = useRef<Theme>(theme);
@@ -101,363 +205,166 @@ export function StageBackdrop({
   themeRef.current = theme;
 
   useEffect(() => {
-    const canvas = ref.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
+    const host = hostRef.current;
+    if (!host) return;
 
     const speed = reduced && motion !== "off" ? SPEED_SCALE.minimal : SPEED_SCALE[motion];
-    const pointer = { x: 0.5, y: 0.45, tx: 0.5, ty: 0.45, active: false };
-    const ripples: Ripple[] = [];
+    const pointer = { x: 0.5, y: 0.46, tx: 0.5, ty: 0.46 };
+    let rippleStart = -1;
 
-    const shapes: ShapeKind[] = ["dot", "ring", "diamond", "cross"];
-    const nodes: LatticeNode[] = Array.from({ length: 44 }, (_, i) => {
-      const bx = ((i * 67 + 13) % 96) / 100 + 0.02;
-      const by = ((i * 43 + 17) % 88) / 100 + 0.06;
-      const depth = 0.45 + ((i * 29) % 55) / 100;
-      const angle = (i * 2.39996) % (Math.PI * 2);
-      const drift = 0.004 + depth * 0.006;
-      return {
-        bx,
-        by,
-        vx: Math.cos(angle) * drift,
-        vy: Math.sin(angle) * drift * 0.7,
-        depth,
-        phase: i * 0.85,
-        size: 1.6 + (i % 4) * 0.8,
-        kind: shapes[i % shapes.length]!,
-        side: bx < 0.36 ? "sharee" : bx > 0.64 ? "nexa" : "core",
-      };
+    let renderer: THREE.WebGLRenderer | null = null;
+    try {
+      renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, powerPreference: "low-power" });
+    } catch {
+      return;
+    }
+
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, motion === "minimal" ? 1 : 1.5));
+    renderer.setClearColor(0x000000, 0);
+    host.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const geom = new THREE.PlaneGeometry(2, 2);
+
+    const uniforms = {
+      uTime: { value: 0 },
+      uLight: { value: themeRef.current === "light" ? 1 : 0 },
+      uActivity: { value: 0 },
+      uRes: { value: new THREE.Vector2(1, 1) },
+      uPointer: { value: new THREE.Vector2(0.5, 0.46) },
+      uRipple: { value: new THREE.Vector3(0.5, 0.5, 0) },
+      uSharee: { value: new THREE.Color(0x00dec6) },
+      uNexa: { value: new THREE.Color(0xffb568) },
+      uCore: { value: new THREE.Color(0xa78bfa) },
+      uFocusCol: { value: new THREE.Color(0x9d7bff) },
+      uFocusK: { value: 0 },
+    };
+
+    const mat = new THREE.ShaderMaterial({
+      uniforms,
+      vertexShader: VERT,
+      fragmentShader: FRAG,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
     });
+    const mesh = new THREE.Mesh(geom, mat);
+    scene.add(mesh);
 
-    let w = 0;
-    let h = 0;
-    let dpr = 1;
-    let raf = 0;
-    let prev = 0;
-    let lastDraw = performance.now();
+    const syncPalette = () => {
+      const style = getComputedStyle(document.documentElement);
+      const isLight = themeRef.current === "light";
+      uniforms.uLight.value = isLight ? 1 : 0;
+      uniforms.uSharee.value.copy(readRgbTriplet(style, "--sharee-rgb", isLight ? [14 / 255, 165 / 255, 233 / 255] : [0, 222 / 255, 198 / 255]));
+      uniforms.uNexa.value.copy(readRgbTriplet(style, "--nexa-rgb", isLight ? [245 / 255, 158 / 255, 11 / 255] : [1, 181 / 255, 104 / 255]));
+      uniforms.uCore.value.copy(readCssColor(style, "--intelligence", isLight ? "#8b5cf6" : "#a78bfa"));
+    };
+    syncPalette();
+
+    const attrObs = new MutationObserver(syncPalette);
+    attrObs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-accent"] });
 
     const fit = () => {
-      const rect = canvas.getBoundingClientRect();
-      dpr = Math.min(window.devicePixelRatio || 1, motion === "minimal" ? 1.5 : 2);
-      w = Math.max(1, Math.round(rect.width * dpr));
-      h = Math.max(1, Math.round(rect.height * dpr));
-      if (canvas.width !== w || canvas.height !== h) {
-        canvas.width = w;
-        canvas.height = h;
-      }
+      if (!renderer) return;
+      const rect = host.getBoundingClientRect();
+      const w = Math.max(1, Math.round(rect.width));
+      const h = Math.max(1, Math.round(rect.height));
+      renderer.setSize(w, h, false);
+      uniforms.uRes.value.set(w, h);
     };
     const ro = new ResizeObserver(fit);
-    ro.observe(canvas);
+    ro.observe(host);
     fit();
 
     const onMove = (e: PointerEvent) => {
-      const rect = canvas.getBoundingClientRect();
+      const rect = host.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
-      const nx = (e.clientX - rect.left) / rect.width;
-      const ny = (e.clientY - rect.top) / rect.height;
-      pointer.tx = clamp01(nx);
-      pointer.ty = clamp01(ny);
-      pointer.active = nx >= -0.05 && nx <= 1.05 && ny >= -0.05 && ny <= 1.05;
+      pointer.tx = clamp01((e.clientX - rect.left) / rect.width);
+      pointer.ty = clamp01(1 - (e.clientY - rect.top) / rect.height);
     };
     const onDown = (e: PointerEvent) => {
-      const rect = canvas.getBoundingClientRect();
+      const rect = host.getBoundingClientRect();
       if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) return;
-      if (ripples.length >= 6) ripples.shift();
-      ripples.push({
-        x: clamp01((e.clientX - rect.left) / Math.max(1, rect.width)),
-        y: clamp01((e.clientY - rect.top) / Math.max(1, rect.height)),
-        born: performance.now(),
-      });
+      uniforms.uRipple.value.set(
+        clamp01((e.clientX - rect.left) / Math.max(1, rect.width)),
+        clamp01(1 - (e.clientY - rect.top) / Math.max(1, rect.height)),
+        0.002,
+      );
+      rippleStart = performance.now();
     };
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("pointerdown", onDown, { passive: true });
 
-    const draw = (now: number) => {
-      const dt = Math.min(0.08, Math.max(0, (now - lastDraw) / 1000));
-      lastDraw = now;
-      const t = now / 1000;
+    let raf = 0;
+    let last = performance.now();
+    let prevDraw = 0;
+    const targetFocusCol = new THREE.Color();
+
+    const renderOnce = (now: number) => {
+      if (!renderer) return;
+      const dt = Math.min(0.06, Math.max(0, (now - last) / 1000));
+      last = now;
+
       const isLight = themeRef.current === "light";
+      uniforms.uLight.value = isLight ? 1 : 0;
+
       const liveLevel = Math.min(1, Math.max(levels.sharee, levels.nexa, levels.user));
-      const act = liveLevel > 0 ? Math.max(activityRef.current, liveLevel) : 0;
-      const focusedNode = focusRef.current;
+      const actTarget = liveLevel > 0 ? Math.max(activityRef.current, liveLevel) : activityRef.current * 0.25;
+      uniforms.uActivity.value += (actTarget - uniforms.uActivity.value) * Math.min(1, dt * 6 + 0.08);
 
-      pointer.x += (pointer.tx - pointer.x) * 0.08;
-      pointer.y += (pointer.ty - pointer.y) * 0.08;
+      uniforms.uTime.value += dt * speed * (1 + uniforms.uActivity.value * 0.9);
+      pointer.x += (pointer.tx - pointer.x) * 0.06;
+      pointer.y += (pointer.ty - pointer.y) * 0.06;
+      uniforms.uPointer.value.set(pointer.x, pointer.y);
 
-      ctx.clearRect(0, 0, w, h);
-
-      const baseRgb = isLight ? "51, 65, 85" : "148, 163, 184";
-      const shareeRgb = isLight ? "14, 165, 233" : "0, 222, 198";
-      const nexaRgb = isLight ? "217, 119, 6" : "255, 181, 104";
-      const coreRgb = isLight ? "99, 102, 241" : "167, 139, 250";
-      const focusRgb = focusedNode ? NODE_RGB[focusedNode] ?? shareeRgb : null;
-      const px = pointer.x * w;
-      const py = pointer.y * h;
-      const maxR = Math.max(1, Math.min(w, h) * 0.34);
-
-      for (let i = ripples.length - 1; i >= 0; i--) {
-        if (now - ripples[i]!.born > 1800) ripples.splice(i, 1);
+      const f = focusRef.current;
+      const hex = f ? NODE_HEX[f] : undefined;
+      if (hex) {
+        targetFocusCol.set(hex);
+        uniforms.uFocusCol.value.lerp(targetFocusCol, Math.min(1, dt * 7 + 0.15));
       }
+      uniforms.uFocusK.value += ((hex ? 1 : 0) - uniforms.uFocusK.value) * Math.min(1, dt * 6 + 0.1);
 
-      // Soft exclusion around Sharee, Core, and Nexa so foreground stays bold
-      const foregroundFade = (nx: number, ny: number): number => {
-        const coreClear = Math.min(1, Math.hypot((nx - 0.5) / 0.15, (ny - 0.45) / 0.24));
-        const leftClear = Math.min(1, Math.hypot((nx - 0.16) / 0.13, (ny - 0.45) / 0.28));
-        const rightClear = Math.min(1, Math.hypot((nx - 0.84) / 0.13, (ny - 0.45) / 0.28));
-        return 0.34 + 0.66 * Math.min(coreClear, leftClear, rightClear);
-      };
-
-      const rippleBoostAt = (nx: number, ny: number): number => {
-        let boost = 0;
-        for (const r of ripples) {
-          const age = Math.max(0, (now - r.born) / 1800);
-          if (age >= 1) continue;
-          const radius = age * 0.75;
-          const dist = Math.hypot(nx - r.x, ny - r.y);
-          const band = Math.max(0, 1 - Math.abs(dist - radius) / 0.08);
-          boost = Math.max(boost, band * (1 - age));
-        }
-        return boost;
-      };
-
-      const parX = (pointer.x - 0.5) * w * 0.032;
-      const parY = (pointer.y - 0.5) * h * 0.024;
-      const cx = w * 0.5 + parX * 0.6;
-      const cy = h * 0.44 + parY * 0.6;
-      const minDim = Math.min(w, h);
-
-      // 1. Orbital gyroscopic telemetry rings & rotating arc segments behind the Core
-      const ringSpecs = [
-        { r: minDim * 0.34, rot: t * 0.07 * speed, dash: [14, 10], w: 1, col: focusRgb ?? coreRgb, a: isLight ? 0.13 : 0.14 },
-        { r: minDim * 0.46, rot: -t * 0.045 * speed, dash: [24, 14, 5, 14], w: 1.1, col: shareeRgb, a: isLight ? 0.11 : 0.12 },
-        { r: minDim * 0.58, rot: t * 0.03 * speed, dash: [4, 18], w: 1.2, col: nexaRgb, a: isLight ? 0.09 : 0.1 },
-      ];
-      for (const spec of ringSpecs) {
-        if (spec.r <= 2) continue;
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(spec.rot);
-        ctx.strokeStyle = `rgba(${spec.col}, ${spec.a * (1 + act * 0.6)})`;
-        ctx.lineWidth = spec.w * dpr;
-        ctx.setLineDash(spec.dash.map((v) => v * dpr));
-        ctx.beginPath();
-        ctx.arc(0, 0, spec.r, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-      ctx.setLineDash([]);
-
-      // 2. Flowing neural Bezier data splines & gliding energy packets (Sharee <-> Core <-> Nexa)
-      const flowMul = speed * (1 + act * 1.15);
-      const waveOffsets = [-0.18, 0.02, 0.2];
-      waveOffsets.forEach((off, idx) => {
-        const yMid = h * (0.44 + off) + parY * (0.5 + idx * 0.2);
-        const amp = h * (idx === 1 ? 0.07 : 0.12) * Math.sin(t * 0.4 * speed + idx * 1.9);
-        const x0 = w * 0.04;
-        const y0 = yMid + (idx - 1) * h * 0.05;
-        const x1 = w * 0.34;
-        const y1 = yMid - amp;
-        const x2 = w * 0.66;
-        const y2 = yMid + amp;
-        const x3 = w * 0.96;
-        const y3 = yMid - (idx - 1) * h * 0.05;
-
-        const grad = ctx.createLinearGradient(x0, y0, x3, y3);
-        grad.addColorStop(0, `rgba(${shareeRgb}, 0)`);
-        grad.addColorStop(0.28, `rgba(${shareeRgb}, ${isLight ? 0.12 : 0.13})`);
-        grad.addColorStop(0.5, `rgba(${focusRgb ?? coreRgb}, ${isLight ? 0.12 : 0.14})`);
-        grad.addColorStop(0.72, `rgba(${nexaRgb}, ${isLight ? 0.12 : 0.13})`);
-        grad.addColorStop(1, `rgba(${nexaRgb}, 0)`);
-
-        ctx.strokeStyle = grad;
-        ctx.lineWidth = Math.max(1, dpr * (idx === 1 ? 1.2 : 0.9));
-        ctx.beginPath();
-        ctx.moveTo(x0, y0);
-        ctx.bezierCurveTo(x1, y1, x2, y2, x3, y3);
-        ctx.stroke();
-
-        // Gliding energy photon packets along each spline
-        if (speed > 0 || act > 0) {
-          for (let p = 0; p < 2; p++) {
-            const rawPhase = ((t * (0.07 + idx * 0.018) * flowMul + p * 0.5 + idx * 0.23) % 1 + 1) % 1;
-            const prog = idx % 2 === 0 ? rawPhase : 1 - rawPhase;
-            const [pxPt, pyPt] = cubicPoint(prog, x0, y0, x1, y1, x2, y2, x3, y3);
-            const packetRgb = prog < 0.45 ? shareeRgb : prog > 0.55 ? nexaRgb : focusRgb ?? coreRgb;
-            const edgeFade = Math.sin(prog * Math.PI);
-            const packetAlpha = edgeFade * (isLight ? 0.36 : 0.48) * foregroundFade(pxPt / w, pyPt / h);
-
-            ctx.fillStyle = `rgba(${packetRgb}, ${packetAlpha})`;
-            ctx.beginPath();
-            ctx.arc(pxPt, pyPt, 2.3 * dpr, 0, Math.PI * 2);
-            ctx.fill();
-
-            const halo = ctx.createRadialGradient(pxPt, pyPt, 0, pxPt, pyPt, 12 * dpr);
-            halo.addColorStop(0, `rgba(${packetRgb}, ${packetAlpha * 0.55})`);
-            halo.addColorStop(1, `rgba(${packetRgb}, 0)`);
-            ctx.fillStyle = halo;
-            ctx.beginPath();
-            ctx.arc(pxPt, pyPt, 12 * dpr, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-      });
-
-      // 3. Animated interactive geometric constellation elements (nodes, orbital rings, diamonds, crosses)
-      const projected: { x: number; y: number; near: number; rgb: string }[] = [];
-      for (const n of nodes) {
-        if (speed > 0) {
-          n.bx += n.vx * speed * dt;
-          n.by += n.vy * speed * dt;
-          if (n.bx > 0.98) n.bx = 0.02;
-          if (n.bx < 0.02) n.bx = 0.98;
-          if (n.by > 0.95) n.by = 0.05;
-          if (n.by < 0.05) n.by = 0.95;
-        }
-        const wobX = speed > 0 ? Math.sin(t * 0.55 * speed + n.phase) * 0.008 : 0;
-        const wobY = speed > 0 ? Math.cos(t * 0.45 * speed + n.phase) * 0.008 : 0;
-        const nx = clamp01(n.bx + wobX + (pointer.x - 0.5) * 0.045 * n.depth);
-        const ny = clamp01(n.by + wobY + (pointer.y - 0.5) * 0.036 * n.depth);
-        const sx = nx * w;
-        const sy = ny * h;
-
-        const dist = pointer.active ? Math.hypot(sx - px, sy - py) : maxR * 2;
-        const near = clamp01(1 - dist / maxR);
-        const rip = rippleBoostAt(nx, ny);
-        const baseColor = n.side === "sharee" ? shareeRgb : n.side === "nexa" ? nexaRgb : coreRgb;
-        const rgb = focusRgb && near > 0.15 ? focusRgb : near > 0.1 || rip > 0.15 ? baseColor : baseRgb;
-        const mask = foregroundFade(nx, ny);
-        const alpha = Math.min(0.65, (0.14 + near * 0.36 + rip * 0.32 + act * 0.12) * mask * (isLight ? 1.05 : 1));
-        const rSize = (n.size + near * 1.8 + rip * 1.5) * dpr;
-
-        projected.push({ x: sx, y: sy, near, rgb });
-
-        ctx.save();
-        ctx.translate(sx, sy);
-        if (n.kind === "dot") {
-          ctx.fillStyle = `rgba(${rgb}, ${alpha})`;
-          ctx.beginPath();
-          ctx.arc(0, 0, rSize * 0.85, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (n.kind === "ring") {
-          ctx.strokeStyle = `rgba(${rgb}, ${alpha})`;
-          ctx.lineWidth = Math.max(0.9, dpr);
-          ctx.beginPath();
-          ctx.arc(0, 0, rSize * 1.45, 0, Math.PI * 2);
-          ctx.stroke();
-        } else if (n.kind === "diamond") {
-          ctx.rotate(t * 0.4 * speed + n.phase);
-          ctx.strokeStyle = `rgba(${rgb}, ${alpha})`;
-          ctx.lineWidth = Math.max(0.9, dpr);
-          ctx.strokeRect(-rSize, -rSize, rSize * 2, rSize * 2);
+      if (rippleStart > 0) {
+        const age = (now - rippleStart) / 1400;
+        if (age >= 1) {
+          rippleStart = -1;
+          uniforms.uRipple.value.z = 0;
         } else {
-          ctx.strokeStyle = `rgba(${rgb}, ${alpha})`;
-          ctx.lineWidth = Math.max(0.9, dpr);
-          const arm = rSize * 1.4;
-          ctx.beginPath();
-          ctx.moveTo(-arm, 0);
-          ctx.lineTo(arm, 0);
-          ctx.moveTo(0, -arm);
-          ctx.lineTo(0, arm);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-
-      // Synaptic constellation connections (ambient weak links + vivid interactive links around pointer)
-      ctx.lineWidth = Math.max(0.8, 0.9 * dpr);
-      const linkDist = maxR * 0.62;
-      for (let i = 0; i < projected.length; i++) {
-        const a = projected[i]!;
-        if (pointer.active) {
-          const pd = Math.hypot(a.x - px, a.y - py);
-          if (pd < maxR * 0.68) {
-            const pa = (1 - pd / (maxR * 0.68)) * (isLight ? 0.24 : 0.28);
-            ctx.strokeStyle = `rgba(${a.rgb}, ${pa})`;
-            ctx.beginPath();
-            ctx.moveTo(a.x, a.y);
-            ctx.lineTo(px, py);
-            ctx.stroke();
-          }
-        }
-        for (let j = i + 1; j < projected.length; j++) {
-          const b = projected[j]!;
-          const d = Math.hypot(a.x - b.x, a.y - b.y);
-          if (d > linkDist) continue;
-          const activeBoost = Math.max(a.near, b.near);
-          const lineAlpha = (1 - d / linkDist) * (0.045 + activeBoost * 0.22) * (isLight ? 0.9 : 1);
-          if (lineAlpha <= 0.015) continue;
-          ctx.strokeStyle = `rgba(${a.rgb}, ${lineAlpha})`;
-          ctx.beginPath();
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
-          ctx.stroke();
+          uniforms.uRipple.value.z = Math.max(0.002, age);
         }
       }
 
-      // 4. Subtle animated harmonic bar pulse clusters on lower left/right horizon
-      const barCount = 14;
-      for (let side = 0; side < 2; side++) {
-        const baseCol = side === 0 ? shareeRgb : nexaRgb;
-        const startX = side === 0 ? w * 0.29 : w * 0.71 - barCount * 7 * dpr;
-        const baseY = h * 0.89;
-        for (let b = 0; b < barCount; b++) {
-          const waveH = (4 + 8 * Math.abs(Math.sin(t * (1.2 + act * 1.4) * Math.max(0.25, speed) + b * 0.45 + side * 2))) * dpr;
-          const bx = startX + b * 7 * dpr;
-          ctx.fillStyle = `rgba(${baseCol}, ${isLight ? 0.14 : 0.15})`;
-          ctx.fillRect(bx, baseY - waveH, 2.2 * dpr, waveH);
-        }
-      }
-
-      // 5. Minimal corner micro-telemetry markers (clean, zero word clutter)
-      const fontSize = Math.round(Math.max(9.5, Math.min(11, w / (128 * dpr))) * dpr);
-      ctx.font = `500 ${fontSize}px "Geist Mono Variable", "SF Mono", ui-monospace, monospace`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      for (const hud of MICRO_HUD) {
-        const hx = hud.x * w + parX * 0.35;
-        const hy = hud.y * h + parY * 0.35;
-        const col = hud.side === "sharee" ? shareeRgb : hud.side === "nexa" ? nexaRgb : focusRgb ?? coreRgb;
-        ctx.fillStyle = `rgba(${col}, ${isLight ? 0.22 : 0.2})`;
-        ctx.fillText(hud.label, hx, hy);
-      }
-      ctx.textAlign = "start";
-
-      // 6. Expanding pointer-click ripples
-      for (const r of ripples) {
-        const age = Math.max(0, Math.min(1, (now - r.born) / 1800));
-        const radius = age * Math.max(w, h) * 0.55;
-        if (radius <= 0.5 || age >= 1) continue;
-        const alpha = (1 - age) * (isLight ? 0.2 : 0.24);
-        const col = r.x < 0.5 ? shareeRgb : nexaRgb;
-        ctx.strokeStyle = `rgba(${col}, ${alpha})`;
-        ctx.lineWidth = Math.max(1, 1.3 * dpr);
-        ctx.beginPath();
-        ctx.arc(r.x * w, r.y * h, radius, 0, Math.PI * 2);
-        ctx.stroke();
-      }
+      renderer.render(scene, camera);
     };
 
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
       if (document.visibilityState !== "visible") return;
-      if (now - prev < 32) return;
-      prev = now;
-      draw(now);
+      if (now - prevDraw < 28) return;
+      prevDraw = now;
+      renderOnce(now);
     };
 
     if (motion === "off") {
-      draw(performance.now());
+      renderOnce(performance.now());
     } else {
       raf = requestAnimationFrame(frame);
     }
 
     return () => {
       cancelAnimationFrame(raf);
+      attrObs.disconnect();
       ro.disconnect();
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerdown", onDown);
+      geom.dispose();
+      mat.dispose();
+      renderer?.dispose();
+      renderer?.domElement.remove();
     };
   }, [motion, reduced]);
 
-  return <canvas ref={ref} className="stage-backdrop" aria-hidden="true" />;
+  return <div ref={hostRef} className="stage-backdrop" aria-hidden="true" />;
 }
