@@ -151,6 +151,7 @@ export function useConversation(
   const [turns, setTurns] = useState<Turn[]>([]);
   const [speaking, setSpeaking] = useState<Agent | null>(null);
   const [waiting, setWaiting] = useState<Agent | null>(null);
+  const [activeBrain, setActiveBrain] = useState<string | null>(null);
   const busy = useRef(false);
   const textSink = useRef(onText);
   textSink.current = onText;
@@ -194,6 +195,7 @@ export function useConversation(
         try {
           const full = await ipc.agentReply(agent, history, (e) => {
             if (e.kind === "start") {
+              setActiveBrain(e.brain);
               meta = { brain: e.brain, remembered: e.remembered, note: e.note ?? undefined };
               if (shown) patch(id, meta);
             } else {
@@ -236,6 +238,7 @@ export function useConversation(
         } finally {
           setWaiting(null);
           setSpeaking(null);
+          setActiveBrain(null);
         }
       }
       // Explicit "remember that …" facts are kept always; the exchange only
@@ -265,5 +268,5 @@ export function useConversation(
   /** Records what happened to an offered action (shown in the conversation). */
   const settle = useCallback((id: number, action: TurnAction) => patch(id, { action }), []);
 
-  return { turns, send, stop, clear, settle, speaking, waiting, busy: speaking !== null || waiting !== null };
+  return { turns, send, stop, clear, settle, speaking, waiting, activeBrain, busy: speaking !== null || waiting !== null };
 }

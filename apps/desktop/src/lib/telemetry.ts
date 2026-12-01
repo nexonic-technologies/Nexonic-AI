@@ -19,9 +19,10 @@ export interface TelemetryInput {
   convoBusy: boolean;
   convoWaiting: "Sharee" | "Nexa" | null;
   convoSpeaking: "Sharee" | "Nexa" | null;
+  convoActiveBrain: string | null;
   hearing: boolean;
   reading: string | null;
-  recentActionActive: boolean;
+  actionActive: boolean;
 }
 
 const AWARENESS_CAPS: Capability[] = [
@@ -45,14 +46,15 @@ function brainName(brain: BrainStatus | null): string {
 
 /** Computes live, honest telemetry summaries and active flags for all six cognitive nodes. */
 export function resolveNodeTelemetry(input: TelemetryInput): Record<CognitiveNodeId, NodeTelemetryState> {
-  const { desktop, brain, perms, memoryInfo, memConsent, activeRoutines, convoBusy, convoWaiting, convoSpeaking, hearing, reading, recentActionActive } = input;
+  const { desktop, brain, perms, memoryInfo, memConsent, activeRoutines, convoBusy, convoWaiting, convoSpeaking, convoActiveBrain, hearing, reading, actionActive } = input;
   const stopped = Boolean(perms?.stopped);
 
+  const liveReasoningBrain = convoActiveBrain ?? brainName(brain);
   const reasoningActive = Boolean(convoWaiting || convoSpeaking);
   const reasoningStatus = convoWaiting
-    ? `${convoWaiting} reasoning (${brainName(brain)})`
+    ? `${convoWaiting} reasoning (${liveReasoningBrain})`
     : convoSpeaking
-      ? `${convoSpeaking} replying (${brainName(brain)})`
+      ? `${convoSpeaking} replying (${liveReasoningBrain})`
       : brain?.ready
         ? `Ready · ${brainName(brain)}`
         : !desktop
@@ -104,7 +106,7 @@ export function resolveNodeTelemetry(input: TelemetryInput): Record<CognitiveNod
       : "On-device learning paused — enable in Evolution or Awareness";
 
   const autoGranted = isGranted(perms, "ComputerAutomation");
-  const actionStatus = recentActionActive
+  const actionStatus = actionActive
     ? "Executing confirmed desktop workflow step"
     : stopped
       ? "Paused by emergency stop"
@@ -118,13 +120,13 @@ export function resolveNodeTelemetry(input: TelemetryInput): Record<CognitiveNod
     Memory: { id: "Memory", status: memoryStatus, active: false, ready: Boolean(memoryInfo?.persistent) },
     Planning: { id: "Planning", status: planningStatus, active: planningActive, ready: Boolean(brain?.ready || activeRoutines > 0) },
     Learning: { id: "Learning", status: learningStatus, active: false, ready: learningCount > 0 },
-    Action: { id: "Action", status: actionStatus, active: recentActionActive, ready: autoGranted },
+    Action: { id: "Action", status: actionStatus, active: actionActive, ready: autoGranted },
   };
 }
 
 /** Returns the highest-priority currently active cognitive node for Core focus bands. */
 export function activeTelemetryNode(input: TelemetryInput): CognitiveNodeId | null {
-  if (input.recentActionActive) return "Action";
+  if (input.actionActive) return "Action";
   if (input.hearing || input.reading) return "Perception";
   if (input.convoWaiting) return "Reasoning";
   if (input.convoSpeaking || input.convoBusy) return "Planning";

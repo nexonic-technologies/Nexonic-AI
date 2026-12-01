@@ -28,9 +28,10 @@ const BASE: TelemetryInput = {
   convoBusy: false,
   convoWaiting: null,
   convoSpeaking: null,
+  convoActiveBrain: null,
   hearing: false,
   reading: null,
-  recentActionActive: false,
+  actionActive: false,
 };
 
 test("resolveNodeTelemetry reports real local brain, memory, learning, and automation status when desktop is active", () => {
@@ -51,7 +52,15 @@ test("live subsystem activity drives active node focus in priority order without
   assert.equal(activeTelemetryNode({ ...BASE, convoWaiting: "Sharee", convoBusy: true }), "Reasoning");
   assert.equal(activeTelemetryNode({ ...BASE, convoSpeaking: "Nexa", convoBusy: true }), "Planning");
   assert.equal(activeTelemetryNode({ ...BASE, hearing: true, convoBusy: true }), "Perception");
-  assert.equal(activeTelemetryNode({ ...BASE, recentActionActive: true, hearing: true }), "Action");
+  assert.equal(activeTelemetryNode({ ...BASE, actionActive: true, hearing: true }), "Action");
+
+  const fallbackReasoning = resolveNodeTelemetry({
+    ...BASE,
+    convoWaiting: "Sharee",
+    convoBusy: true,
+    convoActiveBrain: "Anthropic · fallback",
+  });
+  assert.equal(fallbackReasoning.Reasoning.status, "Sharee reasoning (Anthropic · fallback)");
 
   const stopped = resolveNodeTelemetry({
     ...BASE,

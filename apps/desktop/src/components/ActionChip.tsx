@@ -36,11 +36,12 @@ function runSingleStep(kind: StepKind, target: string): Promise<string | null> {
   return ipc.computerOpen(kind, target);
 }
 
-export function ActionChip({ who, action, onSettle, onOpened }: {
+export function ActionChip({ who, action, onSettle, onOpened, onRunAction }: {
   who: string;
   action: TurnAction;
   onSettle: (a: TurnAction) => void;
   onOpened?: (what: string) => void;
+  onRunAction?: () => (succeeded?: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
 
@@ -63,9 +64,12 @@ export function ActionChip({ who, action, onSettle, onOpened }: {
     const runNext = () => {
       if (nextIdx < 0 || busy) return;
       const step = steps[nextIdx]!;
+      const finish = onRunAction?.();
+      let ok = false;
       setBusy(true);
       runSingleStep(step.kind, step.target)
         .then((what) => {
+          ok = true;
           const updated = steps.map((s, idx) => idx === nextIdx ? { ...s, state: "done" as const, result: what ?? s.target } : s);
           if (what) onOpened?.(what);
           finishWorkflow(updated);
@@ -74,11 +78,13 @@ export function ActionChip({ who, action, onSettle, onOpened }: {
           const updated = steps.map((s, idx) => idx === nextIdx ? { ...s, state: "failed" as const, result: String(e) } : s);
           finishWorkflow(updated, "failed", String(e));
         })
-        .finally(() => setBusy(false));
+        .finally(() => { setBusy(false); finish?.(ok); });
     };
 
     const runAll = () => {
       if (nextIdx < 0 || busy) return;
+      const finish = onRunAction?.();
+      let ok = false;
       setBusy(true);
       const pendingIndices = steps.map((s, idx) => (s.state === "ask" ? idx : -1)).filter((idx) => idx >= 0);
       const payload: WorkflowStep[] = pendingIndices.map((idx) => ({
@@ -88,6 +94,7 @@ export function ActionChip({ who, action, onSettle, onOpened }: {
       ipc.computerWorkflow(payload)
         .then((report) => {
           if (!report) throw new Error("Running multi-step workflows needs the Mac app.");
+          ok = report.completed > 0;
           const updated = [...steps];
           report.steps.forEach((r) => {
             const targetIdx = pendingIndices[r.index];
@@ -111,7 +118,7 @@ export function ActionChip({ who, action, onSettle, onOpened }: {
           const updated = steps.map((s, idx) => idx === nextIdx ? { ...s, state: "failed" as const, result: String(e) } : s);
           finishWorkflow(updated, "failed", String(e));
         })
-        .finally(() => setBusy(false));
+        .finally(() => { setBusy(false); finish?.(ok); });
     };
 
     const declineAll = () => {
@@ -163,16 +170,21 @@ export function ActionChip({ who, action, onSettle, onOpened }: {
 
   const single = action as WorkflowStepItem;
   const run = () => {
+    if (busy) return;
+    const finish = onRunAction?.();
+    let ok = false;
+    setBusy(true);
     runSingleStep(single.kind, single.target)
-      .then((what) => { onSettle({ ...action, state: "done", result: what ?? action.target }); if (what) onOpened?.(what); })
-      .catch((e) => onSettle({ ...action, state: "failed", result: String(e) }));
+      .then((what) => { ok = true; onSettle({ ...action, state: "done", result: what ?? action.target }); if (what) onOpened?.(what); })
+      .catch((e) => onSettle({ ...action, state: "failed", result: String(e) }))
+      .finally(() => { setBusy(false); finish?.(ok); });
   };
   if (action.state === "ask") {
     return (
       <div className="action-chip" role="group" aria-label={`${who} asks to ${single.kind === "press" ? "press" : single.kind === "type" ? "type" : single.kind === "click" ? "click" : "open"} ${single.target}`}>
         <Icon name="external" size={13} />
         <span>{ask(single)}</span>
-        <button className="primary-btn" onClick={run}>{single.kind === "type" ? "Type it" : single.kind === "press" ? "Press" : single.kind === "click" ? "Click" : single.kind === "wait" ? "Pause" : "Open"}</button>
+        <button className="primary-btn" disabled={busy} onClick={run}>{single.kind === "type" ? "Type it" : single.kind === "press" ? "Press" : single.kind === "click" ? "Click" : single.kind === "wait" ? "Pause" : "Open"}</button>
         <button className="secondary" onClick={() => onSettle({ ...action, state: "declined" })}>No</button>
       </div>
     );
