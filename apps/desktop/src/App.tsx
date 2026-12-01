@@ -20,6 +20,7 @@ import { useListening, type ListenPhase } from "./lib/listen";
 import { setLevel } from "./lib/levels";
 import { StageAura } from "./components/StageAura";
 import { StageBackdrop } from "./components/StageBackdrop";
+import { activeTelemetryNode, resolveNodeTelemetry, type CognitiveNodeId } from "./lib/telemetry";
 import { SCREENS, type Screen } from "./screens/meta";
 import type { ActivityItem, ScreenCtx } from "./screens/Screens";
 import shareeNeutral from "./assets/characters/sharee.webp";
@@ -102,13 +103,13 @@ const PANEL_META: Record<PanelId, { icon: IconName; label: string; short: string
   awareness: { icon: "radar", label: "Awareness & System", short: "Awareness" },
 };
 
-const NODES: { id: Node; icon: IconName; pos: string; owner: string; status: string; path: string; pin: [number, number]; hub: [number, number] }[] = [
+const NODES: { id: CognitiveNodeId; icon: IconName; pos: string; owner: string; status: string; path: string; pin: [number, number]; hub: [number, number] }[] = [
   { id: "Reasoning", icon: "spark", pos: "n-tl", owner: "Agent runtime (M16)", status: "Waiting for a model provider", path: "M 134 56 H 196 L 236 118", pin: [134, 56], hub: [236, 118] },
   { id: "Perception", icon: "camera", pos: "n-tr", owner: "Awareness (M24–M27)", status: "Camera, microphone and screen are off", path: "M 466 56 H 404 L 364 118", pin: [466, 56], hub: [364, 118] },
-  { id: "Memory", icon: "memory", pos: "n-ml", owner: "Memory engine (M20)", status: "Isolation active · in-memory store", path: "M 122 200 H 194", pin: [122, 200], hub: [194, 200] },
-  { id: "Planning", icon: "target", pos: "n-mr", owner: "Agent runtime (M16)", status: "Waiting for a model provider", path: "M 478 200 H 406", pin: [478, 200], hub: [406, 200] },
-  { id: "Learning", icon: "evolution", pos: "n-bl", owner: "Learning (M36–M39)", status: "Not started", path: "M 134 344 H 196 L 236 282", pin: [134, 344], hub: [236, 282] },
-  { id: "Action", icon: "play", pos: "n-br", owner: "Computer control (M32, first step)", status: "Computer automation is off", path: "M 466 344 H 404 L 364 282", pin: [466, 344], hub: [364, 282] },
+  { id: "Memory", icon: "memory", pos: "n-ml", owner: "Memory engine (M20)", status: "Isolation active · encrypted SQLite", path: "M 122 200 H 194", pin: [122, 200], hub: [194, 200] },
+  { id: "Planning", icon: "target", pos: "n-mr", owner: "Agent runtime & routines (M16/M40)", status: "Waiting for a brain or active routine", path: "M 478 200 H 406", pin: [478, 200], hub: [406, 200] },
+  { id: "Learning", icon: "evolution", pos: "n-bl", owner: "Learning & skills (M36–M39)", status: "On-device learning paused", path: "M 134 344 H 196 L 236 282", pin: [134, 344], hub: [236, 282] },
+  { id: "Action", icon: "play", pos: "n-br", owner: "Computer control (M32)", status: "Computer automation is off", path: "M 466 344 H 404 L 364 282", pin: [466, 344], hub: [364, 282] },
 ];
 
 interface Task { id: string; text: string; done: boolean }
@@ -312,9 +313,15 @@ export function App() {
     return true;
   };
   useRoutineEvents(routines.list, routines.update, routines.reload, fireRoutine, (r) => log("bell", `Missed while Nexonic AI was not running: ${r.text}`));
+  const [recentActionActive, setRecentActionActive] = useState(false);
   const settleAction = (id: number, a: TurnAction) => {
     convo.settle(id, a);
-    if (a.state === "done") log("computer", a.kind === "workflow" || ["type", "press", "click", "wait"].includes(a.kind) ? (a.result ?? "Done") : `Opened ${a.result ?? a.target}`);
+    if (a.state === "done") {
+      log("computer", a.kind === "workflow" || ["type", "press", "click", "wait"].includes(a.kind) ? (a.result ?? "Done") : `Opened ${a.result ?? a.target}`);
+      setRecentActionActive(true);
+      setBurst({ id: "Action", at: performance.now() });
+      window.setTimeout(() => setRecentActionActive(false), 1200);
+    }
   };
   const hearing = listening.phase === "listening" || listening.phase === "finishing";
   const micGranted = granted("Microphone");
@@ -408,27 +415,37 @@ export function App() {
     ? { name: `${brain?.local.name ?? "the brain"} on this Mac`, cloud: false }
     : { name: brain.providers.find((p) => p.id === brain.active)?.name ?? brain.active, cloud: true };
 
+  const activeRoutines = useMemo(() => (routines.list ?? []).filter((r) => r.enabled).length, [routines.list]);
+  const telemetryInput = useMemo(
+    () => ({
+      desktop: inDesktop(),
+      brain,
+      perms,
+      memoryInfo,
+      memConsent,
+      activeRoutines,
+      convoBusy: convo.busy,
+      convoWaiting: convo.waiting,
+      convoSpeaking: convo.speaking,
+      hearing,
+      reading,
+      recentActionActive,
+    }),
+    [brain, perms, memoryInfo, memConsent, activeRoutines, convo.busy, convo.waiting, convo.speaking, hearing, reading, recentActionActive],
+  );
+  const nodeTelemetry = useMemo(() => resolveNodeTelemetry(telemetryInput), [telemetryInput]);
+  const liveTelemetryFocus = useMemo(() => activeTelemetryNode(telemetryInput), [telemetryInput]);
   const nodes = useMemo(
     () =>
-      NODES.map((n) =>
-        n.id === "Memory"
-          ? {
-              ...n,
-              status: memoryInfo?.storage_error
-                ? "Temporary store · encrypted storage unavailable (see Memory panel)"
-                : memoryInfo?.persistent
-                ? "Isolation active · encrypted SQLite (Keychain)"
-                : inDesktop()
-                  ? "Isolation active · encrypted SQLite"
-                  : "Browser preview · desktop storage unavailable",
-            }
-          : n.id === "Action"
-          ? { ...n, status: granted("ComputerAutomation") ? "Opens things, types, presses keys and clicks when you confirm" : "Computer automation is off" }
-          : n,
-      ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [memoryInfo, perms],
+      NODES.map((n) => ({
+        ...n,
+        ...nodeTelemetry[n.id],
+      })),
+    [nodeTelemetry],
   );
+  useEffect(() => {
+    if (liveTelemetryFocus) setBurst({ id: liveTelemetryFocus, at: performance.now() });
+  }, [liveTelemetryFocus]);
 
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   useEffect(() => { document.documentElement.dataset.accent = profile.accent; }, [profile.accent]);
@@ -562,7 +579,7 @@ export function App() {
     : convo.busy ? "listening"
     : "idle";
   const activeMode = MODES.find((m) => m.id === mode) ?? MODES[0]!;
-  const coreFocus = hoverNode ?? node;
+  const coreFocus = hoverNode ?? node ?? liveTelemetryFocus;
   // Active voice only (real speech spoken or heard) wakes the core heartbeat;
   // silent text chat leaves the core in calm resting mode.
   const coreActivity = speaker.talking || hearing ? 1 : 0;
@@ -768,7 +785,7 @@ export function App() {
               const rawPos = nodePos[n.id];
               const effPos = live ? undefined : rawPos;
               return (
-              <button key={n.id} className={`node ${n.pos} ${effPos ? "moved" : ""}`} data-node={n.id} data-spot aria-pressed={node === n.id}
+              <button key={n.id} className={`node ${n.pos} ${effPos ? "moved" : ""}`} data-node={n.id} data-live={n.active} data-ready={n.ready} data-spot aria-pressed={node === n.id}
                 style={{ ["--node-c" as string]: NODE_COLORS[n.id], ...(effPos ? { left: `${effPos.x}%`, top: `${effPos.y}%`, right: "auto", bottom: "auto" } : {}) }}
                 title="Drag to move · double-click to put back"
                 onPointerDown={(e) => {
@@ -1785,10 +1802,15 @@ function Dock({
   );
 }
 
-function Inspector({ node, onClose }: { node: (typeof NODES)[number]; onClose: () => void }) {
+function Inspector({ node, onClose }: { node: { id: CognitiveNodeId; icon: IconName; owner: string; status: string; active: boolean; ready: boolean }; onClose: () => void }) {
   return (
     <aside className="inspector" role="dialog" aria-label={`${node.id} inspector`}>
-      <header><Icon name={node.icon} /><h3>{node.id}</h3><button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button></header>
+      <header>
+        <Icon name={node.icon} />
+        <h3>{node.id}</h3>
+        <span className={`pill ${node.active || node.ready ? "on" : ""}`}>{node.active ? "Live" : node.ready ? "Ready" : "Off"}</span>
+        <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
+      </header>
       <dl>
         <dt>Status</dt><dd>{node.status}</dd>
         <dt>Powered by</dt><dd>{node.owner}</dd>

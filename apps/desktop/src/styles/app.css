@@ -349,7 +349,7 @@ button:disabled { cursor: default; }
 .node svg { width: 16px; height: 16px; flex: none; }
 .node svg { color: var(--node-c, var(--sharee)); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--node-c, var(--sharee)) 55%, transparent)); }
 .node { border-color: color-mix(in srgb, var(--node-c, rgb(148 163 184)) 30%, transparent); }
-.node:hover, .node[aria-pressed="true"] {
+.node:hover, .node[aria-pressed="true"], .node[data-live="true"] {
   background: color-mix(in srgb, var(--node-c, var(--sharee)) 16%, rgb(14 19 28 / 0.78)); border-color: color-mix(in srgb, var(--node-c, var(--sharee)) 70%, transparent);
   transform: translateY(-2px); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 12px 28px -8px color-mix(in srgb, var(--node-c, var(--sharee)) 55%, transparent);
 }
@@ -357,7 +357,7 @@ button:disabled { cursor: default; }
   background: rgb(255 255 255 / 0.84);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.8), 0 8px 20px -12px rgb(15 23 42 / 0.2);
 }
-[data-theme="light"] .node:hover, [data-theme="light"] .node[aria-pressed="true"] {
+[data-theme="light"] .node:hover, [data-theme="light"] .node[aria-pressed="true"], [data-theme="light"] .node[data-live="true"] {
   background: color-mix(in srgb, var(--node-c, var(--sharee)) 14%, #ffffff);
 }
 
