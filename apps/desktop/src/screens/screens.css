@@ -5,7 +5,7 @@
   padding: var(--sp-4) var(--sp-2) var(--sp-4) 0; animation: page-in 420ms var(--ease-out) both;
 }
 @keyframes page-in { from { opacity: 0; transform: translateY(10px); } }
-.page-head { display: flex; align-items: center; gap: var(--sp-3); }
+.page-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
 .page-icon { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; color: var(--sharee); background: rgb(var(--sharee-rgb) / 0.1); border: 1px solid rgb(var(--sharee-rgb) / 0.3); flex: none; }
 .page-head h2 { font: 600 24px/1.15 var(--font-display); letter-spacing: -0.02em; }
 .page-head p { color: var(--text-muted); font: 400 13.5px/1.4 var(--font-sans); margin-top: 3px; }
@@ -136,6 +136,7 @@
 .focus-embed .panel { height: 100%; min-height: 320px; }
 
 @media (max-width: 1180px) {
+  .page { padding: var(--sp-4) var(--sp-3); }
   .page-grid.two { grid-template-columns: minmax(0, 1fr); }
   .aware-row { grid-template-columns: 24px minmax(0, 1fr) auto; }
   .aware-row .secondary { display: none; }
@@ -144,10 +145,15 @@
 /* ---- form controls shared by the new studio pages */
 .field { width: 100%; min-width: 0; height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-strong); background: rgb(0 0 0 / 0.2); color: var(--text); font: 400 13px/1.2 var(--font-sans); user-select: text; }
 textarea.field { height: auto; padding: 9px 12px; resize: vertical; line-height: 1.45; }
-select.field { padding-right: 6px; line-height: normal; padding-top: 0; padding-bottom: 0; }
+select.field {
+  padding: 0 10px 0 12px; line-height: 36px;
+}
+[data-theme="light"] select.field {
+  background-color: var(--bg);
+}
 .field:focus-visible { outline: 2px solid rgb(var(--sharee-rgb) / 0.6); outline-offset: 1px; }
 .field:disabled { opacity: 0.5; }
-[data-theme="light"] .field { background: var(--bg); }
+[data-theme="light"] .field { background-color: var(--bg); }
 .ok { color: var(--success, #34d399); }
 .seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 999px; border: 1px solid var(--line); background: rgb(0 0 0 / 0.16); }
 [data-theme="light"] .seg { background: rgb(15 23 42 / 0.04); }

@@ -125,5 +125,4 @@ into an original two-band design. Rules:
   mic halo.
 - **Accessibility:** `prefers-reduced-motion` disables all CSS motion and drops the core to a slow
   Minimal budget. Rendering pauses when the window is hidden.
-- **Themes:** the presence stage stays dark in both themes (portraits and core are lit for dark);
-  in light theme it is framed as a rounded card.
+- **Themes & Stage (M45):** both Dark and Light themes style the Presence stage harmoniously (`#0B0F14` dark obsidian and `#EDF2F8 -> #FFFFFF` rounded card in light), driven by active `--sharee-rgb`, `--nexa-rgb`, and `--intelligence` tokens across the Three.js fluid silk wave `StageBackdrop`, compact `SHAREE`/`NEXA` nameplate pills, and the `Overview` drawer. `--text-faint` is calibrated (`#7B8CA4` dark / `#64748B` light) for legible secondary contrast across cards, panels, and settings screens.

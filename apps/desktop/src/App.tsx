@@ -11,7 +11,7 @@ import { useRoutineEvents, useRoutines, type Routine } from "./lib/routines";
 import { useCustomAvatars } from "./lib/avatars";
 import { VideoFace, type ClipFaces, type ClipName, type ClipSet, type FaceBox } from "./components/VideoFace";
 import { MOOD_LABEL, TEMPERAMENT, usePresenceMood } from "./lib/presenceMood";
-import { CountUp, RollText, ScrambleText, SplitText, useCycle } from "./components/MotionText";
+import { CountUp, RollText, SplitText, useCycle } from "./components/MotionText";
 import { capabilityLabel, formatBytes, inDesktop, ipc, type Personalization, type VoiceStatus, type ContextText, type FoundFile, type BrainStatus, type Capability, type CompletionResult, type MemorySummary, type MemoryView, type PermissionsView, type ProviderStatus, type SystemInfo, type UpdateStatus } from "./lib/ipc";
 import { useConversation, type Turn, type TurnAction } from "./lib/conversation";
 import { usePersisted, useReducedMotion } from "./lib/store";
@@ -162,6 +162,27 @@ export function App() {
   // Workspace cards stay collapsed in a dropdown pill on idle and pop up on demand.
   const [trayOpen, setTrayOpen] = useState(false);
   const [openPanel, setOpenPanel] = useState<PanelId | null>(null);
+  const [renderedPanel, setRenderedPanel] = useState<PanelId | null>(null);
+  const [panelClosing, setPanelClosing] = useState(false);
+  useEffect(() => {
+    if (openPanel) {
+      setRenderedPanel(openPanel);
+      setPanelClosing(false);
+      return;
+    }
+    if (!renderedPanel) return;
+    if (reduced) {
+      setRenderedPanel(null);
+      setPanelClosing(false);
+      return;
+    }
+    setPanelClosing(true);
+    const id = window.setTimeout(() => {
+      setRenderedPanel(null);
+      setPanelClosing(false);
+    }, 210);
+    return () => window.clearTimeout(id);
+  }, [openPanel, renderedPanel, reduced]);
   const goLive = useCallback((on: boolean) => {
     const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
     if (!reduced && typeof doc.startViewTransition === "function") {
@@ -688,7 +709,7 @@ export function App() {
   };
 
   return (
-    <div className="app" data-mode={mode} data-live={live && section === "presence"}>
+    <div className="app" data-mode={mode} data-live={live && section === "presence"} data-desktop={inDesktop()}>
       <div className="titlebar" data-tauri-drag-region />
       <input ref={screenFile} type="file" hidden accept=".txt,.md,.csv,.json,.pdf,.docx,.doc,.rtf,.odt,.html,.htm"
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) { setSection("presence"); openFile(f); } }} />
@@ -790,10 +811,10 @@ export function App() {
             onVoice={() => setVoiceOpen(true)}
             video={nexaVideo}
           />
-          {!live && openPanel && (
-            <div className="panel-popover" ref={popoverRef} role="region" aria-label={PANEL_META[openPanel].label}>
+          {!live && renderedPanel && (
+            <div className="panel-popover" data-closing={panelClosing} ref={popoverRef} role="region" aria-label={PANEL_META[renderedPanel].label}>
               <div className="popover-bar">
-                <div className="popover-tabs" role="tablist" aria-label="Workspace cards">
+                <div className="popover-tabs" role="tablist" aria-label="Overview cards">
                   {trayPanels.map((p) => {
                     const meta = PANEL_META[p];
                     return (
@@ -816,7 +837,7 @@ export function App() {
                 </button>
               </div>
               <div className="panel-slot popover-slot">
-                {renderPanelContent(openPanel)}
+                {renderPanelContent(renderedPanel)}
               </div>
             </div>
           )}
@@ -837,17 +858,17 @@ export function App() {
                 </button>
               ))}
             </nav>
-            <div className="panel-tray" ref={trayRef} data-open={trayOpen} role="group" aria-label="Workspace cards">
+            <div className="panel-tray" ref={trayRef} data-open={trayOpen} role="group" aria-label="Overview cards">
               <button
                 type="button"
                 className={`tray-pill tray-trigger ${openPanel ? "has-active" : ""}`}
                 data-spot
                 aria-expanded={trayOpen}
                 onClick={() => { setModesOpen(false); setTrayOpen((o) => !o); }}
-                title="Open Today's Focus, Conversation, Memories, or Awareness cards"
+                title="Open Overview: Today's Focus, Conversation, Memories, or Awareness cards"
               >
                 <Icon name={openPanel ? PANEL_META[openPanel].icon : "layers"} size={16} />
-                <span>{openPanel ? PANEL_META[openPanel].label : `Cards · ${trayPanels.length}`}</span>
+                <span>{openPanel ? PANEL_META[openPanel].label : "Overview"}</span>
                 <Icon name="chev" size={13} className="mode-chev" />
               </button>
               {trayPanels.map((p) => {
@@ -1134,7 +1155,7 @@ function Header({
       <div className="title">
         <SplitText key={workspaceTitle} as="h1" text={workspaceTitle} delay={180} stagger={14} />
         <p>{["Two Minds", "One Collective Intelligence", "Built Around You"].map((w, i) => (
-          <span key={w} className="tag-word" style={{ animationDelay: `${520 + i * 140}ms` }}>{i > 0 && <i>·</i>}{w}</span>
+          <span key={w} className={`tag-word${i === 2 ? " tag-ext" : ""}`} style={{ animationDelay: `${520 + i * 140}ms` }}>{i > 0 && <i>·</i>}{w}</span>
         ))}</p>
       </div>
       <button className={`session-btn ${live ? "on" : ""}`} onClick={live ? onStop : onStart}
@@ -1142,10 +1163,10 @@ function Header({
         title={live ? "End the session: stops their voices and the microphone" : "Start a session with Sharee and Nexa"}>
         <span className="session-dot" aria-hidden="true" />
         <Icon name={live ? "stop" : "play"} size={13} />
-        <span>{live ? "Stop" : "Start"} Nexonic AI</span>
+        <span>{live ? "Stop" : "Start"}<em className="header-ext"> Nexonic AI</em></span>
       </button>
-      <button className="search" onClick={onSearch}>
-        <Icon name="search" /> <span>Search memories, files, tasks…</span> <kbd>⌘ K</kbd>
+      <button className="search" onClick={onSearch} aria-label="Search memories, files, tasks">
+        <Icon name="search" /> <span>Search<em className="header-ext"> memories, files, tasks</em>…</span> <kbd>⌘ K</kbd>
       </button>
       {!inDesktop() && <span className="preview-chip" title="Browser preview · desktop services unavailable">Preview</span>}
       <button className="icon-btn plain" onClick={onAbout} aria-label="About and updates" title="About Nexonic AI & Check Updates">
@@ -1204,21 +1225,24 @@ function Presence({
   const live = video !== null || ATLAS[name] !== null;
   // The waveform only moves for real audio; hover and moods never fake it.
   const liveMotion = state === "speaking" || state === "listening";
-  const statusTag = state === "offline" ? "NO MODEL" : "LIVE";
+  const activeState = state === "listening" || state === "thinking" || state === "speaking";
   // With real video the face shows what it shows; the tag only names real states.
   const moodLabel = video
     ? clip === "chat"
       ? "Chatting"
-      : state === "thinking" || state === "speaking" || state === "listening"
+      : activeState
         ? presenceLabel[state]
         : "Present"
     : MOOD_LABEL[mood];
-
+  const stateTitle = state === "offline"
+    ? `${name} · offline until a local or cloud model is chosen`
+    : `${name} · ${presenceLabel[state]}`;
 
   return (
     <div
       className={`presence ${side} ${name.toLowerCase()} ${live ? "is-live" : ""}`}
       data-mood={mood}
+      data-state={state}
     >
       <div className="aura" />
       <button
@@ -1248,14 +1272,16 @@ function Presence({
           <b><RollText value={moodLabel} /></b>
         </span>
       </button>
-      <div className="who">
-        <SplitText as="h2" className="agent-name" text={name.toUpperCase()} delay={side === "left" ? 620 : 720} stagger={55} />
-        <p className="agent-status">
-          <span className={`dot ${state === "offline" ? "off" : "on"}`} />
-          <RollText value={state === "offline" ? "Standby" : presenceLabel[state]} />
-          <i>·</i>
-          <ScrambleText text={statusTag} delay={400} className="mono" />
-        </p>
+      <div className="who" title={stateTitle}>
+        <div className="who-id">
+          <span className={`dot ${state === "offline" ? "off" : "on"}`} aria-hidden="true" />
+          <SplitText as="h2" className="agent-name" text={name.toUpperCase()} delay={side === "left" ? 620 : 720} stagger={55} />
+          {activeState && (
+            <span className="agent-status">
+              <RollText value={presenceLabel[state]} />
+            </span>
+          )}
+        </div>
         <div className="voice">
           {side === "left" && <button className="mic-sm" onClick={onVoice} title={`${name}'s voice`} aria-label={`${name}'s voice settings`}><Icon name="wave" size={16} /></button>}
           <div className="wave" data-live={liveMotion} aria-hidden="true">
