@@ -1,10 +1,12 @@
 /** The Ambient Assistant: a small floating window above other apps (⌘⇧Space).
- *  Same brain, voices, memory and permissions as the main window; it only
- *  answers what is typed here. */
+ *  Shares brain, voices, memory, permissions, and Phase D context tools
+ *  (screen, selection, file, Spotlight search, website, camera) with the main window. */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "./components/Icon";
 import { ActionChip } from "./components/ActionChip";
+import { ContextDialogs, ContextTrigger, useContextCapture } from "./components/ContextDialogs";
+import { contextBrainSummary, type ContextNotice } from "./lib/contextTools";
 import { inDesktop, ipc, type BrainStatus, type PermissionsView, type VoiceStatus } from "./lib/ipc";
 import { useConversation } from "./lib/conversation";
 import { useListening } from "./lib/listen";
@@ -14,6 +16,13 @@ import shareeNeutral from "./assets/characters/sharee.webp";
 import nexaNeutral from "./assets/characters/nexa.webp";
 import "./styles/ambient.css";
 
+const QUICK_TOOLS: { id: "look" | "selection" | "file" | "website"; icon: "screen" | "apps" | "file" | "world"; label: string }[] = [
+  { id: "look", icon: "screen", label: "Screen" },
+  { id: "selection", icon: "apps", label: "Selection" },
+  { id: "file", icon: "file", label: "File" },
+  { id: "website", icon: "world", label: "Website" },
+];
+
 export function Ambient() {
   const [theme] = usePersisted<"dark" | "light">("theme", "dark");
   const [stored] = usePersisted<VoicePrefs>("voice", DEFAULT_VOICE_PREFS);
@@ -21,12 +30,23 @@ export function Ambient() {
   const [brain, setBrain] = useState<BrainStatus | null>(null);
   const [perms, setPerms] = useState<PermissionsView | null>(null);
   const [voice, setVoice] = useState<VoiceStatus | null>(null);
-  const [note, setNote] = useState("");
+  const [notice, setNotice] = useState<ContextNotice | null>(null);
   const [draft, setDraft] = useState("");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLLIElement>(null);
   const permsRef = useRef(perms);
   permsRef.current = perms;
+
+  const context = useContextCapture({ perms, onPerms: setPerms, onNotice: setNotice });
+  const activeBrain = useMemo(() => contextBrainSummary(brain), [brain]);
+
+  const closeOverlayRef = useRef<() => boolean>(() => false);
+  closeOverlayRef.current = () => {
+    if (menuOpen) { setMenuOpen(false); return true; }
+    return context.closeAnyModal();
+  };
 
   // Settings can change in the main window: read them again whenever this window is shown.
   const refresh = useCallback(() => {
@@ -38,14 +58,24 @@ export function Ambient() {
   useEffect(() => {
     refresh();
     window.addEventListener("focus", refresh);
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { void ipc.listenCancel().catch(() => undefined); void ipc.ambientHide(); } };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (closeOverlayRef.current()) return;
+      void ipc.listenCancel().catch(() => undefined);
+      void ipc.ambientHide();
+    };
     window.addEventListener("keydown", esc);
     return () => { window.removeEventListener("focus", refresh); window.removeEventListener("keydown", esc); };
   }, [refresh]);
   useEffect(() => { document.documentElement.dataset.theme = theme; document.body.classList.add("ambient-body"); }, [theme]);
 
-  const speaker = useSpeaker(prefs, () => undefined, (reason) => setNote(`Answering in text. ${reason}`), (m) => setNote(`The voice could not speak: ${m}`),
-    (engine) => !voice || voice[engine].available);
+  const speaker = useSpeaker(
+    prefs,
+    () => undefined,
+    (reason) => setNotice({ text: `Answering in text. ${reason}` }),
+    (m) => setNotice({ text: `The voice could not speak: ${m}` }),
+    (engine) => !voice || voice[engine].available,
+  );
   const banter = () => !!permsRef.current && !permsRef.current.stopped && permsRef.current.items.some((i) => i.capability === "InterAgentCommunication" && i.granted);
   const convo = useConversation(undefined, speaker.feed, banter);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [convo.turns]);
@@ -60,8 +90,14 @@ export function Ambient() {
   const sendText = (text: string) => {
     const t = text.trim();
     if (!t || convo.busy) return;
-    if (!brain?.ready) { setNote("Choose a brain in the main window (Intelligence) first."); return; }
-    setNote("");
+    if (!brain?.ready) {
+      setNotice({
+        text: "Choose a brain in the main window (Intelligence) first.",
+        action: inDesktop() ? { label: "Open Nexonic AI", run: () => void ipc.ambientOpenMain() } : undefined,
+      });
+      return;
+    }
+    setNotice(null);
     speaker.stop();
     setDraft("");
     void convo.send(t);
@@ -79,15 +115,46 @@ export function Ambient() {
   const hearing = listening.phase === "listening" || listening.phase === "finishing" || listening.phase === "starting";
   const talk = () => {
     if (hearing) { listening.stop(); return; }
-    if (!micOn) { setNote("Turn on the Microphone in Awareness (main window) to talk here."); return; }
-    setNote("");
+    if (!micOn) {
+      setNotice({
+        text: permsRef.current?.stopped
+          ? "Emergency stop is on. Resume in Awareness & System first."
+          : "Turn on Microphone in Awareness & System to talk here.",
+        action: !permsRef.current?.stopped && inDesktop()
+          ? { label: "Turn on Microphone", run: () => void ipc.setPermission("Microphone", true).then((p) => { setPerms(p); setNotice(null); void listening.start(); }) }
+          : undefined,
+      });
+      return;
+    }
+    setNotice(null);
     speaker.stop();
     void listening.start();
   };
   const who = convo.speaking ?? convo.waiting;
+  const shownNotice = listening.error
+    ? { text: listening.error }
+    : notice;
 
   return (
-    <div className="ambient">
+    <div
+      className={`ambient ${dragOver ? "drop-active" : ""}`}
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types.includes("Files")) {
+          e.preventDefault();
+          setDragOver(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        setDragOver(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragOver(false);
+        const file = e.dataTransfer?.files?.[0];
+        if (file) context.openFile(file);
+      }}
+    >
       <header className="amb-head" data-tauri-drag-region>
         <div className="amb-faces" data-tauri-drag-region>
           <img src={shareeNeutral} alt="Sharee" className={who === "Sharee" ? "on" : ""} />
@@ -97,6 +164,9 @@ export function Ambient() {
           <b>Sharee & Nexa</b>
           <small>{who ? `${who} is ${convo.speaking ? "answering" : "thinking"}…` : brain?.ready ? "Ask anything · Esc hides" : "No brain chosen yet"}</small>
         </div>
+        {!convo.busy && convo.turns.length > 0 && (
+          <button type="button" className="ghost amb-clear" onClick={convo.clear}>Clear</button>
+        )}
         <button className="icon-btn" title="Open Nexonic AI" aria-label="Open Nexonic AI" onClick={() => void ipc.ambientOpenMain()}><Icon name="external" size={14} /></button>
         <button className="icon-btn" title="Hide (Esc)" aria-label="Hide" onClick={() => void ipc.ambientHide()}><Icon name="x" size={14} /></button>
       </header>
@@ -104,23 +174,47 @@ export function Ambient() {
       <ul className="amb-chat" aria-live="polite">
         {convo.turns.length === 0 && (
           <li className="amb-empty">
-            <p>Hi, I'm right here while you work.</p>
-            <small>{inDesktop() ? "Ask Sharee something, or name Nexa to talk to her." : "The ambient window works in the Mac app."}</small>
+            <p>Hi, we're right here while you work.</p>
+            <small>{inDesktop() ? "Ask Sharee, share what you're looking at, or name Nexa to talk to her." : "Full desktop tools activate in the Mac app."}</small>
+            <div className="amb-quick" role="group" aria-label="Quick context tools">
+              {QUICK_TOOLS.map((tool) => (
+                <button key={tool.id} type="button" className="amb-pill" onClick={() => context.pickMenu(tool.id)}>
+                  <Icon name={tool.icon} size={13} />{tool.label}
+                </button>
+              ))}
+            </div>
           </li>
         )}
         {convo.turns.map((t) => (
           <li key={t.id} className={`amb-turn ${t.who.toLowerCase()}`}>
             <b>{t.who}</b>
+            {t.context && <small className="chat-attach" title={t.context.text.slice(0, 400)}><Icon name="crosshair" size={11} />{t.context.label}</small>}
+            {t.context?.image && <img className="chat-pic" src={t.context.image} alt={`${t.context.label}: the picture sent`} />}
             {t.text ? <p>{t.text}</p> : t.streaming ? <p className="muted">Thinking…</p> : null}
             {t.action && t.who !== "You" && <ActionChip who={t.who} action={t.action} onSettle={(a) => convo.settle(t.id, a)} />}
             {t.error && <p className="chat-error">{t.error}</p>}
+            {t.note && !t.streaming && <small className="amb-meta" title={t.note}>The chosen brain was unavailable; this one answered instead.</small>}
+            {t.brain && !t.streaming && <small className="amb-meta">{t.brain}{t.remembered ? ` · remembered ${t.remembered} ${t.remembered === 1 ? "thing" : "things"}` : ""}</small>}
           </li>
         ))}
         <li ref={end} aria-hidden="true" />
       </ul>
 
-      {(note || listening.error) && <p className="amb-note" role="status">{listening.error ?? note}</p>}
+      {shownNotice && (
+        <p className="amb-note" role="status">
+          {shownNotice.text}{" "}
+          {shownNotice.action && <button type="button" className="link" onClick={shownNotice.action.run}>{shownNotice.action.label}</button>}
+        </p>
+      )}
       <form className="amb-input" onSubmit={(e) => { e.preventDefault(); send(); }}>
+        <ContextTrigger
+          reading={context.reading}
+          onPick={context.pickMenu}
+          menuOpen={menuOpen}
+          onMenuOpen={setMenuOpen}
+          buttonClassName="icon-btn focus-btn"
+          iconSize={15}
+        />
         <button type="button" className={`icon-btn mic ${hearing ? "on" : ""}`} aria-pressed={hearing}
           aria-label={hearing ? "Stop listening" : "Talk"} title={hearing ? "Stop listening" : "Talk"} onClick={talk}
           style={{ ["--lvl" as string]: level.toFixed(2) }}><Icon name="mic" size={14} /></button>
@@ -131,6 +225,38 @@ export function Ambient() {
           ? <button type="button" className="icon-btn" aria-label="Stop" onClick={() => { convo.stop(); speaker.stop(); }}><Icon name="stop" size={13} /></button>
           : <button type="submit" className="icon-btn send" aria-label="Send" disabled={!draft.trim()}><Icon name="play" size={13} /></button>}
       </form>
+
+      <ContextDialogs
+        ctx={context.ctx}
+        searchOpen={context.searchOpen}
+        webOpen={context.webOpen}
+        question={draft}
+        brain={brain}
+        brainLabel={activeBrain.name}
+        cloud={activeBrain.cloud}
+        fileRef={context.fileRef}
+        onFile={context.openFile}
+        onCloseCtx={() => context.setCtx(null)}
+        onCloseSearch={() => context.setSearchOpen(false)}
+        onCloseWeb={() => context.setWebOpen(false)}
+        onOpenFound={context.openFoundFile}
+        onReadWebsite={context.readWebsite}
+        onAsk={(question, text, image) => {
+          const label = context.ctx?.label;
+          if (!label) return;
+          context.setCtx(null);
+          if (!brain?.ready) {
+            setNotice({
+              text: "Choose a brain in the main window (Intelligence) first.",
+              action: inDesktop() ? { label: "Open Nexonic AI", run: () => void ipc.ambientOpenMain() } : undefined,
+            });
+            return;
+          }
+          speaker.stop();
+          setDraft("");
+          void convo.send(question, { label, text, image });
+        }}
+      />
     </div>
   );
 }

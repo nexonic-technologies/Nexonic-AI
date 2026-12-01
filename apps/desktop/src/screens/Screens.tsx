@@ -1268,6 +1268,7 @@ function AmbientScreen({ ctx }: { ctx: ScreenCtx }) {
           {shortcut === false && inDesktop() && <p className="chat-error">The shortcut is taken by another app (often Spotlight or an input-source switch). Use the button above, or change that app's shortcut in System Settings → Keyboard → Keyboard Shortcuts.</p>}
           <ul className="checks">
             <li><Icon name="check" size={14} />Same brain, voices, memory and permissions as this window.</li>
+            <li><Icon name="check" size={14} />Includes quick context tools right beside your input (Screen, Selected text, Files &amp; Spotlight search, Website, Camera) plus file drag-and-drop.</li>
             <li><Icon name="check" size={14} />"Open Nexonic AI" brings this window back with the full conversation tools.</li>
             <li><Icon name="check" size={14} />The microphone listens only while you press it (Microphone must be on in Awareness); nothing watches in the background.</li>
             <li><Icon name="check" size={14} />It works with the main window closed, while Nexonic AI runs in the menu bar.</li>
