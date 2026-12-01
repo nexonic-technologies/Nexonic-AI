@@ -11,6 +11,7 @@ mod brain;
 mod computer;
 mod context;
 mod custom;
+mod eval;
 mod finetune;
 mod hardening;
 mod keychain;
