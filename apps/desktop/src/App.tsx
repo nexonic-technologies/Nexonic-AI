@@ -1,14 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { presenceLabel, type MotionLevel, type PresenceState, type Theme } from "@nexonic/design-system";
 import { Icon, type IconName } from "./components/Icon";
 import { NeuralCore, NODE_COLORS } from "./components/NeuralCore";
 import { DataLinks } from "./components/DataLinks";
 import { LiveFace, type FaceAtlas, type Gaze, type Mood } from "./components/LiveFace";
-import { MemoryReview } from "./components/MemoryReview";
-import { VoiceSettings } from "./components/VoiceSettings";
-import { ContextSheet, SearchSheet, WebsiteSheet, type PendingContext } from "./components/ContextSheet";
-import { AvatarsModal } from "./components/AvatarsModal";
+import type { PendingContext } from "./components/ContextSheet";
 import { ActionChip } from "./components/ActionChip";
 import { useRoutineEvents, useRoutines, type Routine } from "./lib/routines";
 import { useCustomAvatars } from "./lib/avatars";
@@ -23,9 +20,18 @@ import { useListening, type ListenPhase } from "./lib/listen";
 import { setLevel } from "./lib/levels";
 import { StageAura } from "./components/StageAura";
 import { StageBackdrop } from "./components/StageBackdrop";
-import { SCREENS, ScreenView, type ActivityItem, type Screen, type ScreenCtx } from "./screens/Screens";
+import { SCREENS, type Screen } from "./screens/meta";
+import type { ActivityItem, ScreenCtx } from "./screens/Screens";
 import shareeNeutral from "./assets/characters/sharee.webp";
 import nexaNeutral from "./assets/characters/nexa.webp";
+
+const MemoryReview = lazy(() => import("./components/MemoryReview").then((m) => ({ default: m.MemoryReview })));
+const VoiceSettings = lazy(() => import("./components/VoiceSettings").then((m) => ({ default: m.VoiceSettings })));
+const ContextSheet = lazy(() => import("./components/ContextSheet").then((m) => ({ default: m.ContextSheet })));
+const SearchSheet = lazy(() => import("./components/ContextSheet").then((m) => ({ default: m.SearchSheet })));
+const WebsiteSheet = lazy(() => import("./components/ContextSheet").then((m) => ({ default: m.WebsiteSheet })));
+const AvatarsModal = lazy(() => import("./components/AvatarsModal").then((m) => ({ default: m.AvatarsModal })));
+const ScreenView = lazy(() => import("./screens/Screens").then((m) => ({ default: m.ScreenView })));
 
 type Section = Screen;
 type Mode = "world" | "collaborate" | "analyze" | "create" | "automate";
@@ -660,13 +666,19 @@ export function App() {
     },
     focusPanel: <FocusPanel />,
     voicePage: (
-      <VoiceSettings prefs={voicePrefs} onPrefs={setVoicePrefs} listen={listening.status} onRefreshListen={listening.refresh} micGranted={micGranted}
-        banter={granted("InterAgentCommunication")} banterLocked={!perms || perms.stopped}
-        onBanter={(on) => void ipc.setPermission("InterAgentCommunication", on).then(setPerms)}
-        onPreview={speaker.preview} status={voiceStatus} onStatus={setVoiceStatus} onClose={home} />
+      <Suspense fallback={null}>
+        <VoiceSettings prefs={voicePrefs} onPrefs={setVoicePrefs} listen={listening.status} onRefreshListen={listening.refresh} micGranted={micGranted}
+          banter={granted("InterAgentCommunication")} banterLocked={!perms || perms.stopped}
+          onBanter={(on) => void ipc.setPermission("InterAgentCommunication", on).then(setPerms)}
+          onPreview={speaker.preview} status={voiceStatus} onStatus={setVoiceStatus} onClose={home} />
+      </Suspense>
     ),
     intelPage: <IntelligenceModal status={brain} sys={sys} onStatus={setBrain} onOpenRouter={() => setProvidersOpen(true)} onClose={home} />,
-    memoryReview: <MemoryReview onChanged={refreshMemory} onClose={home} />,
+    memoryReview: (
+      <Suspense fallback={null}>
+        <MemoryReview onChanged={refreshMemory} onClose={home} />
+      </Suspense>
+    ),
     aboutPage: <AboutModal sys={sys} autoUpdate={autoUpdate} onAutoUpdate={setAutoUpdate} updateInfo={updateInfo} onCheckUpdates={checkUpdates} onClose={home} onAvatars={() => setAvatarsOpen(true)} />,
     openAvatars: () => setAvatarsOpen(true),
     routines: routines.list,
@@ -697,7 +709,7 @@ export function App() {
       />
       <Sidebar section={section} onSection={go} sys={sys} live={live} />
       <main className="main" data-page={section !== "presence"}>
-        {section !== "presence" ? <ScreenView screen={section} ctx={screenCtx} /> : <>
+        {section !== "presence" ? <Suspense fallback={null}><ScreenView screen={section} ctx={screenCtx} /></Suspense> : <>
         <section className="stage" aria-label="Presence" data-theme={theme}>
           <StageBackdrop motion={motion} reduced={reduced} activity={coreActivity} focus={coreFocus} theme={theme} />
           <StageAura reduced={reduced} />
@@ -906,67 +918,79 @@ export function App() {
         />
       )}
       {memOpen && (
-        <MemoryReview
-          onChanged={refreshMemory}
-          onClose={() => { setMemOpen(false); setSection("presence"); }}
-        />
+        <Suspense fallback={null}>
+          <MemoryReview
+            onChanged={refreshMemory}
+            onClose={() => { setMemOpen(false); setSection("presence"); }}
+          />
+        </Suspense>
       )}
       {avatarsOpen && (
-        <AvatarsModal status={avatars.status} onChanged={() => void avatars.refresh()} onClose={() => setAvatarsOpen(false)} />
+        <Suspense fallback={null}>
+          <AvatarsModal status={avatars.status} onChanged={() => void avatars.refresh()} onClose={() => setAvatarsOpen(false)} />
+        </Suspense>
       )}
       {ctx && (
-        <ContextSheet
-          ctx={ctx}
-          question={draft}
-          brain={activeBrain.name}
-          cloud={activeBrain.cloud}
-          pictures={!!brain?.pictures}
-          onClose={() => setCtx(null)}
-          onAsk={(question, text, image) => {
-            const label = ctx.label;
-            setCtx(null);
-            if (!brain?.ready) { setNotice({ text: "Choose a brain in Intelligence to talk to Sharee and Nexa.", action: { label: "Open Intelligence", run: () => setIntelOpen(true) } }); return; }
-            speaker.stop();
-            setHeard({ text: "", at: performance.now() });
-            setSentAt(performance.now());
-            void convo.send(question, { label, text, image });
-          }}
-        />
+        <Suspense fallback={null}>
+          <ContextSheet
+            ctx={ctx}
+            question={draft}
+            brain={activeBrain.name}
+            cloud={activeBrain.cloud}
+            pictures={!!brain?.pictures}
+            onClose={() => setCtx(null)}
+            onAsk={(question, text, image) => {
+              const label = ctx.label;
+              setCtx(null);
+              if (!brain?.ready) { setNotice({ text: "Choose a brain in Intelligence to talk to Sharee and Nexa.", action: { label: "Open Intelligence", run: () => setIntelOpen(true) } }); return; }
+              speaker.stop();
+              setHeard({ text: "", at: performance.now() });
+              setSentAt(performance.now());
+              void convo.send(question, { label, text, image });
+            }}
+          />
+        </Suspense>
       )}
       {searchOpen && (
-        <SearchSheet
-          onClose={() => setSearchOpen(false)}
-          onSearch={(q) => ipc.contextSearch(q)}
-          onOpen={(f: FoundFile) => {
-            setSearchOpen(false);
-            void readAs("file", async () => { const c = await ipc.contextOpenFound(f.path); return c && fromText("file", "A file", c); });
-          }}
-        />
+        <Suspense fallback={null}>
+          <SearchSheet
+            onClose={() => setSearchOpen(false)}
+            onSearch={(q) => ipc.contextSearch(q)}
+            onOpen={(f: FoundFile) => {
+              setSearchOpen(false);
+              void readAs("file", async () => { const c = await ipc.contextOpenFound(f.path); return c && fromText("file", "A file", c); });
+            }}
+          />
+        </Suspense>
       )}
       {webOpen && (
-        <WebsiteSheet
-          onClose={() => setWebOpen(false)}
-          onRead={async (url) => {
-            const c = await ipc.contextWebsite(url);
-            if (c) { setWebOpen(false); setCtx(fromText("world", "A website", c)); }
-          }}
-        />
+        <Suspense fallback={null}>
+          <WebsiteSheet
+            onClose={() => setWebOpen(false)}
+            onRead={async (url) => {
+              const c = await ipc.contextWebsite(url);
+              if (c) { setWebOpen(false); setCtx(fromText("world", "A website", c)); }
+            }}
+          />
+        </Suspense>
       )}
       {voiceOpen && (
-        <VoiceSettings
-          prefs={voicePrefs}
-          onPrefs={setVoicePrefs}
-          listen={listening.status}
-          onRefreshListen={listening.refresh}
-          micGranted={micGranted}
-          banter={granted("InterAgentCommunication")}
-          banterLocked={!perms || perms.stopped}
-          onBanter={(on) => void ipc.setPermission("InterAgentCommunication", on).then(setPerms)}
-          onPreview={speaker.preview}
-          status={voiceStatus}
-          onStatus={setVoiceStatus}
-          onClose={() => setVoiceOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <VoiceSettings
+            prefs={voicePrefs}
+            onPrefs={setVoicePrefs}
+            listen={listening.status}
+            onRefreshListen={listening.refresh}
+            micGranted={micGranted}
+            banter={granted("InterAgentCommunication")}
+            banterLocked={!perms || perms.stopped}
+            onBanter={(on) => void ipc.setPermission("InterAgentCommunication", on).then(setPerms)}
+            onPreview={speaker.preview}
+            status={voiceStatus}
+            onStatus={setVoiceStatus}
+            onClose={() => setVoiceOpen(false)}
+          />
+        </Suspense>
       )}
       {intelOpen && (
         <IntelligenceModal

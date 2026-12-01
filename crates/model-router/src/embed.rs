@@ -133,10 +133,15 @@ fn worker(
             return;
         }
     };
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get().clamp(2, 4) as i32)
+        .unwrap_or(2);
     let ctx_params = LlamaContextParams::default()
         .with_n_ctx(NonZeroU32::new(MAX_TOKENS as u32))
         .with_n_batch(MAX_TOKENS as u32)
         .with_n_ubatch(MAX_TOKENS as u32)
+        .with_n_threads(threads)
+        .with_n_threads_batch(threads)
         .with_embeddings(true)
         .with_pooling_type(LlamaPoolingType::Mean);
     let mut ctx = match model.new_context(backend, ctx_params) {

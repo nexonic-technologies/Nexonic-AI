@@ -508,6 +508,8 @@ export function NeuralCore({
     let band = 1.2;
     let voiceEnv = 0;
     const focusColor = new THREE.Color();
+    const voiceTarget = new THREE.Vector3();
+    const ptrVelTarget = new THREE.Vector2();
 
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
@@ -527,7 +529,7 @@ export function NeuralCore({
       if (voiceEnv < 0.002 && rawVoice === 0) voiceEnv = 0;
       const beat = voiceEnv > 0 ? Math.pow(voiceEnv, 0.72) : 0;
       shared.uBeat.value = reduced ? beat * 0.35 : beat;
-      shared.uVoiceMix.value.lerp(new THREE.Vector3(rawS, rawN, rawU), Math.min(1, dt * 16));
+      shared.uVoiceMix.value.lerp(voiceTarget.set(rawS, rawN, rawU), Math.min(1, dt * 16));
       if (rawVoice === 0 && shared.uVoiceMix.value.lengthSq() < 1e-4) shared.uVoiceMix.value.set(0, 0, 0);
 
       const want = bandFollow ?? (focusRef.current ? NODE_ANGLES[focusRef.current] : undefined);
@@ -554,7 +556,7 @@ export function NeuralCore({
         wantK = 1 - THREE.MathUtils.smoothstep(dist, R + r * 1.2, R + r * 4.5);
         const vx = (local.x - prevLocal.x) / Math.max(dt, 1e-3);
         const vy = (local.y - prevLocal.y) / Math.max(dt, 1e-3);
-        shared.uPtrVel.value.lerp(new THREE.Vector2(THREE.MathUtils.clamp(vx * 0.08, -0.6, 0.6), THREE.MathUtils.clamp(vy * 0.08, -0.6, 0.6)), Math.min(dt * 6, 1));
+        shared.uPtrVel.value.lerp(ptrVelTarget.set(THREE.MathUtils.clamp(vx * 0.08, -0.6, 0.6), THREE.MathUtils.clamp(vy * 0.08, -0.6, 0.6)), Math.min(dt * 6, 1));
         prevLocal.copy(local);
         shared.uPtr.value.lerp(local, Math.min(dt * 10, 1));
       } else {
