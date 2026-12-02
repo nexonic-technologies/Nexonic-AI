@@ -71,7 +71,11 @@ fn download(app: &AppHandle, on_event: &Channel<ModelProgress>) -> Result<(), St
     fs::create_dir_all(&dir).map_err(|e| format!("could not create the models folder: {e}"))?;
     let dest = dir.join(BUNDLED_MODEL.file);
     if dest.is_file() {
-        return Ok(());
+        // Keep a good copy; replace a damaged or partial one.
+        if is_verified(&dest, total, BUNDLED_MODEL.sha256) {
+            return Ok(());
+        }
+        fs::remove_file(&dest).map_err(|e| format!("could not replace the damaged model: {e}"))?;
     }
     let part = dir.join(format!("{}.part", BUNDLED_MODEL.file));
     let client = reqwest::blocking::Client::builder()
