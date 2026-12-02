@@ -4,11 +4,15 @@ name: Desktop
 # installers (.exe, .msi) and the Linux packages (.deb, .AppImage) on every
 # push and PR, as workflow artifacts. A version tag (v1.2.3), pushed or created
 # with a release on github.com, also publishes all of them on the release.
+# Branches are checked through their pull request; main and version tags
+# build on push. (Building every branch push as well doubled the macOS jobs,
+# and GitHub's macOS queue cancelled the overflow after 15 minutes.)
 on:
   push:
-    branches: ["**"]
+    branches: [main]
     tags: ["v*"]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
