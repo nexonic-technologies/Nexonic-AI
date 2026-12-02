@@ -117,7 +117,7 @@ Rules for new UI:
 
 ## Core orb & heartbeat (M53)
 
-The centre of `NeuralCore` is a dotted orb: latitude rings of points (18 / 24 / 30 rings for Minimal / Balanced / Cinematic) on a 0.94-radius sphere inside the ring, upright in its own group, depth-shaded (front dots larger, orange `--core-glow`; back dots smaller, violet `--core`), with a soft additive glow behind it. Its shape follows Sharee's real `PresenceState`:
+The centre of `NeuralCore` is a dotted orb: latitude rings of points (18 / 24 / 30 rings for Minimal / Balanced / Cinematic) on a 0.94-radius sphere inside the ring, upright in its own group, depth-shaded (front dots larger and brighter, back dots smaller and fainter), with a soft glow behind it. It is integrated with the ring: each dot takes the ring's colour at its angle (the six node colours, the drifting energy bands, voice glow), a hovered node floods the orb and the ring together, and the same pointer field (magnetic pull, swirl, click shockwaves) moves the ring and the orb's dots. Its shape follows Sharee's real `PresenceState`:
 
 | State | Orb |
 |---|---|

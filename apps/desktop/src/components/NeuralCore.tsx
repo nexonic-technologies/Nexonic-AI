@@ -391,8 +391,8 @@ export function NeuralCore({
       transparent: true,
       depthWrite: false,
       vertexShader: /* glsl */ `
-        uniform float uTime, uPixel, uHeart, uThink, uSpeak, uListen, uWork, uMorph, uDim, uVoice;
-        uniform vec3 uCore, uCoreGlow;
+        ${bandGLSL}
+        uniform float uPixel, uHeart, uThink, uSpeak, uListen, uWork, uMorph, uDim, uVoice;
         attribute vec3 aCube; attribute vec2 aRing;
         varying vec3 vCol; varying float vA;
         void main(){
@@ -409,16 +409,24 @@ export function NeuralCore({
             + uListen * (0.025 + uVoice * 0.08) * sin(aRing.y * 6.0 + uTime * 3.2);
           vec3 p = mix(d * rad, aCube * (1.0 + uHeart * 0.05), smoothstep(0.0, 1.0, uMorph)) * ${ORB.toFixed(2)};
           // working: a bright spiral sweeps over the surface
-          float spiral = sin(ph * 7.0 + aRing.y * 2.0 - uTime * 3.4);
-          float hi = smoothstep(0.55, 1.0, spiral) * uWork;
+          float hi = smoothstep(0.55, 1.0, sin(ph * 7.0 + aRing.y * 2.0 - uTime * 3.4)) * uWork;
+          // Integrated with the ring: the same pointer field (pull, swirl, click
+          // shockwaves) moves the dots, in the stage's own space.
+          vec3 wp = (modelMatrix * vec4(p, 1.0)).xyz;
+          float g;
+          wp += field(wp, g) * 0.9;
           vec3 wn = normalize(mat3(modelMatrix) * d);
           float front = clamp(wn.z * 0.5 + 0.5, 0.0, 1.0);
           float f2 = front * front;
-          vCol = mix(uCore * 0.85, uCoreGlow, smoothstep(0.15, 0.85, front));
-          vCol += vec3(1.0, 0.92, 0.82) * pow(front, 6.0) * 0.28 + uCoreGlow * (hi * 0.6 + uHeart * 0.25);
-          vA = (0.22 + 0.78 * pow(front, 1.2) + hi * 0.4) * (1.0 - uDim * 0.55);
-          vec4 mv = modelViewMatrix * vec4(p, 1.0);
-          gl_PointSize = (1.7 + 4.4 * f2 + hi * 2.6 + uHeart * 1.8) * uPixel * (7.4 / -mv.z);
+          // Matching colours: each dot takes the ring's colour at its angle
+          // (node palette, drifting bands, hovered-node flood, voice glow).
+          float pth = atan(wp.y, wp.x);
+          vec3 c = tint(bands(pth), pth);
+          vCol = c * (0.42 + 0.78 * front) + vec3(0.92, 0.96, 1.0) * pow(front, 6.0) * 0.22
+               + c * (hi * 0.7 + uHeart * 0.3) + vec3(0.35, 0.45, 0.6) * g;
+          vA = (0.22 + 0.78 * pow(front, 1.2) + hi * 0.4 + g * 0.6) * (1.0 - uDim * 0.55);
+          vec4 mv = viewMatrix * vec4(wp, 1.0);
+          gl_PointSize = (1.7 + 4.4 * f2 + hi * 2.6 + uHeart * 1.8 + g * 3.0) * uPixel * (7.4 / -mv.z);
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
@@ -439,12 +447,14 @@ export function NeuralCore({
       blending: THREE.AdditiveBlending,
       vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: /* glsl */ `
-        uniform vec3 uCoreGlow, uCore; uniform float uHeart, uDim, uThink, uSpeak;
+        uniform vec3 uCore, uFocusCol; uniform float uHeart, uDim, uThink, uSpeak, uFocusK;
         varying vec2 vUv;
         void main(){
           float r = length(vUv - 0.5) * 2.0;
-          float g = exp(-r * r * 6.0) * (0.34 + 0.42 * uHeart + 0.1 * (uThink + uSpeak)) * (1.0 - uDim * 0.6);
-          gl_FragColor = vec4(mix(uCore, uCoreGlow, 0.65) * g, g);
+          float g = exp(-r * r * 6.0) * (0.26 + 0.38 * uHeart + 0.08 * (uThink + uSpeak)) * (1.0 - uDim * 0.6);
+          // cool white-violet glow; takes a hovered node's colour like the ring
+          vec3 col = mix(mix(uCore, vec3(0.62, 0.74, 1.0), 0.55), uFocusCol, uFocusK * 0.6);
+          gl_FragColor = vec4(col * g, g);
         }`,
     });
     const glow = new THREE.Mesh(glowGeo, glowMat);
