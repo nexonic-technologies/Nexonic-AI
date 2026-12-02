@@ -30,6 +30,8 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-autostart = "2"
+# Signed in-app updates (verified against the public key in tauri.conf.json).
+tauri-plugin-updater = "2"
 jiff = "0.2"
 ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-rustls"] }
 unicode-normalization = "0.1"

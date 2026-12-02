@@ -37,6 +37,14 @@ export interface MemoryView {
   createdAt: number;
 }
 
+/** A newer signed release found by the in-app updater. */
+export interface UpdateOffer {
+  version: string;
+  current: string;
+  notes: string | null;
+  date: string | null;
+}
+
 export interface UpdateStatus {
   currentVersion: string;
   latestVersion: string | null;
@@ -504,6 +512,10 @@ export const ipc = {
   kvGet: (key: string) => call<string | null>("kv_get", { key }),
   kvSet: (key: string, value: string) => call<void>("kv_set", { key, value }),
   checkUpdates: () => call<UpdateStatus>("check_updates"),
+  /** Signed in-app updater: the newer release, or null when up to date. */
+  updateOffer: () => call<UpdateOffer | null>("update_offer"),
+  /** Downloads, verifies and installs the offered update, then restarts. */
+  updateInstall: () => call<void>("update_install"),
   providerStatus: () => call<ProviderStatus>("provider_status"),
   saveProviderKey: (apiKey: string) => call<ProviderStatus>("save_provider_key", { apiKey }),
   clearProviderKey: () => call<ProviderStatus>("clear_provider_key"),

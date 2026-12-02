@@ -218,9 +218,12 @@ pub fn tray(app: &AppHandle) -> tauri::Result<()> {
     let ambient = MenuItemBuilder::with_id("ambient", "Ambient Assistant")
         .accelerator("Cmd+Shift+Space")
         .build(app)?;
+    let updates = MenuItemBuilder::with_id("updates", "Check for Updates…").build(app)?;
     let quit = MenuItemBuilder::with_id("quit", "Quit Nexonic AI").build(app)?;
     let menu = MenuBuilder::new(app)
         .items(&[&open, &ambient])
+        .separator()
+        .item(&updates)
         .separator()
         .item(&quit)
         .build()?;
@@ -231,6 +234,10 @@ pub fn tray(app: &AppHandle) -> tauri::Result<()> {
             "open" => show_main(app),
             "ambient" => {
                 let _ = crate::ambient::toggle(app);
+            }
+            "updates" => {
+                show_main(app);
+                let _ = app.emit("menu-check-updates", ());
             }
             "quit" => app.exit(0),
             _ => {}

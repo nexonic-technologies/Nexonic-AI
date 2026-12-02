@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Windows and Linux (M57)
+- **Nexonic AI on Windows and Linux:** every release now includes a Windows installer (.exe, .msi) and Linux packages (.deb, .AppImage). Chat with your API key, encrypted memory and secret storage work there today; voice input, screen reading and the on-device model follow.
+
+### Automatic updates (M58)
+- **Stay current without thinking about it:** when a new version is out, Nexonic AI tells you and installs it with one click (**Update now** or **Later**). Updates are signed and verified before installing. You can also choose **Check for Updates…** from the menu-bar/tray icon or in About, and turn automatic checks off there.
+
 ### One living core (M55)
 - **Orb and ring are one:** glowing synapse filaments now join the orb to the ring around it. Signals flow outward while your assistant thinks or speaks and inward while you talk, light up where your cursor is, and flash with every heartbeat. The orb tilts with the ring and turns toward your cursor.
 

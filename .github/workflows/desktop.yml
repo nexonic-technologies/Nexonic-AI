@@ -107,7 +107,13 @@ jobs:
           otool -l "$H" | grep -q __info_plist   # usage descriptions embedded, or macOS refuses access
           "$H" status | python3 -c 'import json,sys; s=json.loads(sys.stdin.readline()); on=[l["id"] for l in s["locales"] if l["onDevice"]]; print("listening helper:", len(s["locales"]), "languages,", len(on), "on device:", ", ".join(on[:12]), "| speech", s["speech"], "| microphone", s["microphone"]); assert s["locales"]'
       - name: Build app and DMG (ad-hoc signed, models inside)
-        run: npm run tauri -- build --target aarch64-apple-darwin --config src-tauri/tauri.model.conf.json
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          # Signed update package (.app.tar.gz + .sig) only when the owner's updater key is set.
+          UPD=""; [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && UPD='--config {"bundle":{"createUpdaterArtifacts":true}}'
+          npm run tauri -- build --target aarch64-apple-darwin --config src-tauri/tauri.model.conf.json $UPD
       - name: Verify bundle and write checksums
         run: bash scripts/verify-dmg.sh target/aarch64-apple-darwin/release/bundle
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -116,6 +122,8 @@ jobs:
           path: |
             target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
             target/aarch64-apple-darwin/release/bundle/dmg/SHA256SUMS.txt
+            target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz
+            target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz.sig
           retention-days: 14
 
   desktop:
@@ -148,12 +156,23 @@ jobs:
       - run: npm ci --no-audit --no-fund
       # Cloud brains (your API key) work here; the bundled on-device model is Mac-only for now.
       - name: Build installers
-        run: npm run tauri -- build --bundles ${{ matrix.bundles }}
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          # Signed update packages (.sig next to the installer) only when the owner's updater key is set.
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            npm run tauri -- build --bundles ${{ matrix.bundles }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
+          else
+            echo "::notice::TAURI_SIGNING_PRIVATE_KEY not set: building installers without in-app update signatures"
+            npm run tauri -- build --bundles ${{ matrix.bundles }}
+          fi
       - name: Collect installers and write checksums
         shell: bash
         run: |
           mkdir -p out
-          find target/release/bundle -type f \( -name '*.exe' -o -name '*.msi' -o -name '*.deb' -o -name '*.AppImage' \) -exec cp {} out/ \;
+          find target/release/bundle -type f \( -name '*.exe' -o -name '*.msi' -o -name '*.deb' -o -name '*.AppImage' -o -name '*.sig' \) -exec cp {} out/ \;
           ls -la out
           test -n "$(ls out)"
           (cd out && sha256sum * > "SHA256SUMS-${{ runner.os }}.txt" && cat "SHA256SUMS-${{ runner.os }}.txt")
@@ -182,6 +201,33 @@ jobs:
           gh run download "${{ github.run_id }}" -n nexonic-ai-linux-x64 -D dist
           ls -la dist
           (cd dist && shasum -a 256 -c SHA256SUMS.txt && sha256sum -c SHA256SUMS-Windows.txt && sha256sum -c SHA256SUMS-Linux.txt)
+      # Space-free asset names, one checksum file for everything, and the
+      # in-app updater manifest (latest.json) when the builds were signed.
+      - name: Prepare release assets and update manifest
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          for f in *; do n="${f// /-}"; [ "$f" != "$n" ] && mv "$f" "$n"; done
+          rm -f SHA256SUMS*.txt
+          sha256sum * > SHA256SUMS.txt
+          python3 - <<'PY'
+          import json, os, glob, datetime
+          tag, repo = os.environ["TAG"], os.environ["REPO"]
+          def pick(pattern):
+              hits = sorted(glob.glob(pattern))
+              return hits[0] if hits and os.path.exists(hits[0] + ".sig") else None
+          plats = {"darwin-aarch64": pick("*.app.tar.gz"), "windows-x86_64": pick("*-setup.exe"), "linux-x86_64": pick("*.AppImage")}
+          plats = {k: {"signature": open(v + ".sig").read().strip(), "url": f"https://github.com/{repo}/releases/download/{tag}/{v}"} for k, v in plats.items() if v}
+          if not plats:
+              print("No signed update packages: skipping latest.json"); raise SystemExit
+          notes = open("../docs/RELEASE_NOTES.md").read().split("\n## ")[1].split("\n", 1)[1].strip() if os.path.exists("../docs/RELEASE_NOTES.md") else ""
+          manifest = {"version": tag.lstrip("v"), "notes": notes[:4000], "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "platforms": plats}
+          json.dump(manifest, open("latest.json", "w"), indent=2)
+          print("latest.json for:", ", ".join(plats))
+          PY
+          ls -la
       # A release made on github.com (which also creates the tag) gets the
       # installers attached; otherwise the release is created here.
       - name: Create the release or attach the installers
