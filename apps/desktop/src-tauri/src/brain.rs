@@ -66,6 +66,7 @@ pub fn persona(agent: &str) -> Result<&'static str, String> {
 
 /// Keeps the system prompt (plus anything the agent remembers) and the most
 /// recent turns that fit a modest budget.
+#[cfg(test)]
 pub fn build_messages(
     agent: &str,
     history: &[Message],
