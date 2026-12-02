@@ -129,7 +129,8 @@ jobs:
             bundles: nsis,msi
             artifact: nexonic-ai-windows-x64
           - name: Linux app (x64)
-            os: ubuntu-22.04
+            # 24.04: the voice engine's ONNX runtime needs glibc 2.38+.
+            os: ubuntu-24.04
             bundles: deb,appimage
             artifact: nexonic-ai-linux-x64
     runs-on: ${{ matrix.os }}

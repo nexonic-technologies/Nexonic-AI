@@ -93,7 +93,9 @@ pub fn load_or_create_key() -> Result<Zeroizing<[u8; 32]>, String> {
                 .map_err(|err| format!("failed to save memory key in secret storage: {err}"))?;
             Ok(key)
         }
-        Err(err) => Err(format!("failed to read memory key from secret storage: {err}")),
+        Err(err) => Err(format!(
+            "failed to read memory key from secret storage: {err}"
+        )),
     }
 }
 
@@ -147,7 +149,9 @@ pub fn load_provider_key(provider: &str) -> Result<Option<Zeroizing<String>>, St
     match entry(&provider_account(provider))?.get_password() {
         Ok(k) => Ok(Some(Zeroizing::new(k))),
         Err(keyring::Error::NoEntry) => Ok(None),
-        Err(err) => Err(format!("failed to read provider key from secret storage: {err}")),
+        Err(err) => Err(format!(
+            "failed to read provider key from secret storage: {err}"
+        )),
     }
 }
 
@@ -192,7 +196,9 @@ pub fn delete_provider_key(provider: &str) -> Result<(), String> {
 pub fn delete_provider_key(provider: &str) -> Result<(), String> {
     match entry(&provider_account(provider))?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(format!("failed to clear provider key from secret storage: {e}")),
+        Err(e) => Err(format!(
+            "failed to clear provider key from secret storage: {e}"
+        )),
     }
 }
 
