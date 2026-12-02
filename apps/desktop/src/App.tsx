@@ -22,6 +22,7 @@ import { StageBackdrop } from "./components/StageBackdrop";
 import { activeTelemetryNode, resolveNodeTelemetry, type CognitiveNodeId } from "./lib/telemetry";
 import { SCREENS, type Screen } from "./screens/meta";
 import type { ActivityItem, ScreenCtx } from "./screens/Screens";
+import { ai, DEFAULT_ASSISTANT_NAME, setAssistantName } from "./lib/assistant";
 
 const MemoryReview = lazy(() => import("./components/MemoryReview").then((m) => ({ default: m.MemoryReview })));
 const VoiceSettings = lazy(() => import("./components/VoiceSettings").then((m) => ({ default: m.VoiceSettings })));
@@ -33,7 +34,7 @@ type Node = "Reasoning" | "Memory" | "Learning" | "Perception" | "Planning" | "A
 type Agent = "Sharee";
 
 const NAV: { id: Section; icon: IconName; title: string; sub: string }[] = [
-  { id: "presence", icon: "presence", title: "Presence", sub: "Sharee & You" },
+  { id: "presence", icon: "presence", title: "Presence", get sub() { return `${ai()} & You`; } },
   { id: "hub", icon: "hub", title: "Visual Hub", sub: "Adaptive Workspaces" },
   { id: "memory", icon: "memory", title: "Memory", sub: "Your Cognitive Memory" },
   { id: "evolution", icon: "evolution", title: "Evolution", sub: "Learning & Self-Training" },
@@ -84,6 +85,7 @@ function tracePath(n: (typeof NODES)[number], pos?: { x: number; y: number }) {
 
 const DEFAULT_PERSONALIZATION: Personalization = {
   userName: "",
+  assistantName: DEFAULT_ASSISTANT_NAME,
   workspaceTitle: "My Intelligence Environment",
   accent: "classic",
   defaultMode: "world",
@@ -101,6 +103,8 @@ export function App() {
   const [theme, setTheme] = usePersisted<Theme>("theme", "dark");
   const [motion, setMotion] = usePersisted<MotionLevel>("motion", "balanced");
   const [profile, setProfile] = usePersisted<Personalization>("personalization", DEFAULT_PERSONALIZATION);
+  // The name people read everywhere follows the saved profile (idempotent; read at render).
+  setAssistantName(profile.assistantName);
   const [section, setSection] = useState<Section>("presence");
   const modeManual = useRef(false);
   const [mode, setModeState] = useState<Mode>(() => profile.defaultMode ?? "world");
@@ -201,7 +205,7 @@ export function App() {
     // Said once per session: without a voice Sharee simply answers in text.
     if (missingSaid.current.has(reason)) return;
     missingSaid.current.add(reason);
-    setNotice({ text: `Sharee is answering in text. ${reason}`, action: { label: "Open Voice", run: () => setVoiceOpen(true) } });
+    setNotice({ text: `${ai()} is answering in text. ${reason}`, action: { label: "Open Voice", run: () => setVoiceOpen(true) } });
   }, (message) => setNotice({ text: `The voice could not speak, so the reply stays as text: ${message}`, action: { label: "Open Voice", run: () => setVoiceOpen(true) } }),
   (engine) => !voiceStatus || voiceStatus[engine].available);
 
@@ -233,7 +237,7 @@ export function App() {
   const fireRoutine = (r: Routine): boolean => {
     if (r.kind === "ask") {
       if (!brain?.ready || convo.busy) return false; // tried again on the next check
-      log("bell", `Routine: asked Sharee "${r.text}"`);
+      log("bell", `Routine: asked ${ai()} "${r.text}"`);
       setSentAt(performance.now());
       void convo.send(r.text);
     } else {
@@ -267,11 +271,11 @@ export function App() {
       listen<ProactiveAdvice>("proactive-advice", (ev) => {
         if (gone) return;
         const a = ev.payload;
-        log("spark", `Sharee advice: ${a.title}`);
+        log("spark", `${ai()} advice: ${a.title}`);
         setNotice({
-          text: `Sharee: ${a.title} — ${a.body}`,
+          text: `${ai()}: ${a.title} — ${a.body}`,
           action: {
-            label: "Ask Sharee",
+            label: `Ask ${ai()}`,
             run: () => {
               setNotice(null);
               go("group");
@@ -376,8 +380,12 @@ export function App() {
     if (userName.length > 40) throw new Error("Preferred name should be 40 characters or fewer.");
     const rawTitle = next.workspaceTitle.trim().replace(/\s+/g, " ");
     if (rawTitle.length > 48) throw new Error("Workspace title should be 48 characters or fewer.");
+    const rawAi = (next.assistantName ?? "").trim().replace(/\s+/g, " ");
+    if (rawAi.length > 24) throw new Error("Assistant name should be 24 characters or fewer.");
+    if (rawAi && !/^[\p{L}\p{N} .'-]+$/u.test(rawAi)) throw new Error("Assistant name can use letters, numbers, spaces, hyphens, apostrophes and dots.");
     const normalized: Personalization = {
       userName,
+      assistantName: rawAi || DEFAULT_ASSISTANT_NAME,
       workspaceTitle: rawTitle || DEFAULT_PERSONALIZATION.workspaceTitle,
       accent: next.accent,
       defaultMode: next.defaultMode,
@@ -496,7 +504,7 @@ export function App() {
   useEffect(() => {
     if (convo.turns.length > seenTurns.current) {
       for (const t of convo.turns.slice(seenTurns.current)) {
-        log(t.who === "You" ? "user" : "spark", t.who === "You" ? `You: ${t.text.slice(0, 80)}${t.context ? ` (with ${t.context.label.toLowerCase()})` : ""}` : `Sharee answered`);
+        log(t.who === "You" ? "user" : "spark", t.who === "You" ? `You: ${t.text.slice(0, 80)}${t.context ? ` (with ${t.context.label.toLowerCase()})` : ""}` : `${ai()} answered`);
       }
       setSection("presence");
       if (!live) goLive(true);
@@ -607,7 +615,7 @@ export function App() {
     aboutPage: <AboutModal sys={sys} autoUpdate={autoUpdate} onAutoUpdate={setAutoUpdate} updateInfo={updateInfo} onCheckUpdates={checkUpdates} onClose={home} />,
     routines: routines.list,
     updateRoutines: routines.update,
-    runRoutine: (r) => { if (!fireRoutine(r)) setNotice({ text: r.kind === "ask" ? "Sharee needs a brain and a free moment to run that." : "Could not run it now." }); },
+    runRoutine: (r) => { if (!fireRoutine(r)) setNotice({ text: r.kind === "ask" ? `${ai()} needs a brain and a free moment to run that.` : "Could not run it now." }); },
     log,
   };
 
@@ -633,7 +641,7 @@ export function App() {
       <main className="main" data-page={section !== "presence"}>
         {section !== "presence" && <NeuralField motion={motion} reduced={reduced} pulse={section} />}
         {section !== "presence" ? <div className="page-shell" key={section}><Suspense fallback={null}><ScreenView screen={section} ctx={screenCtx} /></Suspense></div> : <>
-        <section className="stage" aria-label="Sharee Presence" data-theme={theme}>
+        <section className="stage" aria-label={`${ai()} Presence`} data-theme={theme}>
           <StageBackdrop motion={motion} reduced={reduced} activity={coreActivity} focus={coreFocus} theme={theme} />
           <StageAura reduced={reduced} />
           <div className="core" data-active={coreActivity > 0} data-state={coreState}>
@@ -653,7 +661,7 @@ export function App() {
               })}
             </svg>
             <DataLinks colors={NODE_COLORS} focus={coreFocus} burst={burst} activity={coreActivity} reduced={reduced} layoutKey={`${live}-${JSON.stringify(nodePos)}`} />
-            <span className="sr-only" role="status">Autonomous Sharee · {coreActivity > 0 ? "voice heartbeat active" : "resting"}</span>
+            <span className="sr-only" role="status">Autonomous {ai()} · {coreActivity > 0 ? "voice heartbeat active" : "resting"}</span>
             {nodes.map((n) => {
               const rawPos = nodePos[n.id];
               const effPos = live ? undefined : rawPos;
@@ -841,7 +849,7 @@ export function App() {
           const label = context.ctx?.label;
           if (!label) return;
           context.setCtx(null);
-          if (!brain?.ready) { setNotice({ text: "Choose a brain in Intelligence to talk to Sharee.", action: { label: "Open Intelligence", run: () => setIntelOpen(true) } }); return; }
+          if (!brain?.ready) { setNotice({ text: `Choose a brain in Intelligence to talk to ${ai()}.`, action: { label: "Open Intelligence", run: () => setIntelOpen(true) } }); return; }
           speaker.stop();
           setHeard({ text: "", at: performance.now() });
           setSentAt(performance.now());
@@ -950,9 +958,9 @@ function Sidebar({ section, onSection, sys, live, ready }: { section: Section; o
         </div>
         <Icon name="chart" size={16} className="bars" />
       </div>
-      <button className="agents-chip" aria-label="Open Sharee Studio" onClick={() => onSection("sharee")}>
+      <button className="agents-chip" aria-label={`Open ${ai()} Studio`} onClick={() => onSection("sharee")}>
         <span className={`core-av ${live ? "live" : ""}`} aria-hidden="true"><Icon name="spark" size={15} /></span>
-        <span><span className={`dot ${live || ready ? "" : "off"}`} />{live ? "Sharee live" : ready ? "Sharee ready" : "Sharee on standby"}</span>
+        <span><span className={`dot ${live || ready ? "" : "off"}`} />{live ? `${ai()} live` : ready ? `${ai()} ready` : `${ai()} on standby`}</span>
         <Icon name="chev" size={14} />
       </button>
     </aside>
@@ -1026,7 +1034,7 @@ function Header({
       </div>
       <button className={`session-btn ${live ? "on" : ""}`} onClick={live ? onStop : onStart}
         aria-label={live ? "Stop Nexonic AI: end this session" : "Start Nexonic AI"}
-        title={live ? "End the session: stops Sharee's voice and the microphone" : "Start a session with Sharee"}>
+        title={live ? `End the session: stops ${ai()}'s voice and the microphone` : `Start a session with ${ai()}`}>
         <span className="session-dot" aria-hidden="true" />
         <Icon name={live ? "stop" : "play"} size={13} />
         <span>{live ? "Stop" : "Start"}<em className="header-ext"> Nexonic AI</em></span>
@@ -1200,12 +1208,12 @@ function CollabPanel({
           <div className="core-solo-badge"><span className="c-core">S</span></div>
           {ready ? (
             <>
-              <p>Say something below. Sharee answers with unified reasoning, encrypted memory, and on-device voice.</p>
+              <p>Say something below. {ai()} answers with unified reasoning, encrypted memory, and on-device voice.</p>
               <small>Replies come from the brain chosen in Intelligence, streamed as they are written.</small>
             </>
           ) : (
             <>
-              <p>Choose a brain in <button className="link" onClick={onIntel}>Intelligence</button> to talk to Sharee.</p>
+              <p>Choose a brain in <button className="link" onClick={onIntel}>Intelligence</button> to talk to {ai()}.</p>
               <small>On this Mac (offline) or a cloud provider with your own key.</small>
             </>
           )}
@@ -1268,7 +1276,7 @@ function IntelligenceModal({
           <Icon name="intelligence" size={22} />
           <div>
             <h3>Intelligence</h3>
-            <small>Choose the brain Sharee thinks with</small>
+            <small>Choose the brain {ai()} thinks with</small>
           </div>
           <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
         </header>
@@ -1368,7 +1376,7 @@ function MemoryPanel({
       ) : (
         <div className="empty-state">
           <p>{count === null ? "Memory engine not reachable in this preview." : info?.storage_error ? "Encrypted storage could not open, so nothing is saved after you quit. Your existing data was not touched." : info?.persistent ? "No memories yet · encrypted SQLite active." : "No memories yet."}</p>
-          <small>Private memories for Sharee stay separate from shared memory. You can review, correct or delete anything.</small>
+          <small>Private memories for {ai()} stay separate from shared memory. You can review, correct or delete anything.</small>
         </div>
       )}
     </Panel>
@@ -1456,17 +1464,17 @@ function Dock({
   const micLabel = mic === "listening" ? "Listening · click when you are done"
     : mic === "starting" ? "Starting the microphone…"
     : mic === "finishing" ? "Finishing what you said…"
-    : "Talk to Sharee";
-  const hint = useCycle(["Ask Sharee anything…", "Ask Sharee to plan your morning…", "Ask Sharee to review your project…", "Ask Sharee to automate a workflow…"], 4200);
+    : `Talk to ${ai()}`;
+  const hint = useCycle([`Ask ${ai()} anything…`, `Ask ${ai()} to plan your morning…`, `Ask ${ai()} to review your project…`, `Ask ${ai()} to automate a workflow…`], 4200);
   const voicePrompt = heard.text
     ? heard.text
     : mic === "listening"
-      ? "Listening… speak naturally to Sharee"
+      ? `Listening… speak naturally to ${ai()}`
       : mic === "starting"
         ? "Starting microphone…"
         : mic === "finishing"
           ? "Finishing what you said…"
-          : "Tap the mic to speak with Sharee";
+          : `Tap the mic to speak with ${ai()}`;
 
   const focusControl = (
     <ContextTrigger
@@ -1515,14 +1523,14 @@ function Dock({
         <form className="talk" onSubmit={(e) => {
           e.preventDefault();
           if (!text.trim() || busy) return;
-          if (!ready) { setNote("Choose a brain in Intelligence to talk to Sharee."); return; }
+          if (!ready) { setNote(`Choose a brain in Intelligence to talk to ${ai()}.`); return; }
           onSend(text);
           setText("");
           onDraft("");
         }}>
           <Icon name="wave" size={24} />
           <span className="talk-field">
-            <input value={text} onChange={(e) => { setText(e.target.value); onDraft(e.target.value); setNote(null); }} aria-label="Message to Sharee" />
+            <input value={text} onChange={(e) => { setText(e.target.value); onDraft(e.target.value); setNote(null); }} aria-label={`Message to ${ai()}`} />
             {!text && <span className="talk-hint" aria-hidden="true"><RollText value={hint} /></span>}
           </span>
           <button type="button" className="mic" data-state={mic} aria-pressed={mic !== "idle"} aria-label={micLabel} title={micLabel} onClick={onMic}><Icon name="mic" size={22} /></button>
@@ -1579,7 +1587,7 @@ function AboutModal({
           <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
         </header>
         <p className="about-lead">
-          <b>Sharee</b> — an autonomous intelligence engine built around privacy-by-default engineering,
+          <b>{ai()}</b> — an autonomous intelligence engine built around privacy-by-default engineering,
           encrypted local memory, and on-device Apple Silicon execution.
         </p>
         <dl className="about-meta">
@@ -1625,7 +1633,7 @@ function CommandPalette({
   const items = [
     ...SCREENS.map((n) => ({ key: `s-${n.id}`, label: `Go to ${n.title}`, run: () => onSection(n.id) })),
     ...MODES.map((m) => ({ key: `m-${m.id}`, label: `Switch to ${m.label}`, run: () => onMode(m.id) })),
-    { key: "voice", label: "Voice: how Sharee sounds and listens", run: onVoice },
+    { key: "voice", label: `Voice: how ${ai()} sounds and listens`, run: onVoice },
     { key: "about-updates", label: "About Nexonic AI & Check Updates", run: onAbout },
   ].filter((i) => i.label.toLowerCase().includes(q.toLowerCase()));
   return (

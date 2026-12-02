@@ -13,11 +13,16 @@ use crate::AppState;
 
 pub const PERSONALIZATION_KEY: &str = "personalization";
 pub const DEFAULT_WORKSPACE_TITLE: &str = "My Intelligence Environment";
+/// The assistant's name until the user picks their own.
+pub const DEFAULT_ASSISTANT_NAME: &str = "Sharee";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Personalization {
     pub user_name: String,
+    /// What the user calls their assistant (default "Sharee"). The assistant
+    /// uses it as its own name; the internal agent id stays "Sharee".
+    pub assistant_name: String,
     pub workspace_title: String,
     pub accent: String,
     pub default_mode: String,
@@ -27,6 +32,7 @@ impl Default for Personalization {
     fn default() -> Self {
         Self {
             user_name: String::new(),
+            assistant_name: DEFAULT_ASSISTANT_NAME.into(),
             workspace_title: DEFAULT_WORKSPACE_TITLE.into(),
             accent: "classic".into(),
             default_mode: "world".into(),
@@ -55,6 +61,21 @@ pub fn validate(input: Personalization) -> Result<Personalization, String> {
     if user_name.chars().count() > 40 {
         return Err("Preferred name should be 40 characters or fewer.".into());
     }
+    let raw_ai = clean_inline(&input.assistant_name);
+    if raw_ai.chars().count() > 24 {
+        return Err("Assistant name should be 24 characters or fewer.".into());
+    }
+    if !raw_ai
+        .chars()
+        .all(|c| c.is_alphanumeric() || c == ' ' || c == '-' || c == '\'' || c == '.')
+    {
+        return Err("Assistant name can use letters, numbers, spaces, hyphens, apostrophes and dots.".into());
+    }
+    let assistant_name = if raw_ai.is_empty() {
+        DEFAULT_ASSISTANT_NAME.into()
+    } else {
+        raw_ai
+    };
     let raw_title = clean_inline(&input.workspace_title);
     if raw_title.chars().count() > 48 {
         return Err("Workspace title should be 48 characters or fewer.".into());
@@ -74,6 +95,7 @@ pub fn validate(input: Personalization) -> Result<Personalization, String> {
     }
     Ok(Personalization {
         user_name,
+        assistant_name,
         workspace_title,
         accent,
         default_mode,
@@ -89,6 +111,22 @@ pub fn prompt_section_for(p: &Personalization) -> Option<String> {
             name.replace('"', "'")
         )
     })
+}
+
+/// The assistant's chosen name (validated on save), or the default.
+pub fn assistant_name(state: &AppState) -> String {
+    let p: Personalization = state
+        .memory
+        .lock()
+        .ok()
+        .map(|m| load_kv(&m, PERSONALIZATION_KEY))
+        .unwrap_or_default();
+    let n = clean_inline(&p.assistant_name);
+    if n.is_empty() {
+        DEFAULT_ASSISTANT_NAME.into()
+    } else {
+        n
+    }
 }
 
 /// Reads the preferred-name instruction from encrypted storage.
@@ -197,6 +235,7 @@ mod tests {
         let state = AppState::in_memory_for_tests().unwrap();
         let clean = validate(Personalization {
             user_name: "Amina".into(),
+            assistant_name: "Nova".into(),
             workspace_title: "Amina's Lab".into(),
             accent: "cobalt".into(),
             default_mode: "analyze".into(),
@@ -207,5 +246,21 @@ mod tests {
             store_kv(&mut m, PERSONALIZATION_KEY, &clean).unwrap();
         }
         assert!(prompt_section(&state).unwrap().contains("\"Amina\""));
+        assert_eq!(assistant_name(&state), "Nova");
+    }
+
+    #[test]
+    fn assistant_name_defaults_validates_and_trims() {
+        let base = Personalization::default();
+        assert_eq!(base.assistant_name, DEFAULT_ASSISTANT_NAME);
+        let blank = validate(Personalization { assistant_name: "   ".into(), ..base.clone() }).unwrap();
+        assert_eq!(blank.assistant_name, "Sharee");
+        let named = validate(Personalization { assistant_name: "  Jarvis  ".into(), ..base.clone() }).unwrap();
+        assert_eq!(named.assistant_name, "Jarvis");
+        assert!(validate(Personalization { assistant_name: "x".repeat(25), ..base.clone() }).is_err());
+        assert!(validate(Personalization { assistant_name: "Bad<script>".into(), ..base.clone() }).is_err());
+        // Older saved settings without the field still load with the default.
+        let old: Personalization = serde_json::from_str(r#"{"userName":"Ali","workspaceTitle":"Lab","accent":"classic","defaultMode":"world"}"#).unwrap();
+        assert_eq!(old.assistant_name, "Sharee");
     }
 }

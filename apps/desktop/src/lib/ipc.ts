@@ -164,6 +164,8 @@ export type AccentPalette = "classic" | "cyan" | "aurora" | "cobalt" | "violet";
 
 export interface Personalization {
   userName: string;
+  /** What the user calls their assistant (default "Sharee"). */
+  assistantName: string;
   workspaceTitle: string;
   accent: AccentPalette;
   defaultMode: "world" | "collaborate" | "analyze" | "create" | "automate";

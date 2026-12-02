@@ -123,9 +123,10 @@ fn tick(app: &AppHandle) {
         }
         (run, missed)
     };
+    let ai = crate::personalize::assistant_name(&state);
     for r in &run {
         let (title, body) = if r.kind == "ask" {
-            ("Sharee", format!("Your routine: {}", r.text))
+            (ai.as_str(), format!("Your routine: {}", r.text))
         } else {
             ("Reminder", r.text.clone())
         };

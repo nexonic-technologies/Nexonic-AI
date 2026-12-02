@@ -1,4 +1,5 @@
 import type { BrainStatus, Capability, MemorySummary, PermissionsView } from "./ipc";
+import { ai } from "./assistant";
 
 export type CognitiveNodeId = "Reasoning" | "Perception" | "Memory" | "Planning" | "Learning" | "Action";
 
@@ -84,7 +85,7 @@ export function resolveNodeTelemetry(input: TelemetryInput): Record<CognitiveNod
 
   const planningActive = Boolean(convoBusy && !hearing);
   const planningStatus = convoBusy
-    ? "Planning Sharee response turn"
+    ? `Planning ${ai()} response turn`
     : activeRoutines > 0
       ? `${activeRoutines} active routine${activeRoutines === 1 ? "" : "s"} · ready for workflows`
       : brain?.ready

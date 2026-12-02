@@ -2,7 +2,20 @@
 
 **One assistant. Every job. Any computer. Your choice of brain.**
 
-Sharee is the single, primary AI assistant of Nexonic AI. There are no other agents or personas: every capability (conversation, memory, voice, screen awareness, computer control, routines, learning) belongs to Sharee.
+Sharee is the single, primary AI assistant of Nexonic AI: the real brain and mind at the core of the app. There are no other agents or personas: every capability (conversation, memory, voice, screen awareness, computer control, routines, learning) belongs to it. **Sharee is the default name**: each user can rename their assistant in Settings → Workspace & profile → Assistant name (for example "Nova" or "Jarvis"), and it then answers to that name and uses it for itself everywhere. The internal agent id stays `Sharee`, so memory, voice and settings carry over unchanged.
+
+## The brain: real, never a demo
+
+| Stage | What actually happens | Where |
+|---|---|---|
+| Perceive | Your words (typed or spoken and transcribed on the device), plus anything you explicitly share: screen, selection, file, website, camera photo | `listen.rs`, `see.rs`, `context.rs` |
+| Remember | Encrypted on-device memory; relevant notes recalled by meaning (E5 embeddings) and added to the prompt | `nexonic-memory-engine`, `recall.rs` |
+| Think | A real language model writes every reply: the bundled on-device model (Qwen3.5 2B via llama.cpp), Ollama, LM Studio, or your own API key (OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter), with automatic fallback | `brain.rs`, `nexonic-model-router` |
+| Decide | It decides when an action would help and proposes 1–8 concrete steps (`ACTION:` lines: open app, URL, file or folder, type, press, click, wait) | `custom.rs`, `conversation.ts` |
+| Act | Nothing runs until you approve; Emergency Stop halts everything; every capability is permission-gated and audited | `computer.rs`, `nexonic-permissions` |
+| Learn | With your consent: lasting facts, routines, speaking style and reusable skills, each proposed for your approval | `learn.rs`, `skills.rs`, `personalize.rs` |
+
+There is no demo data, mock reply or simulated progress anywhere in the app: empty states say so honestly, the core animates only from real state (voice levels, thinking, speaking, actions awaiting approval), and test doubles exist only inside automated tests. Without a model chosen, the assistant says it needs a brain rather than pretending.
 
 ## Goals
 
@@ -34,5 +47,5 @@ Sharee is the single, primary AI assistant of Nexonic AI. There are no other age
 | H3 | **Windows:** WebView2, WASAPI mic, Windows OCR/UI Automation, RAM-tiered local models, signed installer — see `docs/WINDOWS_ROADMAP.md` | Next |
 | H4 | Linux (WebKitGTK, PipeWire, AT-SPI) | Later |
 | I | **Brain choice made effortless:** one-screen setup for local vs API, guided local model download, automatic fallback and cost guardrails | Planned |
-| J | **More capable Sharee:** longer multi-step plans, tool/skill marketplace, richer document & web understanding, scheduled autonomous routines with approvals | Planned |
+| J | **Stronger brain:** visible step-by-step reasoning for complex asks, multi-step planning with self-checks, tool use beyond ACTION lines (files, web, calendar), better decisions from memory and outcomes, scheduled autonomous routines with approvals | Planned |
 | K | Hardening & release: signed builds on all OSes, auto-update, encrypted-at-rest SQLCipher, accessibility audit | Planned |

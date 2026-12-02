@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inDesktop, ipc } from "./ipc";
+import { ai } from "./assistant";
 
 export type VoiceEngine = "local" | "elevenlabs" | "openai";
 /** Default voice per engine for Sharee. */
@@ -210,15 +211,15 @@ export function useSpeaker(
       const e = prefsRef.current.engine;
       const hint =
         e === "local"
-          ? "Download the compact on-device voice (~404 MB) in Voice Studio to hear Sharee offline."
+          ? `Download the compact on-device voice (~404 MB) in Voice Studio to hear ${ai()} offline.`
           : e === "openai"
-            ? "Add your OpenAI key in Voice to hear Sharee."
-            : "Add your ElevenLabs key in Voice to hear Sharee.";
+            ? `Add your OpenAI key in Voice to hear ${ai()}.`
+            : `Add your ElevenLabs key in Voice to hear ${ai()}.`;
       cb.current.onSilent(hint);
       return;
     }
     if (engine === "elevenlabs" && !engineVoiceFor(prefsRef.current, engine, agent)) {
-      cb.current.onSilent("Choose Sharee's ElevenLabs voice in Voice.");
+      cb.current.onSilent(`Choose ${ai()}'s ElevenLabs voice in Voice.`);
       return;
     }
     queue.current.push({ agent, text, gen: generation.current });
