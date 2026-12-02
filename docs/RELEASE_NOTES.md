@@ -1,6 +1,10 @@
 # Release Notes
 
-## Unreleased
+## v0.3.0 — Every desktop, always up to date (2 December 2026)
+
+Nexonic AI now runs on **macOS, Windows and Linux** and keeps itself up to date. Your assistant can have any name you like.
+
+**Upgrading from v0.2.0:** install this version once by hand (v0.2.0 has no updater). From now on, new versions arrive with an **Update now** prompt.
 
 ### Windows and Linux (M57)
 - **Nexonic AI on Windows and Linux:** every release now includes a Windows installer (.exe, .msi) and Linux packages (.deb, .AppImage). Chat with your API key, encrypted memory and secret storage work there today; voice input, screen reading and the on-device model follow.
