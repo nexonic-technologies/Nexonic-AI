@@ -129,6 +129,8 @@ The centre of `NeuralCore` is a dotted orb: latitude rings of points (18 / 24 / 
 | attention (an action awaits approval) | folds into a cube |
 | offline | dimmed |
 
+Tethers (M55): curved synapse filaments (2.5 per orb ring) join the orb's surface to the ring's inner rim at the same angle, following the ring's tilt in real time and coloured like the ring there. Signals travel outward while Sharee thinks or speaks and inward while you talk; filaments near the cursor light up; each heartbeat flashes them. The orb tilts with the ring and turns toward the cursor.
+
 Heartbeat: a lub-dub envelope (68 bpm thinking, 78 listening, 84 speaking) whose strength rises while Sharee is engaged in voice or text chat and fades at rest. It scales the ring (2.5%), the orb (7%) and the glow (12%) and feeds the ring's existing `uBeat`. Reduce Motion keeps it at 30%.
 
 ## Motion & Accessibility

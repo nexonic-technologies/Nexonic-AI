@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### One living core (M55)
+- **Orb and ring are one:** glowing synapse filaments now join the orb to the ring around it. Signals flow outward while your assistant thinks or speaks and inward while you talk, light up where your cursor is, and flash with every heartbeat. The orb tilts with the ring and turns toward your cursor.
+
 ### Your assistant, your name (M54)
 - **Rename your assistant:** Settings → Workspace & profile → Assistant name. Sharee is the default; pick any name and your assistant answers to it, introduces itself with it, and every screen, reminder and the floating Ambient window use it.
 - **Real brain, documented:** the Master Plan now spells out how the assistant perceives, remembers, thinks, decides and acts, with no demo data anywhere.
