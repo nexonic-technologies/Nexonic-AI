@@ -30,9 +30,9 @@ const SILENCE_BETWEEN_CHUNKS_SECS: f32 = 0.22;
 const CONVERSATION_BASE_SPEED: f32 = 0.96;
 const ESTIMATED_TOTAL_BYTES: u64 = 401_000_000;
 
-/// Preset Supertonic 3 voices ordered with Core (`M4`) default first.
+/// Preset Supertonic 3 voices ordered with Sharee (`M4`) default first.
 pub const PRESET_VOICES: &[(&str, &str)] = &[
-    ("M4", "Core · young, calm & gentle"),
+    ("M4", "Sharee · young, calm & gentle"),
     ("M3", "Warm & poised (M3)"),
     ("M1", "Clear & balanced (M1)"),
     ("M5", "Relaxed & soft (M5)"),
@@ -705,7 +705,7 @@ mod tests {
 
     #[test]
     fn defaults_and_voice_validation_match_young_gentle_presets() {
-        assert_eq!(default_voice_for("Core"), "M4");
+        assert_eq!(default_voice_for("Sharee"), "M4");
         assert!(is_valid_voice_id("M4"));
         assert!(is_valid_voice_id("F1"));
         assert!(!is_valid_voice_id("robot"));

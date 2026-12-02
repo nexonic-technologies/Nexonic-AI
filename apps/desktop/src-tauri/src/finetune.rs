@@ -141,14 +141,14 @@ pub fn curate_examples(mem: &PersistentMemory) -> (Vec<TrainingExample>, Dataset
     let mut examples = Vec::new();
     let mut bd = DatasetBreakdown::default();
 
-    // 1. Personality Studio settings for Core.
+    // 1. Personality Studio settings for Sharee.
     if let Some(raw_style) = mem.get_value(PERSONALITY_KEY).ok().flatten() {
-        if let Some(note) = style_note(&raw_style, "Core") {
+        if let Some(note) = style_note(&raw_style, "Sharee") {
             bd.styles += 1;
             examples.push(TrainingExample {
                 source: "personality".into(),
                 system:
-                    "You are Core, adapting cleanly to the user's preferred communication style."
+                    "You are Sharee, adapting cleanly to the user's preferred communication style."
                         .into(),
                 user: "How should you respond to me right now?".into(),
                 assistant: clean_text(&note),
@@ -641,9 +641,9 @@ mod tests {
         store_kv(&mut m, SKILLS_ACTIVE_KEY, &skills).unwrap();
 
         let mut never = BTreeSet::new();
-        never.insert(AgentId::Core);
+        never.insert(AgentId::Sharee);
         m.remember(NewMemory {
-            domain: Domain::Private(AgentId::Core),
+            domain: Domain::Private(AgentId::Sharee),
             kind: Kind::Semantic,
             text: "Confidential API key reminder".into(),
             source: "explicit".into(),

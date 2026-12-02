@@ -315,7 +315,7 @@ fn plan_features(active: LicenseTier) -> Vec<PlanFeature> {
     vec![
         PlanFeature {
             id: "local-core".into(),
-            label: "Core autonomous agent, Qwen3.5 2B & E5 semantic recall (local)".into(),
+            label: "Sharee autonomous agent, Qwen3.5 2B & E5 semantic recall (local)".into(),
             unlocked: true,
         },
         PlanFeature {

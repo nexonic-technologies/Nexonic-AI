@@ -1,11 +1,11 @@
-/** The conversation with Core: real replies from the chosen brain,
+/** The conversation with Sharee: real replies from the chosen brain,
  *  streamed into the panel. Nothing is generated here. */
 
 import { useCallback, useRef, useState } from "react";
 import { ipc, type ChatTurn } from "./ipc";
 
-export type Speaker = "You" | "Core";
-export type Agent = "Core";
+export type Speaker = "You" | "Sharee";
+export type Agent = "Sharee";
 
 export interface Turn {
   id: number;
@@ -13,7 +13,7 @@ export interface Turn {
   text: string;
   /** Which model answered, e.g. "Qwen3.5 2B · on this Mac". */
   brain?: string;
-  /** How many remembered items Core was given for this reply. */
+  /** How many remembered items Sharee was given for this reply. */
   remembered?: number;
   /** Something the user attached for this message, e.g. text read from the screen. */
   context?: { label: string; text: string; image?: string };
@@ -21,7 +21,7 @@ export interface Turn {
   note?: string;
   error?: string;
   streaming?: boolean;
-  /** Something Core offered to open on the Mac; runs only when the user confirms. */
+  /** Something Sharee offered to open on the Mac; runs only when the user confirms. */
   action?: TurnAction;
 }
 
@@ -85,12 +85,12 @@ export function splitAction(text: string, done: boolean): { text: string; action
   return { text: kept.join("\n").trimEnd(), action };
 }
 
-/** Core handles every user turn directly. */
+/** Sharee handles every user turn directly. */
 export function responders(_text: string): Agent[] {
-  return ["Core"];
+  return ["Sharee"];
 }
 
-/** History from Core's point of view: Core's own replies are "assistant",
+/** History from Sharee's point of view: Sharee's own replies are "assistant",
  *  the user's messages (and attached context) are "user". */
 export function historyFor(agent: Agent, turns: Turn[]): ChatTurn[] {
   // A picture goes only with the newest message that has one (it is large).
@@ -142,7 +142,7 @@ export function useConversation(
     busy.current = true;
     commit([...log.current, { id: nextId.current++, who: "You", text: msg, context }]);
     const replies: { agent: Agent; text: string }[] = [];
-    const agent: Agent = "Core";
+    const agent: Agent = "Sharee";
     try {
       const history = historyFor(agent, log.current);
       if (history.length) {

@@ -1,4 +1,4 @@
-//! Listening: the user talks, Core gets the text.
+//! Listening: the user talks, Sharee gets the text.
 //!
 //! Speech is recognised on the Mac by the bundled helper `nexonic-listen`
 //! (services/listen, Apple's Speech framework with on-device recognition only).
@@ -169,7 +169,7 @@ fn mic_allowed(state: &AppState) -> Result<(), String> {
             Err("Emergency stop is on. Resume in Awareness & System to use the microphone.".into())
         }
         Decision::Denied(_) => {
-            Err("Microphone is off. Turn it on in Awareness & System to talk to Core.".into())
+            Err("Microphone is off. Turn it on in Awareness & System to talk to Sharee.".into())
         }
     }
 }
@@ -177,7 +177,7 @@ fn mic_allowed(state: &AppState) -> Result<(), String> {
 #[tauri::command]
 pub async fn listen_status(app: AppHandle) -> ListenStatus {
     if !cfg!(target_os = "macos") {
-        return unavailable("Talking to Core needs macOS.");
+        return unavailable("Talking to Sharee needs macOS.");
     }
     let Some(helper) = helper_path(&app) else {
         return unavailable(

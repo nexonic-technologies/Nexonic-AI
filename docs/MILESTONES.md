@@ -1,27 +1,36 @@
 # Milestones
 
-Roadmap and completed milestones for Nexonic AI (`Core` single-agent architecture).
+Roadmap and completed milestones for Nexonic AI (`Sharee` single-agent architecture).
 
 ## Phase A — Foundation & Permissions
-- **M01–M05:** Workspace layout (Rust crates + Tauri 2 + React/Vite), `nexonic-permissions` capability gate, dual-domain memory schema (`Private(Core)` and `Collective`), and `nexonic-model-router` local/cloud routing.
+- **M01–M05:** Workspace layout (Rust crates + Tauri 2 + React/Vite), `nexonic-permissions` capability gate, dual-domain memory schema (`Private(Sharee)` and `Collective`), and `nexonic-model-router` local/cloud routing.
 
-## Phase B — Core Presence, Voice & Perception
-- **M08 — Core presence:** Unified 3D `NeuralCore` stage with orbiting `--core` and `--core-glow` telemetry bands, live `CORE` status pill, and single-agent sidebar/dashboard chrome.
-- **M10 — Offline voice:** Bundled Supertonic 3 ONNX synthesis (`M4` preset) driving acoustic envelope telemetry on `Core`.
+## Phase B — Sharee Presence, Voice & Perception
+- **M08 — Sharee presence:** Unified 3D `NeuralCore` stage with orbiting `--core` and `--core-glow` telemetry bands, live `SHAREE` status pill, and single-agent sidebar/dashboard chrome.
+- **M10 — Offline voice:** Bundled Supertonic 3 ONNX synthesis (`M4` preset) driving acoustic envelope telemetry on `Sharee`.
 - **M11 — Speech input:** Native macOS `nexonic-listen` helper + local `whisper.cpp` transcription.
 - **M12 — Screen awareness:** Permission-gated `nexonic-see` window & Vision OCR capture.
-- **M14 — Ambient window:** Floating compact `Core` assistant (`?ambient=1`) with live context attachment pills and direct action execution.
+- **M14 — Ambient window:** Floating compact `Sharee` assistant (`?ambient=1`) with live context attachment pills and direct action execution.
 - **M16 — Context actions:** Safe app launch, clipboard helpers, and file/folder context workflows gated by explicit permission prompts.
 
 ## Phase C — Cognitive Engine & Memory
-- **M20–M21 — Core cognitive engine:** Streaming local/cloud reasoning in `brain.rs`, structured recall in `recall.rs`, and unified single-agent memory search/export.
+- **M20–M21 — Sharee cognitive engine:** Streaming local/cloud reasoning in `brain.rs`, structured recall in `recall.rs`, and unified single-agent memory search/export.
 - **M25 — Guardrails:** Explicit `never_share_with` filtering, permission audit logs, and transparent policy controls.
 
 ## Phase D & E — Adaptation & Proactivity
 - **M34 — Proactive advice & check-ins:** Focus-aware nudges and scheduled reminders triggered by `proactive.rs`.
-- **M35–M39 — Adaptive learning & routines:** Single-agent feedback loop (`learn.rs`, `personalize.rs`) tuning `Core`'s tone, formatting, and recurring automations without multi-agent cross-talk.
+- **M35–M39 — Adaptive learning & routines:** Single-agent feedback loop (`learn.rs`, `personalize.rs`) tuning `Sharee`'s tone, formatting, and recurring automations without multi-agent cross-talk.
 
 ## Phase F — Polish & Single-Agent Architecture
-- **M41–M45 — Centered Core dashboard:** Removed multi-character portrait assets, clips, avatars modal, and mutual-learning overhead; centered `NeuralCore` on the primary stage with clean `CORE` telemetry controls.
-- **M46 — 19 design coverage screens:** Realigned [DESIGN_COVERAGE_MATRIX.md](./DESIGN_COVERAGE_MATRIX.md) and desktop screens `01`–`19` (`Core Studio`, `Personality`, `Memory`, `Observability`, etc.) to `Core`.
-- **M48–M49 — Single-agent consolidation:** Clean Rust, TypeScript, helper, CI, and documentation alignment around `Core` as the sole autonomous intelligence.
+- **M41–M45 — Centered Sharee dashboard:** Removed multi-character portrait assets, clips, avatars modal, and mutual-learning overhead; centered `NeuralCore` on the primary stage with clean `SHAREE` telemetry controls.
+- **M46 — 19 design coverage screens:** Realigned [DESIGN_COVERAGE_MATRIX.md](./DESIGN_COVERAGE_MATRIX.md) and desktop screens `01`–`19` (`Sharee Studio`, `Personality`, `Memory`, `Observability`, etc.) to `Sharee`.
+- **M52 — Nexonic brand theme & polish:** Default palette now matches nexonictechnologies.com (navy `#0A0E24`, indigo `#4F46E5` → violet `#8B5CF6`, signal orange `#F97316`; original Cyan & Amber kept as an option), interactive `NeuralField` synapse background on every page (cursor-lit nodes, click pulse waves, travelling orange signals), real toggle switches, glass cards, roomier page layout, Settings grid fix, brand-tinted buttons, and a screen-by-screen alignment audit at 1440×900 and 1180×760 in Dark and Light.
+- **M51 — Interactive motion UI:** Delegated pointer engine (`lib/interact.ts`) and `styles/motion.css`: page blur-rise transitions, staggered card cascades, 3D tilt + glare surfaces, magnetic controls, press ripples, cursor aurora, springing sidebar marker, expanding glass rail, orbiting gradient rings; all scaled by the motion-intensity setting and Reduce Motion.
+- **M48–M49 — Single-agent consolidation:** Clean Rust, TypeScript, helper, CI, and documentation alignment around `Sharee` as the sole autonomous intelligence.
+
+## Next phases (see [MASTER_PLAN.md](MASTER_PLAN.md))
+- **Phase H — Mac release first (now):** real-hardware pass on MacBook Pro M5, signed/notarized DMG, auto-update, baselines.
+- **Phase H2/H3 — Android, then Windows:** Tauri 2 mobile build; WebView2 desktop build; RAM-tiered local models. Linux later.
+- **Phase I — Brain choice made effortless:** one-screen local-vs-API setup, guided model download, automatic fallback.
+- **Phase J — More capable Sharee:** longer multi-step plans, skills, richer document and web understanding.
+- **Phase K — Hardening & release:** signed builds on all OSes, SQLCipher at rest, accessibility audit.

@@ -28,7 +28,7 @@ export interface MemorySummary {
 
 export interface MemoryView {
   id: number;
-  domain: "core" | "collective";
+  domain: "sharee" | "collective";
   kind: string;
   text: string;
   source: string;
@@ -160,7 +160,7 @@ export interface FineTuneStatus {
   lastLogTail?: string;
 }
 
-export type AccentPalette = "classic" | "aurora" | "cobalt" | "violet";
+export type AccentPalette = "classic" | "cyan" | "aurora" | "cobalt" | "violet";
 
 export interface Personalization {
   userName: string;
@@ -384,7 +384,7 @@ export interface RoutineProposal {
   text: string;
 }
 export interface StyleProposal {
-  agent: "Core";
+  agent: "Sharee";
   formality?: "casual" | "balanced" | "formal";
   humour?: "none" | "little" | "lots";
   length?: "shorter" | "normal" | "longer";
@@ -418,12 +418,12 @@ export const ipc = {
   memoriesRecent: (limit = 20) => call<MemoryView[]>("memories_recent", { limit }),
   rememberNote: (
     text: string,
-    domain: "core" | "collective" = "collective",
+    domain: "sharee" | "collective" = "collective",
     kind = "semantic",
     neverShareWith: string[] = [],
   ) => call<MemoryView>("remember_note", { text, domain, kind, neverShareWith }),
   forgetMemory: (id: number) => call<void>("forget_memory", { id }),
-  /** Every word of `query` (any part, any case); area "all", "collective", or "core". */
+  /** Every word of `query` (any part, any case); area "all", "collective", or "sharee". */
   memorySearch: (query: string, area = "all", limit = 500) => call<MemoryView[]>("memory_search", { query, area, limit }),
   /** The user corrects a memory's text. */
   memoryCorrect: (id: number, text: string) => call<MemoryView>("memory_correct", { id, text }),
@@ -433,7 +433,7 @@ export const ipc = {
   memoryConsent: () => call<boolean>("memory_consent"),
   memorySetConsent: (on: boolean) => call<boolean>("memory_set_consent", { on }),
   /** Keeps "remember that …" facts, and the exchange itself when allowed. */
-  rememberExchange: (userText: string, replies: { agent: "Core"; text: string }[]) =>
+  rememberExchange: (userText: string, replies: { agent: "Sharee"; text: string }[]) =>
     call<number>("remember_exchange", { userText, replies }),
   /** Folds old conversation notes into a few short notes, on this Mac. */
   memoryConsolidate: () => call<number>("memory_consolidate"),
@@ -458,7 +458,7 @@ export const ipc = {
   /** Menu-bar running and Open at login (background reminders). */
   backgroundSettings: () => call<BackgroundSettings>("background_settings"),
   backgroundSet: (p: { keepRunning?: boolean; openAtLogin?: boolean }) => call<BackgroundSettings>("background_set", p),
-  /** M41: Local workspace & Core personalization stored in encrypted SQLite. */
+  /** M41: Local workspace & Sharee personalization stored in encrypted SQLite. */
   personalizationGet: () => call<Personalization>("personalization_get"),
   personalizationSave: (settings: Personalization) => call<Personalization>("personalization_save", { settings }),
   personalizationReset: () => call<Personalization>("personalization_reset"),
@@ -486,7 +486,7 @@ export const ipc = {
   learnedForget: (id?: string) => call<Learned[]>("learned_forget", { id: id ?? null }),
   /** M37: Acquired skills and pending skill proposals. */
   skillsState: () => call<SkillsState>("skills_state"),
-  skillsCreate: (agent: "Core", name: string, triggers: string, steps: string) =>
+  skillsCreate: (agent: "Sharee", name: string, triggers: string, steps: string) =>
     call<SkillsState>("skills_create", { agent, name, triggers, steps }),
   skillsApprove: (id: string) => call<SkillsState>("skills_approve", { id }),
   skillsDismiss: (id: string) => call<SkillsState>("skills_dismiss", { id }),
@@ -556,8 +556,8 @@ export const ipc = {
   /** The user finished talking; the final text follows. */
   listenStop: () => call<void>("listen_stop"),
   listenCancel: () => call<void>("listen_cancel"),
-  /** Streams one reply from Core; resolves with the full text. */
-  agentReply: (agent: "Core", history: ChatTurn[], onEvent: (e: ReplyEvent) => void) => {
+  /** Streams one reply from Sharee; resolves with the full text. */
+  agentReply: (agent: "Sharee", history: ChatTurn[], onEvent: (e: ReplyEvent) => void) => {
     const channel = new Channel<ReplyEvent>();
     channel.onmessage = onEvent;
     return call<string>("agent_reply", { agent, history, onEvent: channel });

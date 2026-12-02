@@ -1,6 +1,6 @@
-# Windows 10/11 Engineering Roadmap (M50)
+# Cross-Platform Roadmap: Windows 10/11 & Linux (M50, Phase H)
 
-Nexonic AI currently ships first on Apple Silicon macOS. Because the UI (`React + TypeScript + Three.js`), security crates (`permissions`, `memory-engine`, `model-router`), and offline speech engine (`Supertonic 3` CPU ONNX) are already cross-platform, bringing Nexonic AI to Windows focuses on platform-native OS integrations and smooth performance on **4 GB and 8 GB RAM laptops**.
+Goal from the [Master Plan](MASTER_PLAN.md): Sharee runs on **any device**. Order: **macOS first** (release-ready on Apple Silicon), then **Android** and **Windows** (this document), then Linux (WebKitGTK webview, PipeWire microphone, AT-SPI accessibility), reusing the same Rust crates and React UI. Because the UI (`React + TypeScript + Three.js`), security crates (`permissions`, `memory-engine`, `model-router`), and offline speech engine (`Supertonic 3` CPU ONNX) are already cross-platform, bringing Nexonic AI to Windows focuses on platform-native OS integrations and smooth performance on **4 GB and 8 GB RAM laptops**.
 
 ---
 
@@ -8,7 +8,7 @@ Nexonic AI currently ships first on Apple Silicon macOS. Because the UI (`React 
 
 - **Interface & Rendering:** `apps/desktop/src/` runs unmodified inside Tauri 2 on Microsoft Edge **WebView2**.
 - **Core Rust Crates:** `nexonic-permissions`, `nexonic-memory-engine` (`rusqlite` + `XChaCha20-Poly1305` + `WAL`), and `nexonic-model-router` (OpenRouter / BYOK + `llama.cpp` backend) compile cross-platform (`rust.yml` already verifies non-macOS crates on `ubuntu-latest`).
-- **Offline Human Voices:** `src-tauri/src/supertonic.rs` (`ort` CPU ONNX) + `speech_prep.rs` require zero Apple frameworks (`~404 MB` pack, `~566 MB` peak RSS, `M4` Core English/Urdu preset).
+- **Offline Human Voices:** `src-tauri/src/supertonic.rs` (`ort` CPU ONNX) + `speech_prep.rs` require zero Apple frameworks (`~404 MB` pack, `~566 MB` peak RSS, `M4` Sharee English/Urdu preset).
 
 ---
 

@@ -289,13 +289,13 @@ pub struct MemoryView {
 
 fn agent_label(a: AgentId) -> &'static str {
     match a {
-        AgentId::Core => "core",
+        AgentId::Sharee => "sharee",
     }
 }
 
 fn domain_label(d: Domain) -> &'static str {
     match d {
-        Domain::Private(AgentId::Core) => "core",
+        Domain::Private(AgentId::Sharee) => "sharee",
         Domain::Collective => "collective",
     }
 }
@@ -331,7 +331,7 @@ fn memory_to_view(m: &Memory) -> MemoryView {
 fn parse_domain_arg(raw: Option<&str>) -> Result<Domain, String> {
     match raw.unwrap_or("collective") {
         "collective" => Ok(Domain::Collective),
-        "core" => Ok(Domain::Private(AgentId::Core)),
+        "sharee" | "core" => Ok(Domain::Private(AgentId::Sharee)),
         other => Err(format!("unknown memory domain: {other}")),
     }
 }
@@ -350,7 +350,7 @@ fn parse_kind_arg(raw: Option<&str>) -> Result<Kind, String> {
 
 fn parse_agent_arg(raw: &str) -> Result<AgentId, String> {
     match raw {
-        "core" => Ok(AgentId::Core),
+        "sharee" | "core" => Ok(AgentId::Sharee),
         other => Err(format!("unknown agent: {other}")),
     }
 }
@@ -980,12 +980,12 @@ mod tests {
                 "The user said: my sister Ayesha lives in Lahore",
             ),
             (
-                Domain::Private(AgentId::Core),
-                "I (Core) replied about the Lahore trip",
+                Domain::Private(AgentId::Sharee),
+                "I (Sharee) replied about the Lahore trip",
             ),
             (
-                Domain::Private(AgentId::Core),
-                "I (Core) noted a release timeline reminder",
+                Domain::Private(AgentId::Sharee),
+                "I (Sharee) noted a release timeline reminder",
             ),
         ] {
             m.remember(NewMemory {
@@ -1012,9 +1012,9 @@ mod tests {
                 .len(),
             1
         );
-        let core = search_memories(&m, "lahore", Some("core"), 10).unwrap();
-        assert_eq!(core.len(), 1);
-        assert_eq!(core[0].domain, "core");
+        let sharee = search_memories(&m, "lahore", Some("sharee"), 10).unwrap();
+        assert_eq!(sharee.len(), 1);
+        assert_eq!(sharee[0].domain, "sharee");
         assert_eq!(search_memories(&m, "", Some("all"), 2).unwrap().len(), 2);
         assert!(search_memories(&m, "", Some("bob"), 10).is_err());
     }
@@ -1076,12 +1076,12 @@ mod tests {
             m.put("focus", r#"[{"id":"1","text":"Review M20","done":false}]"#)
                 .unwrap();
             m.remember(NewMemory {
-                domain: Domain::Private(AgentId::Core),
+                domain: Domain::Private(AgentId::Sharee),
                 kind: Kind::Preference,
                 text: "Prefer dark workspace".into(),
                 source: "user".into(),
                 confidence: 1.0,
-                never_share_with: [AgentId::Core].into_iter().collect(),
+                never_share_with: [AgentId::Sharee].into_iter().collect(),
             })
             .unwrap()
         };
@@ -1089,7 +1089,7 @@ mod tests {
         let reopened = AppState::open_persistent(&path, &key).unwrap();
         let m = reopened.memory.lock().unwrap();
         assert_eq!(m.context_for(Reader::User).len(), 1);
-        assert!(m.get(Reader::Agent(AgentId::Core), id).is_err());
+        assert!(m.get(Reader::Agent(AgentId::Sharee), id).is_err());
         assert!(m
             .get_value("focus")
             .unwrap()
@@ -1105,7 +1105,7 @@ mod tests {
         let mut m = st.memory.lock().unwrap();
         let id = m
             .remember(NewMemory {
-                domain: parse_domain_arg(Some("core")).unwrap(),
+                domain: parse_domain_arg(Some("sharee")).unwrap(),
                 kind: parse_kind_arg(Some("semantic")).unwrap(),
                 text: "User works on Apple Silicon".into(),
                 source: "user".into(),
@@ -1119,7 +1119,7 @@ mod tests {
             .map(memory_to_view)
             .collect();
         assert_eq!(recent.len(), 1);
-        assert_eq!(recent[0].domain, "core");
+        assert_eq!(recent[0].domain, "sharee");
         m.forget(Reader::User, id).unwrap();
         assert!(m.recent(Reader::User, 10).is_empty());
     }

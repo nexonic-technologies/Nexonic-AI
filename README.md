@@ -2,7 +2,9 @@
 
 **Autonomous Intelligence. Encrypted Local Memory. Built Around You.**
 
-Nexonic AI is a privacy-first autonomous AI desktop environment built by [Nexonic Technologies](https://nexonictechnologies.com/). Powered by **Core**—an interactive 3D cognitive agent—it combines isolated encrypted memory, bundled on-device Apple Silicon inference, offline human voice synthesis, and strict user-gated desktop permissions.
+Nexonic AI is a privacy-first personal AI assistant built by [Nexonic Technologies](https://nexonictechnologies.com/). **Sharee** is its one and only assistant: a single, capable agent that talks, remembers, sees (with permission), speaks, and acts on your computer with your confirmation. It runs on a **local model** (bundled `llama.cpp`, Ollama, LM Studio) or **your own API key** (OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter), keeps memory encrypted on the device, and is being built to run on **any device**: macOS first, then Android and Windows.
+
+See the [Master Plan](docs/MASTER_PLAN.md) for goals and roadmap.
 
 ---
 
@@ -11,11 +13,11 @@ Nexonic AI is a privacy-first autonomous AI desktop environment built by [Nexoni
 | Layer | Technology | What is implemented today |
 |---|---|---|
 | **Desktop Shell** | Tauri 2 + Rust core + React 19 + TypeScript | Multi-screen workstation (`01`–`19`), Floating Ambient window (`⌘⇧Space`), menu-bar runtime & scheduled routines |
-| **Core Presence** | Three.js `WebGL` + reactive shaders | Centered animated 3D `NeuralCore`, fluid silk wave `StageBackdrop`, interactive 6 cognitive nodes, `Overview` card drawer, `CORE` live status pill, Dark & Light themes, 4 accent palettes |
+| **Sharee Presence** | Three.js `WebGL` + reactive shaders | Centered animated 3D `NeuralCore`, fluid silk wave `StageBackdrop`, interactive 6 cognitive nodes, `Overview` card drawer, `SHAREE` live status pill, Nexonic brand theme (navy, indigo→violet, signal orange) in Dark & Light plus 4 alternate palettes, interactive motion layer (3D tilt, magnetic controls, page transitions, cursor aurora) and an interactive synapse background on every page |
 | **Local Intelligence** | Embedded `llama.cpp` (Metal on Apple Silicon) + `multilingual-E5-small` | Bundled `Qwen3.5 2B Q4_K_M` (`298 ms` load, `89.2 ms` TTFT, `~56.8 tok/s` on M5 16 GB), dynamic per-turn KV sizing, semantic vector memory recall |
 | **Cloud Model Router** | OpenRouter (free-tier default) + BYOK (`OpenAI`, `Anthropic`, `DeepSeek`) | Strict `allow_paid = false` default, `429` cooldown rotation, vision image routing, Keychain credential storage |
-| **Offline Human Voice** | Supertonic 3 CPU ONNX (`~404 MB` on-demand pack) + Speech Prep | Cross-platform offline human voice (`M4` default for Core) in English & Pakistani Urdu (Devanagari phonetics) at `~566 MB` RSS; optional ElevenLabs & OpenAI TTS |
-| **Memory & Confidentiality** | Encrypted SQLite (`XChaCha20-Poly1305`) + `WAL` | Strict domain separation (`Private(Core)`, `Collective`), `never_share_with` user confidentiality isolation, corrections & consolidation |
+| **Offline Human Voice** | Supertonic 3 CPU ONNX (`~404 MB` on-demand pack) + Speech Prep | Cross-platform offline human voice (`M4` default for Sharee) in English & Pakistani Urdu (Devanagari phonetics) at `~566 MB` RSS; optional ElevenLabs & OpenAI TTS |
+| **Memory & Confidentiality** | Encrypted SQLite (`XChaCha20-Poly1305`) + `WAL` | Strict domain separation (`Private(Sharee)`, `Collective`), `never_share_with` user confidentiality isolation, corrections & consolidation |
 | **Awareness & Computer Control** | Swift native helpers (`nexonic-see`, `nexonic-listen`) | On-demand window OCR, selected text, Spotlight/document reading, SSRF-guarded websites, single photo camera capture, user-confirmed 1–8 step workflows |
 | **Evolution & Licensing** | On-device reflection, skills, LoRA curation, `Ed25519` | Pending fact/routine/style/skill approvals, confidential-filtered ChatML/JSONL export, AGPL-3.0 Community base with offline signed `NX1` licences |
 
@@ -52,7 +54,7 @@ scripts/verify-dmg.sh      # macOS .app & mounted .dmg deep codesign/SHA-256 ver
 apps/desktop/    Tauri 2 desktop app (React + Three.js UI, Rust IPC backend, E2E tests)
 crates/          Independent Rust crates (permissions, memory-engine, model-router)
 packages/        Shared UI design tokens (@nexonic/design-system)
-services/        Native macOS Swift helpers (see, listen) & voice audition tools
+services/        Native macOS Swift helpers (see, listen)
 scripts/         DMG verifier, evaluation runner, model converters, owner-policy & git hooks
 docs/            Design system, coverage matrix, milestones, status, evaluation & Windows roadmap
 ```
@@ -64,6 +66,7 @@ docs/            Design system, coverage matrix, milestones, status, evaluation 
 - [Implementation Status](docs/IMPLEMENTATION_STATUS.md) — component-by-component engineering tracker
 - [Milestones](docs/MILESTONES.md) — Phase A–F delivery log (`M01`–`M50`)
 - [Research & Architecture](docs/RESEARCH_AND_ARCHITECTURE.md) — system decisions and security boundaries
+- [Master Plan](docs/MASTER_PLAN.md) — vision, goals and roadmap for Sharee
 - [Design System](docs/DESIGN_SYSTEM.md) & [Design Coverage Matrix](docs/DESIGN_COVERAGE_MATRIX.md) — tokens, motion rules, and all 19 screens
 - [Evaluation Framework](docs/EVALUATION.md) — 5-pillar automated metrics & M5 hardware benchmarks
 - [Windows Roadmap](docs/WINDOWS_ROADMAP.md) — architecture & low-RAM (`4–8 GB`) Windows delivery plan

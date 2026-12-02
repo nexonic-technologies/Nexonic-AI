@@ -1,4 +1,4 @@
-/** What Core offered to run on the Mac (single step or M32 workflow).
+/** What Sharee offered to run on the Mac (single step or M32 workflow).
  *  Nothing runs until the user confirms; per-step outcomes stay in the conversation. */
 
 import { useState } from "react";

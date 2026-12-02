@@ -1,0 +1,251 @@
+/* ==========================================================================
+   Nexonic AI interaction & motion layer (M51)
+   Driven by lib/interact.ts (one delegated pointer engine) and gated by
+   .app[data-motion] = off | minimal | balanced | cinematic (Settings →
+   Appearance & motion). prefers-reduced-motion turns everything off
+   (see the reduce rule in app.css and useInteractions).
+   Source of truth for the rules here: docs/DESIGN_SYSTEM.md § Interaction.
+   ========================================================================== */
+
+@property --ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes spin-ang { to { --ang: 360deg; } }
+
+/* ---------- Page transitions: blur-rise, icon pop, staggered sections ---------- */
+.page-shell { min-height: 0; display: flex; flex-direction: column; }
+.page-shell > .page, .page-shell .page { flex: 1; }
+
+.app:is([data-motion="balanced"], [data-motion="cinematic"]) .page { animation: page-enter 640ms var(--ease-out) both; }
+@keyframes page-enter { from { opacity: 0; transform: translateY(18px) scale(0.985); filter: blur(10px); } }
+
+.app:not([data-motion="off"]) .page-icon { animation: icon-pop 720ms var(--spring) backwards 90ms; }
+@keyframes icon-pop { from { opacity: 0; transform: scale(0.4) rotate(-40deg); } }
+.page-icon { position: relative; }
+.page-icon::after {
+  content: ""; position: absolute; inset: -6px; border-radius: 18px; pointer-events: none;
+  border: 1px solid rgb(var(--core-rgb) / 0.35); opacity: 0;
+}
+.app:is([data-motion="balanced"], [data-motion="cinematic"]) .page-icon::after { animation: icon-halo 1.4s var(--ease-out) 220ms; }
+@keyframes icon-halo { 0% { opacity: 0.9; transform: scale(0.9); } 100% { opacity: 0; transform: scale(1.35); } }
+
+/* Sections and cards cascade in. `backwards` (not `both`) so the 3D tilt
+   below owns `transform` once the entrance ends. */
+.app:not([data-motion="off"]) .page-body > * { animation: rise-in 560ms var(--ease-out) backwards; animation-delay: calc(140ms + var(--i, 0) * 70ms); }
+.app:not([data-motion="off"]) .page-body :is(.card, .tile, .stat, .palette-opt) { animation: rise-in 560ms var(--ease-out) backwards; animation-delay: calc(200ms + var(--i, 0) * 70ms + var(--j, 0) * 45ms); }
+@keyframes rise-in { from { opacity: 0; transform: translateY(16px) scale(0.98); } }
+.page-body > :nth-child(2) { --i: 1; } .page-body > :nth-child(3) { --i: 2; } .page-body > :nth-child(4) { --i: 3; }
+.page-body > :nth-child(5) { --i: 4; } .page-body > :nth-child(6) { --i: 5; } .page-body > :nth-child(n + 7) { --i: 6; }
+:is(.card, .tile, .stat, .palette-opt):nth-child(2) { --j: 1; } :is(.card, .tile, .stat, .palette-opt):nth-child(3) { --j: 2; }
+:is(.card, .tile, .stat, .palette-opt):nth-child(4) { --j: 3; } :is(.card, .tile, .stat, .palette-opt):nth-child(5) { --j: 4; }
+:is(.card, .tile, .stat, .palette-opt):nth-child(6) { --j: 5; } :is(.card, .tile, .stat, .palette-opt):nth-child(n + 7) { --j: 6; }
+
+/* ---------- 3D tilt + glare on surfaces ---------- */
+.app:is([data-motion="balanced"], [data-motion="cinematic"]) :is(.panel, .card, .tile, .stat, .palette-opt, .sys-card) {
+  transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform 620ms var(--ease-out), border-color var(--dur-base), box-shadow var(--dur-base), background-color var(--dur-base);
+}
+.app:is([data-motion="balanced"], [data-motion="cinematic"]) :is(.panel, .card, .tile, .stat, .palette-opt, .sys-card)[data-hot] {
+  transform: perspective(1000px) translateY(-3px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform 140ms linear, border-color var(--dur-base), box-shadow var(--dur-base);
+  border-color: rgb(var(--core-rgb) / 0.32);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.10), 0 24px 44px -22px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(var(--core-rgb) / 0.06), 0 18px 50px -30px rgb(var(--core-rgb) / 0.55);
+  /* Glare follows the cursor (no pseudo-element, so no layout risk). */
+  background-image: radial-gradient(340px circle at var(--mx, 50%) var(--my, 50%), rgb(var(--core-rgb) / 0.09), rgb(var(--core-glow-rgb) / 0.04) 45%, transparent 70%);
+}
+[data-theme="light"] .app :is(.card, .tile, .stat, .panel)[data-hot] { box-shadow: 0 1px 2px rgb(15 23 42 / 0.06), 0 22px 40px -22px rgb(15 23 42 / 0.35), 0 0 0 1px rgb(var(--core-rgb) / 0.18); }
+
+/* ---------- Magnetic primary controls ---------- */
+.app:is([data-motion="balanced"], [data-motion="cinematic"]) :is(.session-btn, .primary-btn, .mic, .icon-btn, .agents-chip, [data-magnet]) {
+  translate: var(--tx, 0px) var(--ty, 0px);
+  transition: translate 420ms var(--spring), transform var(--dur-base) var(--spring), background var(--dur-fast), box-shadow var(--dur-base), border-color var(--dur-base);
+}
+.icon-btn svg, .primary-btn svg, .session-btn svg { transition: transform 420ms var(--spring); }
+.app:not([data-motion="off"]) .icon-btn:hover svg { transform: rotate(-10deg) scale(1.12); }
+.app:not([data-motion="off"]) .primary-btn:hover svg { transform: scale(1.18); }
+
+/* ---------- Press: spring squeeze + ink ripple ---------- */
+.app:not([data-motion="off"]) :is(button, .nav, .mode):not(:disabled) { transition-property: translate, transform, scale, background, background-color, border-color, box-shadow, color, opacity; }
+.app:not([data-motion="off"]) :is(button, .nav, .mode):active:not(:disabled) { scale: 0.965; transition: scale 90ms var(--ease-out); }
+.ripple-box { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; z-index: 0; }
+.ripple {
+  position: absolute; border-radius: 50%; pointer-events: none; transform: scale(0); opacity: 1;
+  background: radial-gradient(circle, rgb(var(--core-rgb) / 0.32), rgb(var(--core-glow-rgb) / 0.12) 40%, transparent 70%);
+  animation: ripple 720ms var(--ease-out) forwards;
+}
+@keyframes ripple { to { transform: scale(1); opacity: 0; } }
+
+/* ---------- Cursor aurora: a soft light that follows the pointer ---------- */
+.app::after {
+  content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: 0; mix-blend-mode: screen;
+  background: radial-gradient(620px circle at var(--cx, 50%) var(--cy, 40%), rgb(var(--core-rgb) / 0.075), rgb(var(--core-glow-rgb) / 0.035) 38%, transparent 66%);
+  transition: opacity 900ms var(--ease-out);
+}
+.app:is([data-motion="balanced"], [data-motion="cinematic"])::after { opacity: 1; }
+.app[data-motion="cinematic"]::after { background: radial-gradient(760px circle at var(--cx, 50%) var(--cy, 40%), rgb(var(--core-rgb) / 0.11), rgb(var(--core-glow-rgb) / 0.05) 40%, transparent 68%); }
+[data-theme="light"] .app::after, .app[data-theme="light"]::after { mix-blend-mode: multiply; opacity: 0.55; }
+
+/* ---------- Sidebar: springing active marker ---------- */
+.sidebar nav { position: relative; }
+.sidebar .nav { position: relative; z-index: 1; }
+.sidebar .nav[aria-current="page"] { background: none; border-color: transparent; box-shadow: none; }
+.nav-ink {
+  position: absolute; left: 0; right: 0; top: 0; z-index: 0; border-radius: 14px; pointer-events: none;
+  background: linear-gradient(90deg, rgb(var(--core-rgb) / 0.14), rgb(var(--core-glow-rgb) / 0.12));
+  border: 1px solid rgb(var(--core-glow-rgb) / 0.5);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.10), 0 8px 24px -10px rgb(var(--core-glow-rgb) / 0.45);
+  transition: transform 620ms var(--spring), height 420ms var(--ease-out);
+}
+.nav-ink::before {
+  content: ""; position: absolute; left: -12px; top: 22%; bottom: 22%; width: 3px; border-radius: 3px;
+  background: linear-gradient(180deg, rgb(var(--core-rgb)), rgb(var(--core-glow-rgb)));
+  box-shadow: 0 0 12px rgb(var(--core-rgb) / 0.8);
+}
+.app[data-motion="cinematic"] .nav-ink::after {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: conic-gradient(from var(--ang), transparent 0 62%, rgb(var(--core-rgb)) 78%, rgb(var(--core-glow-rgb)) 88%, transparent);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: spin-ang 4s linear infinite;
+}
+.sidebar .nav svg { transition: transform 480ms var(--spring), color var(--dur-base), filter var(--dur-base); }
+.app:not([data-motion="off"]) .sidebar .nav:hover svg { transform: translateX(2px) scale(1.12); }
+.sidebar .nav[aria-current="page"] svg { color: var(--core); filter: drop-shadow(0 0 6px rgb(var(--core-rgb) / 0.7)); }
+
+/* Compact widths: the icon rail expands into a glass drawer on hover/focus. */
+@media (max-width: 1440px) {
+  .sidebar {
+    width: 84px; z-index: 25; transition: width 460ms var(--spring) 0ms, box-shadow 460ms var(--ease-out), background-color 300ms;
+  }
+  .sidebar:is(:hover, :has(:focus-visible)) {
+    width: 252px; transition-delay: 90ms;
+    background: linear-gradient(180deg, rgb(255 255 255 / 0.03), transparent 40%), #0c1029; backdrop-filter: blur(20px) saturate(1.3); -webkit-backdrop-filter: blur(20px) saturate(1.3);
+    box-shadow: 1px 0 0 var(--line-strong), 30px 0 70px -24px rgb(0 0 0 / 0.75);
+  }
+  [data-theme="light"] .sidebar:is(:hover, :has(:focus-visible)) { background: #ffffff; box-shadow: 1px 0 0 var(--line-strong), 30px 0 60px -28px rgb(15 23 42 / 0.3); }
+  .sidebar:is(:hover, :has(:focus-visible)) .nav { justify-content: flex-start; }
+  .sidebar:is(:hover, :has(:focus-visible)) .nav span { display: block; white-space: nowrap; animation: label-in 380ms var(--ease-out) backwards 120ms; }
+  .sidebar:is(:hover, :has(:focus-visible)) .sys-card { justify-content: flex-start; padding: 12px 14px; }
+  .sidebar:is(:hover, :has(:focus-visible)) .sys-card > div:not(.chip) { display: block; white-space: nowrap; animation: label-in 380ms var(--ease-out) backwards 160ms; }
+  .sidebar:is(:hover, :has(:focus-visible)) .agents-chip { justify-content: flex-start; padding: 8px 14px 8px 8px; }
+  .sidebar:is(:hover, :has(:focus-visible)) .agents-chip > span:nth-child(2) { display: block; white-space: nowrap; animation: label-in 380ms var(--ease-out) backwards 180ms; }
+  .sidebar:is(:hover, :has(:focus-visible)) .agents-chip svg { display: block; }
+}
+@keyframes label-in { from { opacity: 0; transform: translateX(-10px); filter: blur(4px); } }
+
+/* ---------- Composer: orbiting gradient ring while typing or listening ---------- */
+.talk-wrap::after {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1px; pointer-events: none; opacity: 0;
+  background: conic-gradient(from var(--ang), transparent 0 55%, rgb(var(--core-rgb)) 72%, rgb(var(--core-glow-rgb)) 86%, transparent);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  transition: opacity 500ms var(--ease-out);
+}
+.app:is([data-motion="balanced"], [data-motion="cinematic"]) .talk-wrap:is(:focus-within, :has(.mic[aria-pressed="true"]))::after { opacity: 1; animation: spin-ang 3.2s linear infinite; }
+
+/* Live session button: slow orbiting edge light. */
+.app:is([data-motion="balanced"], [data-motion="cinematic"]) .session-btn:not(.on) { position: relative; }
+.app:is([data-motion="balanced"], [data-motion="cinematic"]) .session-btn:not(.on)::after {
+  content: ""; position: absolute; inset: -2px; border-radius: inherit; padding: 1.5px; pointer-events: none;
+  background: conic-gradient(from var(--ang), transparent 0 70%, rgb(255 255 255 / 0.85) 82%, transparent 92%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: spin-ang 3.6s linear infinite;
+}
+
+/* ---------- Segmented controls & toggles: spring selection ---------- */
+.seg button { transition: background var(--dur-base) var(--ease-out), color var(--dur-base), box-shadow var(--dur-base), transform 420ms var(--spring); }
+.app:not([data-motion="off"]) .seg button.on { animation: seg-pop 460ms var(--spring); }
+@keyframes seg-pop { 0% { transform: scale(0.9); } 60% { transform: scale(1.04); } 100% { transform: scale(1); } }
+.palette-opt[aria-pressed="true"] { animation: seg-pop 520ms var(--spring); }
+
+/* ---------- Keyboard focus that moves with intent ---------- */
+.app :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid rgb(var(--core-rgb) / 0.85); outline-offset: 3px;
+  transition: outline-offset 260ms var(--spring);
+}
+
+/* ---------- Motion off: keep the interface calm ---------- */
+.app[data-motion="off"] :is(.panel, .card, .tile, .stat, .palette-opt, .sys-card) { transform: none; }
+.app[data-motion="off"] .nav-ink { transition: none; }
+
+/* ==========================================================================
+   M52 — Brand polish (Nexonic Technologies palette) & layout fixes
+   ========================================================================== */
+
+/* Interactive synapse field behind every page (components/NeuralField.tsx). */
+.main { position: relative; }
+.neural-field { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; opacity: 0.9;
+  mask-image: radial-gradient(130% 100% at 50% 30%, #000 55%, transparent 100%); -webkit-mask-image: radial-gradient(130% 100% at 50% 30%, #000 55%, transparent 100%); }
+.page-shell { position: relative; z-index: 1; }
+
+/* Pages breathe away from the rail and align with the dock. */
+.main[data-page="true"] .page { padding: var(--sp-5) var(--sp-3) var(--sp-4) var(--sp-5); gap: var(--sp-5); }
+.page-head { padding-bottom: var(--sp-4); border-bottom: 1px solid var(--line); }
+.page-head h2 { font-size: 26px; letter-spacing: -0.025em; }
+.page-icon { background: linear-gradient(145deg, rgb(var(--core-rgb) / 0.2), rgb(var(--core-glow-rgb) / 0.08)); border-color: rgb(var(--core-rgb) / 0.4); box-shadow: 0 10px 26px -14px rgb(var(--core-rgb) / 0.9); }
+
+/* Glass surfaces so the field reads through, with a crisp top edge. */
+.card, .tile, .stat {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.045), rgb(255 255 255 / 0.015)), rgb(15 19 40 / 0.55);
+  backdrop-filter: blur(10px) saturate(1.2); -webkit-backdrop-filter: blur(10px) saturate(1.2);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 18px 36px -26px rgb(0 0 0 / 0.8);
+}
+[data-theme="light"] :is(.card, .tile, .stat) { background: rgb(255 255 255 / 0.82); box-shadow: 0 1px 2px rgb(10 14 36 / 0.05), 0 14px 30px -24px rgb(10 14 36 / 0.3); }
+
+/* Grids: equal-height cards; four columns fit down to ~1050 px of page. */
+.page-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); align-items: stretch; }
+.page-grid > * { min-width: 0; }
+
+/* Switches: every role="switch" pill becomes a real toggle (text stays for
+   assistive tech via aria-checked; the visible label is the knob state). */
+button.pill[role="switch"] {
+  position: relative; width: 40px; min-width: 40px; height: 22px; padding: 0; border-radius: 999px;
+  font-size: 0; color: transparent; border: 1px solid var(--line-strong); background: rgb(148 163 184 / 0.18);
+  transition: background var(--dur-base) var(--ease-out), border-color var(--dur-base), box-shadow var(--dur-base);
+}
+button.pill[role="switch"]::before {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.4); transition: transform 360ms var(--spring);
+}
+button.pill[role="switch"].on, button.pill[role="switch"][aria-checked="true"] {
+  background: linear-gradient(135deg, var(--core), color-mix(in srgb, var(--core) 55%, var(--core-glow)));
+  border-color: transparent; box-shadow: 0 0 14px -4px rgb(var(--core-rgb) / 0.8);
+}
+button.pill[role="switch"].on::before, button.pill[role="switch"][aria-checked="true"]::before { transform: translateX(18px); }
+button.pill[role="switch"]:disabled { opacity: 0.45; cursor: not-allowed; }
+button.pill[role="switch"] .ripple-box { display: none; }
+
+/* Primary actions in brand gradient. */
+.primary-btn, .session-btn:not(.on) {
+  background: linear-gradient(135deg, var(--brand-indigo, var(--core)), var(--core) 55%, color-mix(in srgb, var(--core) 50%, var(--core-glow)));
+}
+:root[data-accent]:not([data-accent="classic"]) :is(.primary-btn, .session-btn:not(.on)) { background: linear-gradient(135deg, var(--core), color-mix(in srgb, var(--core) 60%, var(--core-glow))); }
+
+/* Comfortable hit target for the small voice button (visual size kept). */
+.mic-sm { position: relative; }
+.mic-sm::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
+
+/* System chip fallback icon (browser preview / detecting). */
+.sys-card .chip svg { color: var(--text-muted); }
+
+/* Links read as actions. */
+.link { text-underline-offset: 3px; transition: color var(--dur-fast); }
+.link:hover { color: var(--core-glow); }
+
+/* Thin, quiet scrollbars. */
+.page { scrollbar-width: thin; scrollbar-color: rgb(148 163 184 / 0.25) transparent; }
+.page::-webkit-scrollbar { width: 8px; }
+.page::-webkit-scrollbar-thumb { background: rgb(148 163 184 / 0.22); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+
+/* Settings: profile | wide appearance | background + more stacked. */
+.page[data-screen="settings"] .page-body > .page-grid:first-child {
+  grid-template-columns: minmax(250px, 1fr) minmax(400px, 1.55fr) minmax(240px, 1fr);
+  grid-auto-flow: row dense; align-items: start;
+}
+.page[data-screen="settings"] .page-body > .page-grid:first-child > :nth-child(-n + 2) { grid-row: span 2; align-self: stretch; }
+@media (max-width: 1180px) {
+  .page[data-screen="settings"] .page-body > .page-grid:first-child { grid-template-columns: minmax(240px, 1fr) minmax(360px, 1.5fr); }
+  .page[data-screen="settings"] .page-body > .page-grid:first-child > :nth-child(-n + 2) { grid-row: auto; }
+}
+@media (max-width: 900px) {
+  .page[data-screen="settings"] .page-body > .page-grid:first-child { grid-template-columns: minmax(0, 1fr); }
+}
+.palette-opt { min-height: 56px; }
+.seg { flex-wrap: nowrap; }
+.seg button { white-space: nowrap; }

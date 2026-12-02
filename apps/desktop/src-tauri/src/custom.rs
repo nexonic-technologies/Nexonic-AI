@@ -109,15 +109,15 @@ impl Style {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Styles {
-    #[serde(rename = "Core")]
-    pub core: Style,
+    #[serde(rename = "Sharee", alias = "Core")]
+    pub sharee: Style,
 }
 
-/// The sentence(s) added to Core's system prompt from the stored settings,
+/// The sentence(s) added to Sharee's system prompt from the stored settings,
 /// or None when nothing was changed. Unknown values are ignored.
 pub fn style_note(stored: &str, _agent: &str) -> Option<String> {
     let all: Styles = serde_json::from_str(stored).ok()?;
-    let s = all.core;
+    let s = all.sharee;
     let mut parts: Vec<&str> = Vec::new();
     match s.formality.as_str() {
         "casual" => parts.push("keep it casual and relaxed, like a close friend"),
@@ -178,22 +178,22 @@ mod tests {
 
     #[test]
     fn style_note_follows_the_settings() {
-        let stored = r#"{"Core":{"formality":"casual","humour":"none","length":"shorter","language":"roman","notes":"Call me   Shah.\nBe direct."}}"#;
-        let note = style_note(stored, "Core").unwrap();
+        let stored = r#"{"Sharee":{"formality":"casual","humour":"none","length":"shorter","language":"roman","notes":"Call me   Shah.\nBe direct."}}"#;
+        let note = style_note(stored, "Sharee").unwrap();
         assert!(note.contains("casual"));
         assert!(note.contains("no jokes"));
         assert!(note.contains("very short"));
         assert!(note.contains("Roman Urdu"));
         assert!(note.contains("\"Call me Shah. Be direct.\""));
-        assert_eq!(style_note("not json", "Core"), None);
-        let odd = r#"{"Core":{"formality":"shouting","notes":""}}"#;
-        assert_eq!(style_note(odd, "Core"), None);
+        assert_eq!(style_note("not json", "Sharee"), None);
+        let odd = r#"{"Sharee":{"formality":"shouting","notes":""}}"#;
+        assert_eq!(style_note(odd, "Sharee"), None);
     }
 
     #[test]
     fn notes_are_bounded() {
-        let stored = format!(r#"{{"Core":{{"notes":"{}"}}}}"#, "a".repeat(1000));
-        let note = style_note(&stored, "Core").unwrap();
+        let stored = format!(r#"{{"Sharee":{{"notes":"{}"}}}}"#, "a".repeat(1000));
+        let note = style_note(&stored, "Sharee").unwrap();
         assert!(note.matches('a').count() < 460);
     }
 }

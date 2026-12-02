@@ -158,8 +158,8 @@ export function Ambient() {
           <Icon name="spark" size={16} />
         </div>
         <div className="amb-title" data-tauri-drag-region>
-          <b>Core</b>
-          <small>{who ? (convo.speaking ? "Core is answering…" : "Core is thinking…") : brain?.ready ? "Ask Core anything · Esc hides" : "No brain chosen yet"}</small>
+          <b>Sharee</b>
+          <small>{who ? (convo.speaking ? "Sharee is answering…" : "Sharee is thinking…") : brain?.ready ? "Ask Sharee anything · Esc hides" : "No brain chosen yet"}</small>
         </div>
         {!convo.busy && convo.turns.length > 0 && (
           <button type="button" className="ghost amb-clear" onClick={convo.clear}>Clear</button>
@@ -171,8 +171,8 @@ export function Ambient() {
       <ul className="amb-chat" aria-live="polite">
         {convo.turns.length === 0 && (
           <li className="amb-empty">
-            <p>Hi, I'm Core — right here while you work.</p>
-            <small>{inDesktop() ? "Ask Core anything, or share your screen, selection, file, or website." : "Full desktop tools activate in the Mac app."}</small>
+            <p>Hi, I'm Sharee — right here while you work.</p>
+            <small>{inDesktop() ? "Ask Sharee anything, or share your screen, selection, file, or website." : "Full desktop tools activate in the Mac app."}</small>
             <div className="amb-quick" role="group" aria-label="Quick context tools">
               {QUICK_TOOLS.map((tool) => (
                 <button key={tool.id} type="button" className="amb-pill" onClick={() => context.pickMenu(tool.id)}>
@@ -215,7 +215,7 @@ export function Ambient() {
         <button type="button" className={`icon-btn mic ${hearing ? "on" : ""}`} aria-pressed={hearing}
           aria-label={hearing ? "Stop listening" : "Talk"} title={hearing ? "Stop listening" : "Talk"} onClick={talk}
           style={{ ["--lvl" as string]: level.toFixed(2) }}><Icon name="mic" size={14} /></button>
-        <textarea ref={input} rows={1} value={draft} placeholder={hearing ? "Listening…" : "Ask Core…"} aria-label="Message"
+        <textarea ref={input} rows={1} value={draft} placeholder={hearing ? "Listening…" : "Ask Sharee…"} aria-label="Message"
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
         {convo.busy || speaker.talking

@@ -1,8 +1,19 @@
 # Release Notes
 
-## Unreleased — Core Single-Agent Architecture
-- **One autonomous agent (`Core`):** Consolidated Nexonic AI around **Core** as the single primary intelligence across Rust (`nexonic-permissions`, `nexonic-memory-engine`, `brain.rs`, `recall.rs`, `proactive.rs`, `learn.rs`), React UI, and native helpers.
-- **Redesigned live dashboard:** Centered the interactive 3D `NeuralCore` on the main stage with orbiting `--core` / `--core-glow` bands, added the live `CORE` telemetry pill, and updated the Ambient Assistant (`?ambient=1`) badge for `Core`.
-- **Streamlined Voice & Personality:** Standardized offline Supertonic 3 ONNX voice synthesis on `Core`'s calibrated `M4` preset with OS fallback and unified personality/routine tuning.
-- **Updated 19-screen matrix:** Rebuilt screen `02` as **Core Studio** and aligned screens `01`–`19` and [DESIGN_COVERAGE_MATRIX.md](./DESIGN_COVERAGE_MATRIX.md) with single-agent workflows.
+## Unreleased — Nexonic Brand Theme & Living Background (M52)
+- **On brand:** the default look now matches Nexonic Technologies: deep navy, indigo→violet actions and signal-orange highlights, in both Dark and Light. Prefer the old look? Pick **Cyan & Amber** in Settings → Appearance.
+- **A background that responds to you:** every page sits on a quiet network of synapses that light up around your cursor, ripple when you click, and carry orange signals between nodes.
+- **Cleaner everywhere:** real on/off switches, glass cards, more breathing room from the sidebar, a fixed Settings layout, and consistent brand buttons (including Talk by Voice in Light mode).
+
+## Unreleased — Interactive Motion UI (M51)
+- **Feels alive everywhere:** screens now blur-rise in with a cascading stagger; cards and panels tilt in 3D with a cursor glare; Start, mic and primary buttons lean magnetically toward the pointer; every press answers with a spring squeeze and an ink ripple.
+- **Navigation:** the active item is marked by a springing light that glides between entries, and the compact rail expands into a glass drawer with labels on hover or keyboard focus.
+- **Ambient light:** a soft aurora follows the cursor, and an orbiting gradient ring wraps the composer while you type or speak.
+- **In your control:** Settings → Appearance & motion (Off / Minimal / Balanced / Cinematic) scales or disables it all; macOS Reduce Motion turns it off.
+
+## Unreleased — Sharee Single-Agent Architecture
+- **One autonomous agent (`Sharee`):** Consolidated Nexonic AI around **Sharee** as the single primary intelligence across Rust (`nexonic-permissions`, `nexonic-memory-engine`, `brain.rs`, `recall.rs`, `proactive.rs`, `learn.rs`), React UI, and native helpers.
+- **Redesigned live dashboard:** Centered the interactive 3D `NeuralCore` on the main stage with orbiting `--core` / `--core-glow` bands, added the live `SHAREE` telemetry pill, and updated the Ambient Assistant (`?ambient=1`) badge for `Sharee`.
+- **Streamlined Voice & Personality:** Standardized offline Supertonic 3 ONNX voice synthesis on `Sharee`'s calibrated `M4` preset with OS fallback and unified personality/routine tuning.
+- **Updated 19-screen matrix:** Rebuilt screen `02` as **Sharee Studio** and aligned screens `01`–`19` and [DESIGN_COVERAGE_MATRIX.md](./DESIGN_COVERAGE_MATRIX.md) with single-agent workflows.
 - **Removed multi-character overhead:** Deleted legacy character portraits, video loops, live-face canvases, avatar modals/services, mutual-learning commands, and deprecated avatar CI workflows.

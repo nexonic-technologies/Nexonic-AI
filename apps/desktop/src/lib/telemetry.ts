@@ -17,8 +17,8 @@ export interface TelemetryInput {
   memConsent: boolean | null;
   activeRoutines: number;
   convoBusy: boolean;
-  convoWaiting: "Core" | null;
-  convoSpeaking: "Core" | null;
+  convoWaiting: "Sharee" | null;
+  convoSpeaking: "Sharee" | null;
   convoActiveBrain: string | null;
   hearing: boolean;
   reading: string | null;
@@ -84,7 +84,7 @@ export function resolveNodeTelemetry(input: TelemetryInput): Record<CognitiveNod
 
   const planningActive = Boolean(convoBusy && !hearing);
   const planningStatus = convoBusy
-    ? "Planning Core response turn"
+    ? "Planning Sharee response turn"
     : activeRoutines > 0
       ? `${activeRoutines} active routine${activeRoutines === 1 ? "" : "s"} · ready for workflows`
       : brain?.ready

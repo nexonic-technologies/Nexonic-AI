@@ -34,45 +34,50 @@
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0b0f14;
-  --bg-deep: #070a0e;
-  --surface: #111827;
-  --surface-elevated: #1e293b;
-  --surface-card: #2a3342;
+  /* Nexonic Technologies brand: deep navy, indigo→violet, signal orange. */
+  --bg: #0a0e24;
+  --bg-deep: #07091a;
+  --surface: #0f1328;
+  --surface-elevated: #161b3a;
+  --surface-card: #1d2346;
   --line: rgb(148 163 184 / 0.12);
   --line-strong: rgb(148 163 184 / 0.22);
-  --text: #e8edf4;
-  --text-muted: #94a3b8;
-  --text-faint: #7b8ca4;
-  --core: #00dec6;
-  --core-rgb: 0 222 198;
-  --core-glow: #ffb568;
-  --core-glow-rgb: 255 181 104;
+  --text: #eceefa;
+  --text-muted: #a1a7c2;
+  --text-faint: #7f86a5;
+  --core: #8b5cf6;
+  --core-rgb: 139 92 246;
+  --core-glow: #f97316;
+  --core-glow-rgb: 249 115 22;
+  --brand-indigo: #4f46e5;
+  --on-core: #ffffff;
   --info: #3b82f6;
   --error: #ef4444;
   --success: #10b981;
   --intelligence: #a78bfa;
-  --glass: rgb(17 24 39 / 0.62);
+  --glass: rgb(15 19 40 / 0.64);
   --shadow-panel: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 24px 48px -24px rgb(0 0 0 / 0.7);
 }
 
 /* Light theme — designed separately, not an inversion */
 [data-theme="light"] {
   color-scheme: light;
-  --bg: #f8fafc;
-  --bg-deep: #eef2f7;
+  --bg: #f6f7f9;
+  --bg-deep: #f3f4f8;
   --surface: #ffffff;
   --surface-elevated: #ffffff;
-  --surface-card: #eef2f7;
+  --surface-card: #f3f4f8;
   --line: rgb(15 23 42 / 0.08);
   --line-strong: rgb(15 23 42 / 0.16);
-  --text: #0f172a;
-  --text-muted: #475569;
-  --text-faint: #64748b;
-  --core: #0ea5e9;
-  --core-rgb: 14 165 233;
-  --core-glow: #f59e0b;
-  --core-glow-rgb: 245 158 11;
+  --text: #0a0e24;
+  --text-muted: #4a4d57;
+  --text-faint: #6b6f7b;
+  --core: #4f46e5;
+  --core-rgb: 79 70 229;
+  --core-glow: #f97316;
+  --core-glow-rgb: 249 115 22;
+  --brand-indigo: #4f46e5;
+  --on-core: #ffffff;
   --info: #3b82f6;
   --error: #ef4444;
   --success: #22c55e;
@@ -81,16 +86,35 @@
   --shadow-panel: 0 1px 2px rgb(15 23 42 / 0.06), 0 16px 32px -20px rgb(15 23 42 / 0.25);
 }
 
+/* Cyan & Amber (the original Core palette), kept as an option. */
+:root[data-accent="cyan"],
+[data-accent="cyan"] [data-theme="dark"] {
+  --core: #00dec6;
+  --core-rgb: 0 222 198;
+  --core-glow: #ffb568;
+  --core-glow-rgb: 255 181 104;
+  --on-core: #04130f;
+}
+:root[data-theme="light"][data-accent="cyan"] {
+  --core: #0ea5e9;
+  --core-rgb: 14 165 233;
+  --core-glow: #f59e0b;
+  --core-glow-rgb: 245 158 11;
+  --on-core: #ffffff;
+}
+
 /* M41: Accent colour palettes across Dark, Light, and always-dark Stage scopes. */
 :root[data-accent="aurora"],
 [data-accent="aurora"] [data-theme="dark"] {
   --core: #34d399;
   --core-rgb: 52 211 153;
+  --on-core: #04130f;
   --core-glow: #fb923c;
   --core-glow-rgb: 251 146 60;
 }
 :root[data-theme="light"][data-accent="aurora"] {
   --core: #059669;
+  --on-core: #ffffff;
   --core-rgb: 5 150 105;
   --core-glow: #ea580c;
   --core-glow-rgb: 234 88 12;
@@ -100,11 +124,13 @@
 [data-accent="cobalt"] [data-theme="dark"] {
   --core: #60a5fa;
   --core-rgb: 96 165 250;
+  --on-core: #04130f;
   --core-glow: #fbbf24;
   --core-glow-rgb: 251 191 36;
 }
 :root[data-theme="light"][data-accent="cobalt"] {
   --core: #2563eb;
+  --on-core: #ffffff;
   --core-rgb: 37 99 235;
   --core-glow: #d97706;
   --core-glow-rgb: 217 119 6;
@@ -113,12 +139,14 @@
 :root[data-accent="violet"],
 [data-accent="violet"] [data-theme="dark"] {
   --core: #a78bfa;
+  --on-core: #120a2a;
   --core-rgb: 167 139 250;
   --core-glow: #f472b6;
   --core-glow-rgb: 244 114 182;
 }
 :root[data-theme="light"][data-accent="violet"] {
   --core: #7c3aed;
+  --on-core: #ffffff;
   --core-rgb: 124 58 237;
   --core-glow: #e11d48;
   --core-glow-rgb: 225 29 72;
