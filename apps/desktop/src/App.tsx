@@ -1221,7 +1221,7 @@ function CollabPanel({
     <Panel icon="chat" title="Conversation" meta={meta}>
       {turns.length === 0 ? (
         <div className="empty-state">
-          <div className="duo"><span className="c-core">C</span></div>
+          <div className="core-solo-badge"><span className="c-core">C</span></div>
           {ready ? (
             <>
               <p>Say something below. Core answers with unified reasoning, encrypted memory, and on-device voice.</p>

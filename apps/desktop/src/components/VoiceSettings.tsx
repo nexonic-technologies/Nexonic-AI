@@ -5,16 +5,16 @@ import { pickLocale } from "../lib/listen";
 import { ipc, type ListenStatus, type LocalVoiceProgress, type VoiceOption, type VoiceStatus } from "../lib/ipc";
 
 const LOCAL_FALLBACK_VOICES: VoiceOption[] = [
-  { id: "M4", label: "Armaan · young, calm & gentle" },
-  { id: "M3", label: "Zain · warm & poised" },
-  { id: "M1", label: "Rayan · clear & balanced" },
-  { id: "M5", label: "Ayan · relaxed & soft" },
-  { id: "M2", label: "Omar · steady baritone" },
-  { id: "F1", label: "Noor · young, soft & gentle" },
-  { id: "F3", label: "Alya · warm & graceful" },
-  { id: "F4", label: "Zara · bright & warm" },
-  { id: "F2", label: "Hana · light & calm" },
-  { id: "F5", label: "Maya · poised & gentle" },
+  { id: "M4", label: "Core · young, calm & gentle" },
+  { id: "M3", label: "Warm & poised (M3)" },
+  { id: "M1", label: "Clear & balanced (M1)" },
+  { id: "M5", label: "Relaxed & soft (M5)" },
+  { id: "M2", label: "Steady baritone (M2)" },
+  { id: "F1", label: "Soft & gentle (F1)" },
+  { id: "F3", label: "Warm & graceful (F3)" },
+  { id: "F4", label: "Bright & warm (F4)" },
+  { id: "F2", label: "Light & calm (F2)" },
+  { id: "F5", label: "Poised & gentle (F5)" },
 ];
 
 const ENGINES: { id: VoiceEngine; title: string; note: string }[] = [

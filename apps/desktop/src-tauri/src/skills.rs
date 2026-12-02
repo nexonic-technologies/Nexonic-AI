@@ -5,8 +5,8 @@
 //! from recent conversation turns into a pending approval queue (`skills.pending`).
 //! Nothing activates until the user explicitly approves it (or creates a skill manually),
 //! keeping full user control over `skills.active`. Active skills whose trigger keywords
-//! (or general availability) match the current turn are injected into the responding
-//! companion's system instructions within a strict character budget.
+//! (or general availability) match the current turn are injected into Core's
+//! system instructions within a strict character budget.
 
 use crate::learn::{load_kv, norm_words, store_kv, strip_tag};
 use crate::AppState;
@@ -364,7 +364,7 @@ fn padded_contains(haystack: &str, needle: &str) -> bool {
     hay.contains(&ned)
 }
 
-/// Formats matching enabled skills for the current companion turn within a character budget.
+/// Formats matching enabled skills for the current Core turn within a character budget.
 pub fn prompt_section_for(skills: &[Skill], agent: &str, user_text: &str) -> Option<String> {
     let user_norm = norm_words(user_text);
     let mut scored: Vec<(usize, u64, &Skill)> = skills
@@ -409,7 +409,7 @@ pub fn prompt_section_for(skills: &[Skill], agent: &str, user_text: &str) -> Opt
     })
 }
 
-/// Returns the acquired-skills prompt section for the responding companion turn.
+/// Returns the acquired-skills prompt section for the current Core turn.
 pub fn prompt_section(state: &AppState, agent: &str, user_text: &str) -> Option<String> {
     let skills: Vec<Skill> = state
         .memory
