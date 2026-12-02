@@ -1141,7 +1141,8 @@ mod tests {
     #[test]
     fn history_must_end_with_user() {
         assert!(build_messages("Sharee", &[m(Role::Assistant, "hi")], 1000, None).is_err());
-        let named = build_messages_as("Sharee", "Nova", &[m(Role::User, "hi")], 1000, None).unwrap();
+        let named =
+            build_messages_as("Sharee", "Nova", &[m(Role::User, "hi")], 1000, None).unwrap();
         assert!(named[0].content.starts_with("You are Nova,"));
         assert!(!named[0].content.contains("Sharee"));
     }

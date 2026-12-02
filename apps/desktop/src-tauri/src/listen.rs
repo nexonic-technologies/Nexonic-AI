@@ -168,9 +168,9 @@ fn mic_allowed(state: &AppState) -> Result<(), String> {
         Decision::Denied(_) if p.is_stopped() => {
             Err("Emergency stop is on. Resume in Awareness & System to use the microphone.".into())
         }
-        Decision::Denied(_) => {
-            Err("Microphone is off. Turn it on in Awareness & System to talk to your assistant.".into())
-        }
+        Decision::Denied(_) => Err(
+            "Microphone is off. Turn it on in Awareness & System to talk to your assistant.".into(),
+        ),
     }
 }
 
