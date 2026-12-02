@@ -115,6 +115,22 @@ Rules for new UI:
 - Cards (`.card`, `.tile`, `.stat`) are glass over the field with a crisp top highlight.
 - Pages: 24 px gutter from the rail; header divider; Settings uses profile | wide appearance | stacked background & more.
 
+## Core orb & heartbeat (M53)
+
+The centre of `NeuralCore` is a dotted orb: latitude rings of points (18 / 24 / 30 rings for Minimal / Balanced / Cinematic) on a 0.94-radius sphere inside the ring, upright in its own group, depth-shaded (front dots larger, orange `--core-glow`; back dots smaller, violet `--core`), with a soft additive glow behind it. Its shape follows Sharee's real `PresenceState`:
+
+| State | Orb |
+|---|---|
+| idle / ready | slow turn |
+| listening | soft ripple, stronger with your voice level |
+| thinking | rings sway in a travelling wave, faster turn |
+| speaking | rings breathe with Sharee's voice level |
+| executing / learning | bright spiral sweeps the surface |
+| attention (an action awaits approval) | folds into a cube |
+| offline | dimmed |
+
+Heartbeat: a lub-dub envelope (68 bpm thinking, 78 listening, 84 speaking) whose strength rises while Sharee is engaged in voice or text chat and fades at rest. It scales the ring (2.5%), the orb (7%) and the glow (12%) and feeds the ring's existing `uBeat`. Reduce Motion keeps it at 30%.
+
 ## Motion & Accessibility
 
 - **Core:** tumbling torus of streamlines with counter-orbiting energy bands (`--core` and `--core-glow`), radial spikes, cursor magnetic pull, click ripples, drag-to-spin physics, and audio-coupled heartbeat. Budgets scale across `off`, `minimal`, `balanced`, and `cinematic`.

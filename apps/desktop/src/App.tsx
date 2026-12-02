@@ -482,10 +482,13 @@ export function App() {
     : convo.busy ? "listening"
     : "idle";
   const coreState = stateOf("Sharee");
+  // An action waiting for your approval folds the orb into a cube.
+  const awaitingApproval = convo.turns.some((t) => t.action?.state === "ask");
+  const orbState: PresenceState = awaitingApproval && coreState !== "speaking" ? "attention" : coreState;
   const activeMode = MODES.find((m) => m.id === mode) ?? MODES[0]!;
   const coreFocus = hoverNode ?? node ?? liveTelemetryFocus;
-  // Active voice only (real speech spoken or heard) wakes the core heartbeat;
-  // silent text chat leaves the core in calm resting mode.
+  // Voice drives the ring's energy bands; the core's heartbeat follows
+  // Sharee's state (voice or text chat) inside NeuralCore.
   const coreActivity = speaker.talking || hearing ? 1 : 0;
 
   // A new message (typed, spoken or with context) opens the live layout.
@@ -634,7 +637,7 @@ export function App() {
           <StageBackdrop motion={motion} reduced={reduced} activity={coreActivity} focus={coreFocus} theme={theme} />
           <StageAura reduced={reduced} />
           <div className="core" data-active={coreActivity > 0} data-state={coreState}>
-            <NeuralCore motion={motion} reduced={reduced} activity={coreActivity} focus={coreFocus} />
+            <NeuralCore motion={motion} reduced={reduced} activity={coreActivity} focus={coreFocus} state={orbState} />
             <svg className="links" viewBox="0 0 600 400" preserveAspectRatio="none" aria-hidden="true">
               <circle className="hud-ring" cx="300" cy="200" r="108" />
               {nodes.map((n) => {
