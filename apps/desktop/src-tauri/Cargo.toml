@@ -34,6 +34,10 @@ jiff = "0.2"
 ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-rustls"] }
 unicode-normalization = "0.1"
 
+# Windows Credential Manager / Linux Secret Service for the memory key and API keys.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+keyring = { version = "3", features = ["windows-native", "sync-secret-service", "crypto-rust"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"
 # The bundled model runs on the Mac through llama.cpp + Metal.

@@ -1,8 +1,9 @@
 name: Desktop
 
-# Builds the macOS app (Apple Silicon) on every push and PR, and uploads the
-# ad-hoc-signed .dmg as a workflow artifact. A version tag (v1.2.3), pushed or
-# created with a release on github.com, also publishes that DMG on the release.
+# Builds the macOS app (Apple Silicon, ad-hoc-signed .dmg), the Windows
+# installers (.exe, .msi) and the Linux packages (.deb, .AppImage) on every
+# push and PR, as workflow artifacts. A version tag (v1.2.3), pushed or created
+# with a release on github.com, also publishes all of them on the release.
 on:
   push:
     branches: ["**"]
@@ -117,33 +118,79 @@ jobs:
             target/aarch64-apple-darwin/release/bundle/dmg/SHA256SUMS.txt
           retention-days: 14
 
+  desktop:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows app (x64)
+            os: windows-latest
+            bundles: nsis,msi
+            artifact: nexonic-ai-windows-x64
+          - name: Linux app (x64)
+            os: ubuntu-22.04
+            bundles: deb,appimage
+            artifact: nexonic-ai-linux-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Linux webview, tray and secret-service libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev
+      - run: npm ci --no-audit --no-fund
+      # Cloud brains (your API key) work here; the bundled on-device model is Mac-only for now.
+      - name: Build installers
+        run: npm run tauri -- build --bundles ${{ matrix.bundles }}
+      - name: Collect installers and write checksums
+        shell: bash
+        run: |
+          mkdir -p out
+          find target/release/bundle -type f \( -name '*.exe' -o -name '*.msi' -o -name '*.deb' -o -name '*.AppImage' \) -exec cp {} out/ \;
+          ls -la out
+          test -n "$(ls out)"
+          (cd out && sha256sum * > "SHA256SUMS-${{ runner.os }}.txt" && cat "SHA256SUMS-${{ runner.os }}.txt")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: out/*
+          retention-days: 14
+
   release:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [web, macos]
+    needs: [web, macos, desktop]
     runs-on: ubuntu-latest
     permissions:
       contents: write
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Fetch the DMG built in this run
+      - name: Fetch the Mac, Windows and Linux builds from this run
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh run download "${{ github.run_id }}" -n nexonic-ai-macos-arm64 -D dist
+          gh run download "${{ github.run_id }}" -n nexonic-ai-windows-x64 -D dist
+          gh run download "${{ github.run_id }}" -n nexonic-ai-linux-x64 -D dist
           ls -la dist
-          (cd dist && shasum -a 256 -c SHA256SUMS.txt)
-      # A release made on github.com (which also creates the tag) gets the DMG
-      # attached; otherwise the release is created here.
-      - name: Create the release or attach the DMG
+          (cd dist && shasum -a 256 -c SHA256SUMS.txt && sha256sum -c SHA256SUMS-Windows.txt && sha256sum -c SHA256SUMS-Linux.txt)
+      # A release made on github.com (which also creates the tag) gets the
+      # installers attached; otherwise the release is created here.
+      - name: Create the release or attach the installers
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.dmg dist/SHA256SUMS.txt --clobber
+            gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$TAG" dist/*.dmg dist/SHA256SUMS.txt \
+            gh release create "$TAG" dist/* \
               --title "Nexonic AI $TAG" --notes-file docs/RELEASE_NOTES.md --verify-tag
           fi
