@@ -8,7 +8,7 @@ import { ContextDialogs, ContextTrigger, useContextCapture } from "./components/
 import { ActionChip } from "./components/ActionChip";
 import { useRoutineEvents, useRoutines, type Routine } from "./lib/routines";
 import { CountUp, RollText, SplitText, useCycle } from "./components/MotionText";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type Personalization, type ProactiveAdvice, type VoiceStatus, type BrainStatus, type Capability, type CompletionResult, type MemorySummary, type MemoryView, type PermissionsView, type ProviderStatus, type SystemInfo, type UpdateStatus, type UpdateOffer } from "./lib/ipc";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type Personalization, type ProactiveAdvice, type VoiceStatus, type BrainStatus, type Capability, type CompletionResult, type MemorySummary, type MemoryView, type PermissionsView, type ProviderStatus, type SystemInfo, type UpdateStatus, type UpdateOffer, type ModelProgress } from "./lib/ipc";
 import { contextBrainSummary, type ContextKind, type ContextMenuChoice, type ContextNotice } from "./lib/contextTools";
 import { useConversation, type Turn, type TurnAction } from "./lib/conversation";
 import { usePersisted, useReducedMotion } from "./lib/store";
@@ -1305,12 +1305,20 @@ function IntelligenceModal({
   const run = (p: Promise<BrainStatus | null>) =>
     void p.then((s) => { if (s) { onStatus(s); setError(null); } }).catch((e) => setError(String(e)));
   const local = status?.local;
+  const [dl, setDl] = useState<ModelProgress | null>(null);
+  const download = () => {
+    setDl({ stage: "downloading", doneBytes: 0, totalBytes: local?.sizeBytes ?? 0 });
+    void ipc.brainDownloadLocal(setDl)
+      .then((s) => { if (s) onStatus(s); setError(null); })
+      .catch((e) => setError(String(e)))
+      .finally(() => setDl(null));
+  };
   const localNote = !status
     ? "Open the desktop app to manage models."
     : !local?.supported
-      ? "Runs on Apple Silicon Macs."
+      ? "Not available on this computer."
       : !local.installed
-        ? "Not included in this build (development build). Release builds ship it inside the app."
+        ? "Not downloaded yet. Download it once to think offline, with nothing leaving this computer."
         : local.loaded
           ? `Loaded · ${local.contextTokens?.toLocaleString() ?? "—"} token memory`
           : "Installed · loads on the first message (about a second)";
@@ -1330,10 +1338,21 @@ function IntelligenceModal({
           <input type="radio" name="brain" checked={status?.active === "local"} disabled={!status}
             onChange={() => run(ipc.brainSetActive("local"))} />
           <div>
-            <b>On this Mac · {local?.name ?? "Qwen3.5 2B"}</b>
-            <small>Offline and private: nothing leaves your Mac. {local ? `${fmtGB(local.sizeBytes)} · ${local.licence}` : ""}{sys ? ` · ${formatBytes(sys.memoryBytes)} memory` : ""}</small>
+            <b>On this computer · {local?.name ?? "Qwen3.5 2B"}</b>
+            <small>Offline and private: nothing leaves this computer. {local ? `${fmtGB(local.sizeBytes)} · ${local.licence}` : ""}{sys ? ` · ${formatBytes(sys.memoryBytes)} memory` : ""}</small>
             <small className={local?.installed && local.supported ? "ok" : "warn"}>{localNote}</small>
-            {local?.embeddings && <small className="ok">Memory recall by meaning: on this Mac ({"multilingual-E5-small"})</small>}
+            {status && local?.supported && !local.installed && (dl ? (
+              <div className="model-dl" role="progressbar" aria-label="Downloading the on-device model" aria-valuemin={0} aria-valuemax={100}
+                aria-valuenow={dl.totalBytes ? Math.round((dl.doneBytes / dl.totalBytes) * 100) : 0}>
+                <i style={{ width: `${dl.totalBytes ? Math.max(3, Math.round((dl.doneBytes / dl.totalBytes) * 100)) : 3}%` }} />
+                <small>{dl.stage === "verifying" ? "Checking the download…" : `${fmtGB(dl.doneBytes)} of ${fmtGB(dl.totalBytes)}`}</small>
+              </div>
+            ) : (
+              <button type="button" className="primary-btn model-dl-btn" onClick={(e) => { e.preventDefault(); download(); }}>
+                Download ({local ? fmtGB(local.sizeBytes) : "1.3 GB"})
+              </button>
+            ))}
+            {local?.embeddings && <small className="ok">Memory recall by meaning: on this computer ({"multilingual-E5-small"})</small>}
           </div>
         </label>
 

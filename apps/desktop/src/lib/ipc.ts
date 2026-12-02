@@ -286,6 +286,13 @@ export interface BrainProvider {
   hasKey: boolean;
 }
 
+/** Download progress for the on-device model (Windows, Linux, development builds). */
+export interface ModelProgress {
+  stage: "downloading" | "verifying" | "ready";
+  doneBytes: number;
+  totalBytes: number;
+}
+
 export interface BrainStatus {
   /** "local" or a provider id. */
   active: string;
@@ -554,6 +561,12 @@ export const ipc = {
     return call<VoiceStatus>("voice_setup_local", { onEvent: channel });
   },
   voiceRemoveLocal: () => call<VoiceStatus>("voice_remove_local"),
+  /** Downloads and verifies the on-device model, then returns the brain status. */
+  brainDownloadLocal: (onEvent: (e: ModelProgress) => void) => {
+    const channel = new Channel<ModelProgress>();
+    channel.onmessage = onEvent;
+    return call<BrainStatus>("brain_download_local", { onEvent: channel });
+  },
   /** One sentence as WAV (on-device) or MP3 (cloud) audio from the chosen engine. */
   voiceSay: (engine: string, voice: string, agent: string, text: string, speed: number) =>
     call<ArrayBuffer>("voice_say", { engine, voice, agent, text, speed }),

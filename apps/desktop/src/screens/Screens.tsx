@@ -782,7 +782,7 @@ function ProactiveCard({ ctx }: { ctx: ScreenCtx }) {
       } else if (res.status === "no_context") {
         setNote("Add a Today's Focus task, a routine, or turn on learning first.");
       } else if (res.status === "no_brain") {
-        setNote("The brain on this Mac is busy or not installed right now.");
+        setNote("The on-device brain is busy or not downloaded yet.");
       }
     }).catch((e) => setErr(String(e))).finally(() => setChecking(false));
   };
