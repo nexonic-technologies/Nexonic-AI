@@ -4,6 +4,11 @@
 
 Sharee is now the one and only Nexonic AI assistant, with a redesigned, interactive interface in the Nexonic Technologies brand. macOS (Apple Silicon) build.
 
+### A new heart for Sharee (M53)
+- **Dotted orb at the centre of the core:** rings of light that turn slowly at rest, sway while Sharee thinks, ripple while you talk, pulse with Sharee's voice, sweep a spiral while she works, and fold into a cube when an action needs your approval.
+- **Heartbeat:** the whole core (ring, orb and glow) beats while you talk or chat with Sharee, faster while she speaks, and settles when the conversation does.
+- **Cleaner stage:** the name badge is gone; Sharee is the only assistant, so the core speaks for itself.
+
 ### Nexonic Brand Theme & Living Background (M52)
 - **On brand:** the default look now matches Nexonic Technologies: deep navy, indigo→violet actions and signal-orange highlights, in both Dark and Light. Prefer the old look? Pick **Cyan & Amber** in Settings → Appearance.
 - **A background that responds to you:** every page sits on a quiet network of synapses that light up around your cursor, ripple when you click, and carry orange signals between nodes.

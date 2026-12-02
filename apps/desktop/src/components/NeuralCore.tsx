@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
-import type { MotionLevel } from "@nexonic/design-system";
+import type { MotionLevel, PresenceState } from "@nexonic/design-system";
 import { levels } from "../lib/levels";
 
 /**
@@ -34,9 +34,10 @@ const NODE_ORDER = ["Reasoning", "Perception", "Memory", "Planning", "Learning",
 
 const BUDGET: Record<MotionLevel, { lines: number; seg: number; spikes: number; dust: number; nucleus: number }> = {
   off: { lines: 0, seg: 0, spikes: 0, dust: 0, nucleus: 0 },
-  minimal: { lines: 260, seg: 48, spikes: 500, dust: 600, nucleus: 2600 },
-  balanced: { lines: 620, seg: 64, spikes: 1100, dust: 1500, nucleus: 6400 },
-  cinematic: { lines: 1100, seg: 80, spikes: 1800, dust: 2600, nucleus: 10000 },
+  // nucleus = latitude rings of the dotted orb in the middle
+  minimal: { lines: 260, seg: 48, spikes: 500, dust: 600, nucleus: 18 },
+  balanced: { lines: 620, seg: 64, spikes: 1100, dust: 1500, nucleus: 24 },
+  cinematic: { lines: 1100, seg: 80, spikes: 1800, dust: 2600, nucleus: 30 },
 };
 
 const R = 1.72; // major radius
@@ -47,17 +48,22 @@ export function NeuralCore({
   motion = "balanced",
   reduced = false,
   focus = null,
+  state = "idle",
 }: {
   activity?: number;
   motion?: MotionLevel;
   reduced?: boolean;
   focus?: string | null;
+  /** Sharee's real presence state: shapes the orb and drives the heartbeat. */
+  state?: PresenceState;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const activityRef = useRef(activity);
   const focusRef = useRef<string | null>(focus);
+  const stateRef = useRef<PresenceState>(state);
   activityRef.current = activity;
   focusRef.current = focus;
+  stateRef.current = state;
 
   useEffect(() => {
     const el = host.current;
@@ -107,6 +113,16 @@ export function NeuralCore({
       uFocusK: { value: 0 },
       // Real-time voice heartbeat driven strictly by live audio levels (0 in rest/text chat).
       uBeat: { value: 0 },
+      // Heartbeat (lub-dub) while Sharee is engaged: listening, thinking, speaking or acting.
+      uHeart: { value: 0 },
+      // Orb state mix (smoothed): thinking, speaking, listening, working, cube morph, dim.
+      uThink: { value: 0 },
+      uSpeak: { value: 0 },
+      uListen: { value: 0 },
+      uWork: { value: 0 },
+      uMorph: { value: 0 },
+      uDim: { value: 0 },
+      uVoice: { value: 0 },
       uVoiceMix: { value: new THREE.Vector3(0, 0, 0) },
     };
 
@@ -346,53 +362,95 @@ export function NeuralCore({
     });
     rig.add(new THREE.Points(dustGeo, dustMat));
 
-    // ---------- Nucleus: a living sphere of particles fills the centre ----------
-    const nCount = B.nucleus;
-    const nSeed = new Float32Array(nCount * 4);
-    for (let i = 0; i < nCount; i++) {
-      // fibonacci sphere directions, radius biased toward the shell
-      const k = i + 0.5;
-      const phi = Math.acos(1 - (2 * k) / nCount);
-      const th = Math.PI * (1 + Math.sqrt(5)) * k;
-      nSeed.set([th, phi, Math.pow(Math.random(), 0.45), Math.random()], i * 4);
+    // ---------- Orb: a dotted sphere in the middle (rings of dots, depth-shaded) ----------
+    // Sits upright in its own group (not the tumbling ring) and changes shape
+    // with Sharee's real state; folds into a cube while an action awaits approval.
+    const ORB = 0.94; // orb radius, well inside the ring's hole (R - r = 1.16)
+    const rings = B.nucleus;
+    const dirs: number[] = [];
+    const cube: number[] = [];
+    const ring: number[] = [];
+    for (let i = 0; i < rings; i++) {
+      const phi = (Math.PI * (i + 0.5)) / rings;
+      const count = Math.max(4, Math.round(rings * 2 * Math.sin(phi) * 0.95));
+      for (let j = 0; j < count; j++) {
+        const th = (Math.PI * 2 * (j + (i % 2) * 0.5)) / count;
+        const x = Math.sin(phi) * Math.cos(th), y = Math.cos(phi), z = Math.sin(phi) * Math.sin(th);
+        dirs.push(x, y, z);
+        const m = Math.max(Math.abs(x), Math.abs(y), Math.abs(z));
+        cube.push((x / m) * 0.74, (y / m) * 0.74, (z / m) * 0.74);
+        ring.push(phi / Math.PI, th);
+      }
     }
-    const nucGeo = new THREE.BufferGeometry();
-    nucGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(nCount * 3), 3));
-    nucGeo.setAttribute("aSeed", new THREE.BufferAttribute(nSeed, 4));
-    const nucMat = new THREE.ShaderMaterial({
+    const orbGeo = new THREE.BufferGeometry();
+    orbGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(dirs), 3));
+    orbGeo.setAttribute("aCube", new THREE.BufferAttribute(new Float32Array(cube), 3));
+    orbGeo.setAttribute("aRing", new THREE.BufferAttribute(new Float32Array(ring), 2));
+    const orbMat = new THREE.ShaderMaterial({
       uniforms: shared,
       transparent: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
       vertexShader: /* glsl */ `
-        ${bandGLSL}
-        uniform float uPixel;
-        attribute vec4 aSeed;
+        uniform float uTime, uPixel, uHeart, uThink, uSpeak, uListen, uWork, uMorph, uDim, uVoice;
+        uniform vec3 uCore, uCoreGlow;
+        attribute vec3 aCube; attribute vec2 aRing;
         varying vec3 vCol; varying float vA;
         void main(){
-          float t = uTime * (0.12 + aSeed.w * 0.18) * (1.0 + uActivity * 1.4 + uBeat * 1.1);
-          float th = aSeed.x + t;
-          float ph = aSeed.y + sin(t * 0.7 + aSeed.w * 6.28) * 0.35;
-          float rad = ${(R - r * 1.05).toFixed(2)} * (0.18 + 0.82 * aSeed.z) * (1.0 + 0.06 * sin(uTime * 1.3 + aSeed.w * 20.0) + uBeat * 0.32);
-          vec3 p = rad * vec3(sin(ph) * cos(th), sin(ph) * sin(th), cos(ph) * 0.55);
-          // flowing streams: particles drift along slow swirling currents
-          p.xy += 0.08 * vec2(sin(p.y * 3.0 + uTime * 0.8), cos(p.x * 3.0 - uTime * 0.7));
-          float g;
-          p += field(p, g) * 1.2;
-          float pth = atan(p.y, p.x);
-          vec2 b = bands(pth);
-          float core = 1.0 - aSeed.z;
-          vCol = mix(tint(b, pth), vec3(0.85, 0.92, 1.0), core * 0.35) + vec3(0.3, 0.4, 0.55) * g + vec3(0.24, 0.32, 0.5) * uBeat;
-          vA = (0.42 + 0.5 * (b.x + b.y) * aSeed.z + 0.7 * core * core + uFocusK * 0.25 + 0.65 * uBeat + g) * (0.45 + aSeed.w * 0.65);
+          vec3 d = position;
+          float ph = aRing.x * 3.14159265;
+          // thinking: each latitude ring sways around the axis in a travelling wave
+          float sway = sin(uTime * 2.4 - ph * 5.0) * 0.42 * uThink;
+          float cs = cos(sway), sn = sin(sway);
+          d = vec3(d.x * cs - d.z * sn, d.y, d.x * sn + d.z * cs);
+          // speaking: rings breathe with Sharee's voice; listening: a soft ripple with yours
+          float rad = 1.0
+            + uHeart * 0.09
+            + uSpeak * (0.03 + uVoice * 0.11) * sin(ph * 9.0 - uTime * 7.0)
+            + uListen * (0.025 + uVoice * 0.08) * sin(aRing.y * 6.0 + uTime * 3.2);
+          vec3 p = mix(d * rad, aCube * (1.0 + uHeart * 0.05), smoothstep(0.0, 1.0, uMorph)) * ${ORB.toFixed(2)};
+          // working: a bright spiral sweeps over the surface
+          float spiral = sin(ph * 7.0 + aRing.y * 2.0 - uTime * 3.4);
+          float hi = smoothstep(0.55, 1.0, spiral) * uWork;
+          vec3 wn = normalize(mat3(modelMatrix) * d);
+          float front = clamp(wn.z * 0.5 + 0.5, 0.0, 1.0);
+          float f2 = front * front;
+          vCol = mix(uCore * 0.85, uCoreGlow, smoothstep(0.15, 0.85, front));
+          vCol += vec3(1.0, 0.92, 0.82) * pow(front, 6.0) * 0.28 + uCoreGlow * (hi * 0.6 + uHeart * 0.25);
+          vA = (0.22 + 0.78 * pow(front, 1.2) + hi * 0.4) * (1.0 - uDim * 0.55);
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
-          gl_PointSize = (1.2 + aSeed.w * 2.2 + core * 1.8 + uBeat * 2.1) * uPixel * (7.4 / -mv.z);
+          gl_PointSize = (1.7 + 4.4 * f2 + hi * 2.6 + uHeart * 1.8) * uPixel * (7.4 / -mv.z);
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
         varying vec3 vCol; varying float vA;
-        void main(){ float d = length(gl_PointCoord - 0.5); gl_FragColor = vec4(vCol, vA * smoothstep(0.5, 0.0, d)); }`,
+        void main(){
+          float d = length(gl_PointCoord - 0.5);
+          gl_FragColor = vec4(vCol, vA * smoothstep(0.5, 0.36, d));
+        }`,
     });
-    rig.add(new THREE.Points(nucGeo, nucMat));
+    const orb = new THREE.Group();
+    orb.add(new THREE.Points(orbGeo, orbMat));
+    // soft glow behind the orb; it swells with each heartbeat
+    const glowGeo = new THREE.PlaneGeometry(ORB * 5, ORB * 5);
+    const glowMat = new THREE.ShaderMaterial({
+      uniforms: shared,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uCoreGlow, uCore; uniform float uHeart, uDim, uThink, uSpeak;
+        varying vec2 vUv;
+        void main(){
+          float r = length(vUv - 0.5) * 2.0;
+          float g = exp(-r * r * 6.0) * (0.34 + 0.42 * uHeart + 0.1 * (uThink + uSpeak)) * (1.0 - uDim * 0.6);
+          gl_FragColor = vec4(mix(uCore, uCoreGlow, 0.65) * g, g);
+        }`,
+    });
+    const glow = new THREE.Mesh(glowGeo, glowMat);
+    glow.position.z = -0.6;
+    scene.add(glow);
+    scene.add(orb);
 
     const resize = () => {
       const { width, height } = el.getBoundingClientRect();
@@ -503,6 +561,9 @@ export function NeuralCore({
     const onVis = () => { visible = document.visibilityState === "visible"; last = performance.now(); };
     document.addEventListener("visibilitychange", onVis);
     let band = 1.2;
+    let heartPhase = 0;
+    let heartAmp = 0;
+    let orbSpin = 0;
     let voiceEnv = 0;
     const focusColor = new THREE.Color();
     const voiceTarget = new THREE.Vector3();
@@ -524,7 +585,28 @@ export function NeuralCore({
       voiceEnv += (rawVoice - voiceEnv) * voiceRate;
       if (voiceEnv < 0.002 && rawVoice === 0) voiceEnv = 0;
       const beat = voiceEnv > 0 ? Math.pow(voiceEnv, 0.72) : 0;
-      shared.uBeat.value = reduced ? beat * 0.35 : beat;
+
+      // Orb shape follows Sharee's real state (smoothed).
+      const st = stateRef.current;
+      const ease = Math.min(dt * 3, 1);
+      const to = (u: { value: number }, v: number) => { u.value += (v - u.value) * ease; };
+      to(shared.uThink, st === "thinking" ? 1 : 0);
+      to(shared.uSpeak, st === "speaking" ? 1 : 0);
+      to(shared.uListen, st === "listening" ? 1 : 0);
+      to(shared.uWork, st === "executing" || st === "learning" ? 1 : 0);
+      to(shared.uMorph, st === "attention" ? 1 : 0);
+      to(shared.uDim, st === "offline" ? 1 : 0);
+      shared.uVoice.value = voiceEnv;
+
+      // Heartbeat (lub-dub) for the whole core while you talk or chat with Sharee.
+      const engaged = st === "listening" || st === "thinking" || st === "speaking" || st === "executing" || st === "attention" || voiceEnv > 0.02;
+      const bpm = st === "speaking" ? 84 : st === "listening" ? 78 : 68;
+      heartPhase = (heartPhase + dt * (bpm / 60)) % 1;
+      heartAmp += ((engaged ? 0.6 + 0.4 * voiceEnv : 0) - heartAmp) * Math.min(dt * 2.2, 1);
+      const pd = (c: number, w: number) => { const x = Math.min(Math.abs(heartPhase - c), 1 - Math.abs(heartPhase - c)); return Math.exp(-((x / w) ** 2)); };
+      const heart = heartAmp * (pd(0, 0.045) + 0.55 * pd(0.2, 0.05)) * (reduced ? 0.3 : 1);
+      shared.uHeart.value = heart;
+      shared.uBeat.value = Math.max(reduced ? beat * 0.35 : beat, heart * 0.5);
       shared.uVoiceMix.value.lerp(voiceTarget.set(rawC, 0, rawU), Math.min(1, dt * 16));
       if (rawVoice === 0 && shared.uVoiceMix.value.lengthSq() < 1e-4) shared.uVoiceMix.value.set(0, 0, 0);
 
@@ -575,6 +657,12 @@ export function NeuralCore({
       rig.rotation.x = -0.32 + Math.sin(t * 0.11) * 0.1 + lean.y * 0.18 + spin.x;
       rig.rotation.y = 0.18 + Math.sin(t * 0.07) * 0.14 + lean.x * 0.24 + spin.y;
       rig.rotation.z = t * 0.035;
+      rig.scale.setScalar(1 + heart * 0.025);
+      // orb: upright, turning on its own axis (faster while thinking), leaning with the cursor and drag
+      orbSpin += dt * (0.32 + shared.uThink.value * 0.6 + shared.uWork.value * 0.4) * (reduced ? 0.2 : 1);
+      orb.rotation.set(-0.18 + lean.y * 0.12 + spin.x * 0.6, orbSpin + lean.x * 0.2 + spin.y * 0.6, Math.sin(t * 0.2) * 0.04);
+      orb.scale.setScalar(1 + heart * 0.07);
+      glow.scale.setScalar(1 + heart * 0.12);
       renderer.render(scene, camera);
     };
     raf = requestAnimationFrame(frame);
@@ -590,8 +678,8 @@ export function NeuralCore({
       window.removeEventListener("pointercancel", onUp);
       document.documentElement.removeEventListener("pointerleave", onLeave);
       document.removeEventListener("visibilitychange", onVis);
-      [lineGeo, spikeGeo, dustGeo, nucGeo].forEach((g) => g.dispose());
-      [lineMat, spikeMat, dustMat, nucMat].forEach((m) => m.dispose());
+      [lineGeo, spikeGeo, dustGeo, orbGeo, glowGeo].forEach((g) => g.dispose());
+      [lineMat, spikeMat, dustMat, orbMat, glowMat].forEach((m) => m.dispose());
       renderer.dispose();
       renderer.domElement.remove();
     };
