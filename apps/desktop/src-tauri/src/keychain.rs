@@ -146,9 +146,16 @@ pub fn load_provider_key(provider: &str) -> Result<Option<Zeroizing<String>>, St
 
 #[cfg(not(target_os = "macos"))]
 pub fn load_provider_key(provider: &str) -> Result<Option<Zeroizing<String>>, String> {
-    match entry(&provider_account(provider))?.get_password() {
+    // No secret-storage service (e.g. a minimal Linux desktop) reads as
+    // "no key saved"; saving a key still reports the problem clearly.
+    let Ok(e) = entry(&provider_account(provider)) else {
+        return Ok(None);
+    };
+    match e.get_password() {
         Ok(k) => Ok(Some(Zeroizing::new(k))),
-        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(keyring::Error::NoEntry)
+        | Err(keyring::Error::PlatformFailure(_))
+        | Err(keyring::Error::NoStorageAccess(_)) => Ok(None),
         Err(err) => Err(format!(
             "failed to read provider key from secret storage: {err}"
         )),
