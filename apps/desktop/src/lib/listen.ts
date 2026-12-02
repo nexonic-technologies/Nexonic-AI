@@ -1,4 +1,4 @@
-/** Talking to Core: speech is recognised on this Mac by the
+/** Talking to Sharee: speech is recognised on this Mac by the
  *  listening helper (Apple's Speech framework, on-device only). Listening runs
  *  only while the user has the microphone on; audio is never kept. */
 
@@ -47,7 +47,7 @@ export function useListening(opts: {
   const refresh = useCallback(async () => {
     const s: ListenStatus | null = inDesktop()
       ? await ipc.listenStatus().catch(() => null)
-      : { available: false, reason: "Talking to Core works in the desktop app.", speech: "", microphone: "", locales: [], preferred: [] };
+      : { available: false, reason: "Talking to Sharee works in the desktop app.", speech: "", microphone: "", locales: [], preferred: [] };
     setStatus(s);
     return s;
   }, []);
@@ -73,7 +73,7 @@ export function useListening(opts: {
     if (active.current) return;
     setError(null);
     if (!inDesktop()) {
-      setError("Talking to Core works in the desktop app.");
+      setError("Talking to Sharee works in the desktop app.");
       return;
     }
     const s = status ?? (await refresh());

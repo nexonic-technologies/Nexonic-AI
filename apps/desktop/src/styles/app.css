@@ -28,7 +28,7 @@ button:disabled { cursor: default; }
   background:
     radial-gradient(1100px 600px at 32% 32%, rgb(var(--core-rgb) / 0.06), transparent 70%),
     radial-gradient(1100px 600px at 84% 32%, rgb(var(--core-glow-rgb) / 0.06), transparent 70%),
-    linear-gradient(180deg, #10151c, var(--bg) 40%);
+    linear-gradient(180deg, #0d1230, var(--bg) 40%);
 }
 [data-theme="light"] .app { background: radial-gradient(1100px 600px at 32% 32%, rgb(var(--core-rgb) / 0.08), transparent 70%), radial-gradient(1100px 600px at 84% 32%, rgb(var(--core-glow-rgb) / 0.08), transparent 70%), var(--bg); }
 .titlebar { position: absolute; inset: 0 0 auto 0; height: 26px; z-index: 30; }
@@ -97,8 +97,8 @@ button:disabled { cursor: default; }
 .dune {
   position: absolute; left: 0; right: 0; bottom: 120px; height: 200px; pointer-events: none; opacity: 0.7;
   background:
-    radial-gradient(120% 60% at 30% 100%, #1a2230 0 45%, transparent 46%),
-    radial-gradient(90% 50% at 85% 100%, #141b26 0 48%, transparent 49%),
+    radial-gradient(120% 60% at 30% 100%, #141a3a 0 45%, transparent 46%),
+    radial-gradient(90% 50% at 85% 100%, #10152f 0 48%, transparent 49%),
     linear-gradient(180deg, transparent, rgb(var(--core-rgb) / 0.04));
   mask-image: linear-gradient(180deg, transparent, #000 40%, #000 80%, transparent);
 }
@@ -111,7 +111,7 @@ button:disabled { cursor: default; }
 [data-theme="light"] .sys-card { background: var(--surface); box-shadow: var(--shadow-panel); }
 .sys-card .chip {
   display: grid; place-items: center; width: 56px; height: 52px; border-radius: 10px; flex: none;
-  background: linear-gradient(160deg, #2b3340, #12171f); border: 1px solid var(--line-strong);
+  background: linear-gradient(160deg, #262d55, #0f1328); border: 1px solid var(--line-strong);
   font: 600 17px/1 var(--font-display); color: #e8edf4; grid-auto-flow: column;
 }
 .apple::before { content: "\F8FF"; font-family: -apple-system, "SF Pro Text", sans-serif; margin-right: 2px; }
@@ -179,7 +179,7 @@ button:disabled { cursor: default; }
 .who-id { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
 .who-id .dot { margin-right: 0; flex: none; width: 6px; height: 6px; }
 .agent-name { --ink: #fff; display: block; font: 600 13.5px/1 var(--font-display); letter-spacing: 0.14em; color: var(--ink); }
-[data-theme="light"] .agent-name { --ink: #0f172a; }
+[data-theme="light"] .agent-name { --ink: #0a0e24; }
 .agent-status {
   display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px;
   font: 500 10.5px/1 var(--font-sans); color: rgb(var(--rgb)); background: rgb(var(--rgb) / 0.12);
@@ -288,7 +288,7 @@ button:disabled { cursor: default; }
 .tasks li { display: flex; align-items: center; gap: 10px; padding: 7px 2px; border-bottom: 1px solid var(--line); font: 400 13.5px/1.35 var(--font-sans); }
 .tasks label { flex: 1; display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .tasks input { appearance: none; flex: none; width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid var(--text-faint); display: grid; place-items: center; }
-.tasks input:checked { background: #22d3c5; border-color: #22d3c5; }
+.tasks input:checked { background: var(--core); border-color: var(--core); }
 .tasks input:checked::after { content: ""; width: 8px; height: 4px; border: 2px solid #fff; border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px, -1px); }
 .add { display: flex; gap: 8px; margin-top: auto; min-width: 0; }
 .add input { flex: 1; min-width: 0; width: 0; height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: rgb(0 0 0 / 0.2); user-select: text; }
@@ -812,16 +812,16 @@ html[data-theme="light"] .stage .modes { margin-bottom: var(--sp-2); }
   position: relative; flex: none; display: inline-flex; align-items: center; gap: 9px;
   height: 46px; padding: 0 20px; border-radius: 999px; cursor: pointer;
   font: 600 14px/1 var(--font-sans); color: #ffffff;
-  background: linear-gradient(135deg, rgb(var(--core-rgb) / 0.22), rgb(var(--core-glow-rgb) / 0.22)), radial-gradient(circle at 30% 25%, #192231, #0b0f14);
+  background: linear-gradient(135deg, rgb(var(--core-rgb) / 0.22), rgb(var(--core-glow-rgb) / 0.22)), radial-gradient(circle at 30% 25%, #1d2346, #0a0e24);
   border: 1px solid rgb(var(--core-glow-rgb) / 0.65);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 0 24px -8px rgb(var(--core-glow-rgb) / 0.65);
   transition: transform var(--dur-base) var(--spring), box-shadow var(--dur-base), border-color var(--dur-base);
 }
 [data-theme="light"] .voice-hero-btn {
   color: #ffffff;
-  background: linear-gradient(135deg, #0ea5e9, #f59e0b);
-  border-color: rgb(14 165 233 / 0.55);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 10px 24px -10px rgb(14 165 233 / 0.55);
+  background: linear-gradient(135deg, var(--core), color-mix(in srgb, var(--core) 45%, var(--core-glow)));
+  border-color: rgb(var(--core-rgb) / 0.55);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 10px 24px -10px rgb(var(--core-rgb) / 0.55);
 }
 .voice-hero-btn:hover { transform: translateY(-1px) scale(1.02); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25), 0 0 32px -6px rgb(var(--core-rgb) / 0.75); }
 .voice-hero-btn[data-state="listening"], .voice-hero-btn[data-state="starting"], .voice-hero-btn[data-state="finishing"] {
@@ -866,7 +866,7 @@ html[data-theme="light"] .stage .modes { margin-bottom: var(--sp-2); }
 /* ---------- Start / Stop Nexonic AI ---------- */
 .session-btn {
   flex: none; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 14px; border-radius: 999px;
-  font: 600 13.5px/1 var(--font-sans); letter-spacing: -0.005em; color: #04130f;
+  font: 600 13.5px/1 var(--font-sans); letter-spacing: -0.005em; color: var(--on-core, #04130f);
   background: linear-gradient(135deg, var(--core), color-mix(in srgb, var(--core) 60%, var(--core-glow)));
   box-shadow: 0 6px 20px -8px rgb(var(--core-rgb) / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.35);
   transition: transform 260ms var(--spring), box-shadow var(--dur-base), background var(--dur-base), color var(--dur-base);

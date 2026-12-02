@@ -15,7 +15,7 @@ import { SCREENS, screenInfo, type Mode, type Screen } from "./meta";
 import "./screens.css";
 
 export { SCREENS, screenInfo, type Mode, type Screen };
-type Agent = "Core";
+type Agent = "Sharee";
 
 export interface ScreenCtx {
   go: (s: Screen) => void;
@@ -136,7 +136,7 @@ const PERSONA = {
   colour: "core",
 };
 
-function CoreEmblem({ size = 84 }: { size?: number }) {
+function ShareeEmblem({ size = 84 }: { size?: number }) {
   return (
     <div className="core-emblem" style={{ width: size, height: size }} aria-hidden="true">
       <span className="core-emblem-ring" />
@@ -148,19 +148,19 @@ function CoreEmblem({ size = 84 }: { size?: number }) {
 
 /* ------------------------------------------------------------- screens */
 
-function CoreScreen({ ctx }: { ctx: ScreenCtx }) {
+function ShareeScreen({ ctx }: { ctx: ScreenCtx }) {
   const all = useAllMemories();
-  const own = (all ?? []).filter((m) => m.domain === "core");
+  const own = (all ?? []).filter((m) => m.domain === "sharee");
   const shared = (all ?? []).filter((m) => m.domain === "collective");
-  const said = ctx.turns.filter((t) => t.who === "Core" && t.text.trim());
+  const said = ctx.turns.filter((t) => t.who === "Sharee" && t.text.trim());
   const engine = ctx.voicePrefs.engine;
   const voiceReady = !!ctx.voiceStatus?.[engine].available;
   return (
-    <Page id="core" actions={<button className="primary-btn" onClick={() => ctx.talkTo("Core")}><Icon name="mic" size={14} />Talk to Core</button>}>
+    <Page id="sharee" actions={<button className="primary-btn" onClick={() => ctx.talkTo("Sharee")}><Icon name="mic" size={14} />Talk to Sharee</button>}>
       <div className={`agent-hero ${PERSONA.colour}`}>
-        <div className="agent-face agent-face-core"><CoreEmblem size={148} /></div>
+        <div className="agent-face agent-face-core"><ShareeEmblem size={148} /></div>
         <div className="agent-info">
-          <h3>CORE</h3>
+          <h3>SHAREE</h3>
           <p className="lead">{PERSONA.role}</p>
           <div className="chips">{PERSONA.traits.map((t) => <span key={t} className="chip-tag">{t}</span>)}</div>
           <p className="muted">{PERSONA.speaks}</p>
@@ -172,18 +172,18 @@ function CoreScreen({ ctx }: { ctx: ScreenCtx }) {
         </div>
       </div>
       <div className="page-grid">
-        <Card title="Core's private memory" icon="memory" meta={all === null ? "…" : `${own.length} notes`}>
+        <Card title="Sharee's private memory" icon="memory" meta={all === null ? "…" : `${own.length} notes`}>
           {own.length === 0
-            ? <p className="muted">{inDesktop() ? "Nothing yet. Core keeps private notes of replies when \"Remember conversations\" is on." : "Memories live in the Mac app."}</p>
+            ? <p className="muted">{inDesktop() ? "Nothing yet. Sharee keeps private notes of replies when \"Remember conversations\" is on." : "Memories live in the Mac app."}</p>
             : <ul className="list">{own.slice(0, 6).map((m) => <li key={m.id}><span>{m.text}</span><small>{ago(m.createdAt)}</small></li>)}</ul>}
           <button className="link" onClick={() => ctx.go("memory")}>Open Memory Studio</button>
         </Card>
         <Card title="Shared memory" icon="layers" meta={all === null ? "…" : `${shared.length} notes`}>
-          <p className="muted">What you share goes into collective encrypted memory, while Core's own replies stay separated under Core's private domain.</p>
+          <p className="muted">What you share goes into collective encrypted memory, while Sharee's own replies stay separated under Sharee's private domain.</p>
         </Card>
         <Card title="In this session" icon="chat" meta={`${said.length} ${said.length === 1 ? "reply" : "replies"}`}>
           {said.length === 0
-            ? <p className="muted">Core hasn't replied yet this session.</p>
+            ? <p className="muted">Sharee hasn't replied yet this session.</p>
             : <blockquote>{said[said.length - 1]!.text}</blockquote>}
         </Card>
       </div>
@@ -230,7 +230,7 @@ function MemoryScreen({ ctx }: { ctx: ScreenCtx }) {
       <div className="stats">
         <Stat label="Stored" value={ctx.memoryInfo?.userVisible ?? "—"} />
         <Stat label="Shared" value={all ? count("collective") : "—"} />
-        <Stat label="Core" value={all ? count("core") : "—"} />
+        <Stat label="Sharee" value={all ? count("sharee") : "—"} />
         <Stat label="Storage" value={ctx.memoryInfo ? (ctx.memoryInfo.encrypted ? "Encrypted" : "Temporary") : "—"} note={ctx.memoryInfo?.persistent ? "SQLite, key in Keychain" : undefined} />
       </div>
       <div className="embed">{ctx.memoryReview}</div>
@@ -247,16 +247,16 @@ function CollectiveScreen({ ctx }: { ctx: ScreenCtx }) {
     { name: "Memory", icon: "memory", state: ctx.memoryInfo?.encrypted ? "live" : "partial", text: `${ctx.memoryInfo?.userVisible ?? 0} notes, encrypted on this Mac; recall by meaning.` },
     { name: "Planning", icon: "target", state: "partial", text: "Today's Focus and scheduled routines guide proactive check-ins when allowed." },
     { name: "Learning", icon: "evolution", state: granted("AutomaticMemoryLearning") || granted("AutomaticSkillAcquisition") ? "live" : "partial", text: "Notes lasting facts, proposes skills & styles, and folds older memories locally." },
-    { name: "Action", icon: "play", state: granted("ComputerAutomation") ? "live" : "off", text: granted("ComputerAutomation") ? "Opens apps, websites, files and folders, types text, presses keys and clicks when asked; Core confirms every step first." : "Computer automation is off. Turn it on in Computer Control to let Core act with your confirmation." },
+    { name: "Action", icon: "play", state: granted("ComputerAutomation") ? "live" : "off", text: granted("ComputerAutomation") ? "Opens apps, websites, files and folders, types text, presses keys and clicks when asked; Sharee confirms every step first." : "Computer automation is off. Turn it on in Computer Control to let Sharee act with your confirmation." },
   ];
   return (
     <Page id="collective">
       <div className="page-grid">
-        <Card title="How Core operates" icon="spark" wide>
+        <Card title="How Sharee operates" icon="spark" wide>
           <ol className="steps">
-            <li><b>Unified autonomous reasoning.</b> Every message, context snapshot, and routine runs through Core directly.</li>
-            <li><b>Encrypted private &amp; shared memory.</b> Shared facts and Core's private working notes stay stored cleanly on your Mac.</li>
-            <li><b>Semantic recall &amp; skills.</b> Core retrieves relevant context by meaning and follows any custom skills you approve.</li>
+            <li><b>Unified autonomous reasoning.</b> Every message, context snapshot, and routine runs through Sharee directly.</li>
+            <li><b>Encrypted private &amp; shared memory.</b> Shared facts and Sharee's private working notes stay stored cleanly on your Mac.</li>
+            <li><b>Semantic recall &amp; skills.</b> Sharee retrieves relevant context by meaning and follows any custom skills you approve.</li>
             <li><b>Confirmed desktop actions.</b> Computer Control workflows pause for your explicit confirmation on every step.</li>
           </ol>
         </Card>
@@ -294,7 +294,7 @@ function LearnedCard({ ctx }: { ctx: ScreenCtx }) {
     setItems(l ?? []);
     if (!id) setSugs([]);
     setSugNote("");
-  }).then(() => ctx.log("evolution", id ? "Forgot one thing Core learned" : "Forgot everything Core learned"));
+  }).then(() => ctx.log("evolution", id ? "Forgot one thing Sharee learned" : "Forgot everything Sharee learned"));
   const accept = (s: LearnedSuggestion) => {
     setSugNote("");
     void ipc.learnedAcceptSuggestion(s.id).then((rest) => {
@@ -313,19 +313,19 @@ function LearnedCard({ ctx }: { ctx: ScreenCtx }) {
   };
   return (
     <>
-      <Card title="What Core learned about you" icon="evolution" meta={<Tag kind={on ? "live" : "off"}>{on ? "Learning" : "Off"}</Tag>} wide>
+      <Card title="What Sharee learned about you" icon="evolution" meta={<Tag kind={on ? "live" : "off"}>{on ? "Learning" : "Off"}</Tag>} wide>
         <label className="inline-switch">Learn from our conversations (on this Mac)
           <Toggle on={on} disabled={!ctx.perms || ctx.perms.stopped} onChange={(v) => set("AutomaticMemoryLearning", v)} label="Learn from our conversations" />
         </label>
-        <p className="muted small">Every few messages, the brain on this Mac notes lasting things you said about yourself: preferences, routines, goals, people and places. Nothing leaves your Mac for this. Core uses what is listed here; delete anything you don't want Core to know.</p>
+        <p className="muted small">Every few messages, the brain on this Mac notes lasting things you said about yourself: preferences, routines, goals, people and places. Nothing leaves your Mac for this. Sharee uses what is listed here; delete anything you don't want Sharee to know.</p>
         {items === null ? null : items.length === 0
-          ? <p className="muted">{inDesktop() ? (on ? "Nothing yet. Talk with Core for a while." : "Nothing learned. Turn learning on to start.") : "This list lives in the Mac app."}</p>
+          ? <p className="muted">{inDesktop() ? (on ? "Nothing yet. Talk with Sharee for a while." : "Nothing learned. Turn learning on to start.") : "This list lives in the Mac app."}</p>
           : <>
               <ul className="list learned-list">{[...items].reverse().map((l) => (
                 <li key={l.id}><span>{l.text}</span><small>{ago(l.at)}</small>
                   <button className="icon-btn" aria-label={`Forget: ${l.text}`} onClick={() => forget(l.id)}><Icon name="x" size={12} /></button></li>
               ))}</ul>
-              <button className="link" onClick={() => forget()}>Forget everything Core learned</button>
+              <button className="link" onClick={() => forget()}>Forget everything Sharee learned</button>
             </>}
       </Card>
       <Card title="Suggested routines & style" icon="target" meta={<Tag kind={sugs && sugs.length > 0 ? "live" : "off"}>{sugs ? `${sugs.length} pending` : "—"}</Tag>} wide>
@@ -423,7 +423,7 @@ function SkillsCard({ ctx }: { ctx: ScreenCtx }) {
       setErr("Custom skills save to your encrypted Mac vault in the desktop app.");
       return;
     }
-    void ipc.skillsCreate("Core", name, triggers, steps).then((s) => {
+    void ipc.skillsCreate("Sharee", name, triggers, steps).then((s) => {
       if (s) setSkills(s);
       const msg = `Saved skill "${name.trim()}".`;
       setName("");
@@ -443,7 +443,7 @@ function SkillsCard({ ctx }: { ctx: ScreenCtx }) {
       <label className="inline-switch">Suggest reusable skills automatically (on this Mac)
         <Toggle on={on} disabled={!ctx.perms || ctx.perms.stopped} onChange={(v) => set("AutomaticSkillAcquisition", v)} label="Suggest reusable skills automatically" />
       </label>
-      <p className="muted small">Every few messages, the brain on this Mac can propose a repeatable workflow or domain skill you taught Core. Proposals wait here until you approve them, or you can teach a skill manually.</p>
+      <p className="muted small">Every few messages, the brain on this Mac can propose a repeatable workflow or domain skill you taught Sharee. Proposals wait here until you approve them, or you can teach a skill manually.</p>
 
       {pending.length > 0 && (
         <>
@@ -451,7 +451,7 @@ function SkillsCard({ ctx }: { ctx: ScreenCtx }) {
           <ul className="list suggestion-list">
             {[...pending].reverse().map((p) => (
               <li key={p.id}>
-                <Tag kind="partial">Core</Tag>
+                <Tag kind="partial">Sharee</Tag>
                 <div className="sug-copy">
                   <b>{p.name}</b>
                   <small>{p.steps}{p.triggers.length > 0 ? ` · triggers: ${p.triggers.join(", ")}` : " · general"}</small>
@@ -478,7 +478,7 @@ function SkillsCard({ ctx }: { ctx: ScreenCtx }) {
           <input className="field" value={triggers} onChange={(e) => setTriggers(e.target.value)} maxLength={120}
             placeholder="Trigger keywords, comma-separated (leave blank for general)" aria-label="Trigger keywords" />
           <textarea className="field skill-steps" value={steps} onChange={(e) => setSteps(e.target.value)} maxLength={320}
-            placeholder="Concise steps Core should follow when this skill applies…" aria-label="Skill steps" />
+            placeholder="Concise steps Sharee should follow when this skill applies…" aria-label="Skill steps" />
           <div className="row-actions">
             <button className="primary-btn" type="submit" disabled={name.trim().length < 3 || steps.trim().length < 10}>Save skill</button>
           </div>
@@ -486,7 +486,7 @@ function SkillsCard({ ctx }: { ctx: ScreenCtx }) {
       )}
 
       {skills === null ? null : active.length === 0
-        ? <p className="muted">{inDesktop() ? (on ? "No active skills yet. Talk with Core or click Teach a skill." : "No active skills yet. Turn Skill acquisition on above or teach one manually.") : "Acquired skills live in your Mac vault in the desktop app."}</p>
+        ? <p className="muted">{inDesktop() ? (on ? "No active skills yet. Talk with Sharee or click Teach a skill." : "No active skills yet. Turn Skill acquisition on above or teach one manually.") : "Acquired skills live in your Mac vault in the desktop app."}</p>
         : (
           <ul className="routine-list skill-list">
             {[...active].reverse().map((s) => (
@@ -494,7 +494,7 @@ function SkillsCard({ ctx }: { ctx: ScreenCtx }) {
                 <Icon name="spark" size={15} />
                 <div>
                   <b>{s.name}</b>
-                  <small>Core · {s.triggers.length > 0 ? `triggers: ${s.triggers.join(", ")}` : "general"} · {s.steps}</small>
+                  <small>Sharee · {s.triggers.length > 0 ? `triggers: ${s.triggers.join(", ")}` : "general"} · {s.steps}</small>
                 </div>
                 <Tag kind={s.source === "learned" ? "live" : "partial"}>{s.source === "learned" ? "Learned" : "Custom"}</Tag>
                 <Toggle on={s.enabled} onChange={(v) => toggle(s.id, v)} label={`${s.name} enabled`} />
@@ -675,7 +675,7 @@ function EvolutionScreen({ ctx }: { ctx: ScreenCtx }) {
         <FineTuneCard ctx={ctx} />
         <Card title="Learning today" icon="evolution" meta={<Tag kind="live">Active</Tag>} wide>
           <ul className="checks">
-            <li><Icon name="check" size={14} />Remember what you ask Core to ("remember that …"), always.</li>
+            <li><Icon name="check" size={14} />Remember what you ask Sharee to ("remember that …"), always.</li>
             <li><Icon name="check" size={14} />Remember conversations when you turn it on ({ctx.memConsent ? "on" : "off now"}).</li>
             <li><Icon name="check" size={14} />Recall by meaning, not just matching words (on this Mac).</li>
             <li><Icon name="check" size={14} />Fold old notes into a few short ones once an area passes 60 notes (brain on this Mac only).</li>
@@ -714,10 +714,10 @@ function RoutineForm({ onAdd }: { onAdd: (r: Routine) => void }) {
     <form className="routine-form" onSubmit={(e) => { e.preventDefault(); add(); }}>
       <div className="seg" role="radiogroup" aria-label="Kind">
         <button type="button" role="radio" aria-checked={kind === "remind"} className={kind === "remind" ? "on" : ""} onClick={() => setKind("remind")}>Remind me</button>
-        <button type="button" role="radio" aria-checked={kind === "ask"} className={kind === "ask" ? "on" : ""} onClick={() => setKind("ask")}>Ask Core</button>
+        <button type="button" role="radio" aria-checked={kind === "ask"} className={kind === "ask" ? "on" : ""} onClick={() => setKind("ask")}>Ask Sharee</button>
       </div>
       <input className="field" value={text} onChange={(e) => setText(e.target.value)} maxLength={300}
-        placeholder={kind === "remind" ? "e.g. Drink water and stretch" : "e.g. Plan my day from Today's Focus"} aria-label={kind === "remind" ? "Reminder" : "Message to Core"} />
+        placeholder={kind === "remind" ? "e.g. Drink water and stretch" : "e.g. Plan my day from Today's Focus"} aria-label={kind === "remind" ? "Reminder" : "Message to Sharee"} />
       <div className="routine-when">
         <input className="field" type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Time" />
         <select className="field" value={repeat} onChange={(e) => setRepeat(e.target.value as Repeat)} aria-label="Repeat">
@@ -765,7 +765,7 @@ function ProactiveCard({ ctx }: { ctx: ScreenCtx }) {
       return;
     }
     if (!on) {
-      setErr("Turn on Background reasoning above first so Core can check in.");
+      setErr("Turn on Background reasoning above first so Sharee can check in.");
       return;
     }
     setChecking(true);
@@ -814,13 +814,13 @@ function ProactiveCard({ ctx }: { ctx: ScreenCtx }) {
         </button>
       </div>
       {state === null ? null : items.length === 0
-        ? <p className="muted">{inDesktop() ? (on ? "No proactive notes yet. Core checks in quietly on your Mac every 30 minutes when Focus items or routines exist." : "Turn on Background reasoning above to receive occasional helpful nudges about Today's Focus and routines.") : "Proactive check-ins and background notes run on your Mac in the desktop app."}</p>
+        ? <p className="muted">{inDesktop() ? (on ? "No proactive notes yet. Sharee checks in quietly on your Mac every 30 minutes when Focus items or routines exist." : "Turn on Background reasoning above to receive occasional helpful nudges about Today's Focus and routines.") : "Proactive check-ins and background notes run on your Mac in the desktop app."}</p>
         : (
           <>
             <ul className="list suggestion-list">
               {[...items].reverse().map((a) => (
                 <li key={a.id}>
-                  <Tag kind="partial">Core</Tag>
+                  <Tag kind="partial">Sharee</Tag>
                   <div className="sug-copy">
                     <b>{a.title}</b>
                     <small>{a.body}</small>
@@ -828,8 +828,8 @@ function ProactiveCard({ ctx }: { ctx: ScreenCtx }) {
                   </div>
                   <button className="primary-btn" onClick={() => {
                     void ipc.proactiveMarkSeen(a.id);
-                    ctx.talkTo("Core", `"${a.title}"`);
-                  }}>Ask Core</button>
+                    ctx.talkTo("Sharee", `"${a.title}"`);
+                  }}>Ask Sharee</button>
                   <button className="icon-btn" aria-label={`Dismiss: ${a.title}`} onClick={() => dismiss(a.id, a.title)}><Icon name="x" size={12} /></button>
                 </li>
               ))}
@@ -854,11 +854,11 @@ function ActivityScreen({ ctx }: { ctx: ScreenCtx }) {
         <Card title="Reminders & routines" icon="bell" meta={list === null ? "…" : <Tag kind="live">{list.filter((r) => r.enabled).length} on</Tag>} wide>
           <RoutineForm onAdd={(r) => ctx.updateRoutines((l) => [...l, r])} />
           {sorted.length === 0
-            ? <p className="muted">No reminders yet. A reminder is said by Core at its time (or shown, without a voice); a routine sends your message to Core, e.g. "Plan my day".</p>
+            ? <p className="muted">No reminders yet. A reminder is said by Sharee at its time (or shown, without a voice); a routine sends your message to Sharee, e.g. "Plan my day".</p>
             : <ul className="routine-list">{sorted.map((r) => (
                 <li key={r.id} className={r.enabled ? "" : "off"}>
                   <Icon name={r.kind === "remind" ? "bell" : "chat"} size={15} />
-                  <div><b>{r.text}</b><small>{r.kind === "remind" ? "Reminder" : "Ask Core"} · {describeRoutine(r)}{r.lastRun ? ` · last ${r.lastRun}` : ""}</small></div>
+                  <div><b>{r.text}</b><small>{r.kind === "remind" ? "Reminder" : "Ask Sharee"} · {describeRoutine(r)}{r.lastRun ? ` · last ${r.lastRun}` : ""}</small></div>
                   <button className="secondary" onClick={() => ctx.runRoutine(r)} title="Run it now">Run now</button>
                   <Toggle on={r.enabled} onChange={(v) => ctx.updateRoutines((l) => l.map((x) => (x.id === r.id ? { ...x, enabled: v, lastRun: v ? undefined : x.lastRun } : x)))} label={`${r.text} on`} />
                   <button className="icon-btn" aria-label={`Delete ${r.text}`} onClick={() => ctx.updateRoutines((l) => l.filter((x) => x.id !== r.id))}><Icon name="x" size={13} /></button>
@@ -1012,7 +1012,7 @@ function WorkflowsCard({ ctx, on }: { ctx: ScreenCtx; on: boolean }) {
       )}
 
       {presets === null ? null : presets.length === 0
-        ? (!open && <p className="muted" style={{ marginTop: 10 }}>{inDesktop() ? "No saved workflows yet. Click New workflow or ask Core in chat for a multi-step action." : "Saved workflows live in your Mac vault; click New workflow to try the builder."}</p>)
+        ? (!open && <p className="muted" style={{ marginTop: 10 }}>{inDesktop() ? "No saved workflows yet. Click New workflow or ask Sharee in chat for a multi-step action." : "Saved workflows live in your Mac vault; click New workflow to try the builder."}</p>)
         : (
           <ul className="list suggestion-list" style={{ marginTop: 10 }}>
             {[...presets].reverse().map((w) => (
@@ -1078,8 +1078,8 @@ function ComputerScreen({ ctx }: { ctx: ScreenCtx }) {
       <div className="page-grid">
         <Card title="Open on your Mac" icon="computer" meta={<Tag kind={on ? "live" : "off"}>{on ? "Active" : "Off"}</Tag>} wide>
           <p className="muted">{on
-            ? "Open apps, websites and folders from here, or just ask Core: \"open Safari\", \"type my address\", \"press cmd+s\", \"click Send\". Core asks you first, every time, and nothing happens until you press the button. Typing, keys and clicks go to the app you were using (macOS asks once to allow Accessibility)."
-            : "Turn on Computer automation to open apps, websites, files and folders from here or by asking Core. Only installed apps, http(s) links and places inside your home folder can be opened."}</p>
+            ? "Open apps, websites and folders from here, or just ask Sharee: \"open Safari\", \"type my address\", \"press cmd+s\", \"click Send\". Sharee asks you first, every time, and nothing happens until you press the button. Typing, keys and clicks go to the app you were using (macOS asks once to allow Accessibility)."
+            : "Turn on Computer automation to open apps, websites, files and folders from here or by asking Sharee. Only installed apps, http(s) links and places inside your home folder can be opened."}</p>
           <div className="open-grid">
             <div>
               <h4 className="section-h">Apps</h4>
@@ -1200,7 +1200,7 @@ function PrivacyScreen({ ctx }: { ctx: ScreenCtx }) {
         <Card title="Your data" icon="memory" wide>
           <ul className="checks">
             <li><Icon name="check" size={14} />Memories are encrypted on this Mac (XChaCha20-Poly1305); the key is in your Keychain.</li>
-            <li><Icon name="check" size={14} />Core's private working notes stay separated from shared memory.</li>
+            <li><Icon name="check" size={14} />Sharee's private working notes stay separated from shared memory.</li>
             <li><Icon name="check" size={14} />Conversations are remembered only with "Remember conversations" on ({ctx.memConsent ? "on" : "off"}).</li>
             <li><Icon name="check" size={14} />API keys live in the macOS Keychain, never in files.</li>
             <li><Icon name="check" size={14} />Screen, file and camera text is sent only after you see it, and never saved to memory.</li>
@@ -1220,8 +1220,8 @@ function AmbientScreen({ ctx }: { ctx: ScreenCtx }) {
   return (
     <Page id="ambient" actions={<button className="primary-btn" disabled={!inDesktop()} onClick={() => void ipc.ambientToggle()}><Icon name="layers" size={14} />Show ambient window</button>}>
       <div className="page-grid">
-        <Card title="Core beside your work" icon="layers" meta={<Tag kind={inDesktop() ? "live" : "partial"}>{inDesktop() ? "Active" : "Mac app"}</Tag>} wide>
-          <p>A small floating window that stays above your other apps. Type or talk to Core without leaving what you're doing.</p>
+        <Card title="Sharee beside your work" icon="layers" meta={<Tag kind={inDesktop() ? "live" : "partial"}>{inDesktop() ? "Active" : "Mac app"}</Tag>} wide>
+          <p>A small floating window that stays above your other apps. Type or talk to Sharee without leaving what you're doing.</p>
           <div className="kbd-row">{keys.map((k) => <kbd key={k}>{k}</kbd>)}<span className="muted">shows or hides it from any app · Esc hides it</span></div>
           {shortcut === false && inDesktop() && <p className="chat-error">The shortcut is taken by another app (often Spotlight or an input-source switch). Use the button above, or change that app's shortcut in System Settings → Keyboard → Keyboard Shortcuts.</p>}
           <ul className="checks">
@@ -1257,16 +1257,16 @@ function Seg<T extends string>({ label, value, options, onChange }: { label: str
 }
 
 function PersonalityScreen({ ctx }: { ctx: ScreenCtx }) {
-  const [styles, setStyles] = useState<{ Core: Style } | null>(null);
-  const [saved, setSaved] = useState<{ Core: Style } | null>(null);
+  const [styles, setStyles] = useState<{ Sharee: Style } | null>(null);
+  const [saved, setSaved] = useState<{ Sharee: Style } | null>(null);
   const [state, setState] = useState<"idle" | "saved" | "error">("idle");
   useEffect(() => {
-    const blank = { Core: { ...STYLE_DEFAULT } };
+    const blank = { Sharee: { ...STYLE_DEFAULT } };
     const load = () => {
       if (!inDesktop()) { setStyles(blank); setSaved(blank); return; }
       void ipc.kvGet(STYLE_KEY).then((raw) => {
         let v = blank;
-        try { if (raw) { const p = JSON.parse(raw) as Partial<Record<Agent, Partial<Style>>>; v = { Core: { ...STYLE_DEFAULT, ...p.Core } }; } } catch { /* start fresh */ }
+        try { if (raw) { const p = JSON.parse(raw) as Partial<Record<"Sharee" | "Core", Partial<Style>>>; v = { Sharee: { ...STYLE_DEFAULT, ...(p.Sharee ?? p.Core) } }; } } catch { /* start fresh */ }
         setStyles(v); setSaved(v);
       });
     };
@@ -1280,23 +1280,23 @@ function PersonalityScreen({ ctx }: { ctx: ScreenCtx }) {
     return () => { gone = true; stop?.(); };
   }, []);
   const dirty = !!styles && JSON.stringify(styles) !== JSON.stringify(saved);
-  const edit = (p: Partial<Style>) => { setState("idle"); setStyles((s) => (s ? { Core: { ...s.Core, ...p } } : s)); };
+  const edit = (p: Partial<Style>) => { setState("idle"); setStyles((s) => (s ? { Sharee: { ...s.Sharee, ...p } } : s)); };
   const save = () => {
     if (!styles) return;
     if (!inDesktop()) { setSaved(styles); setState("saved"); return; }
-    ipc.kvSet(STYLE_KEY, JSON.stringify(styles)).then(() => { setSaved(styles); setState("saved"); ctx.log("target", "Changed how Core speaks"); }).catch(() => setState("error"));
+    ipc.kvSet(STYLE_KEY, JSON.stringify(styles)).then(() => { setSaved(styles); setState("saved"); ctx.log("target", "Changed how Sharee speaks"); }).catch(() => setState("error"));
   };
-  const st = styles?.Core ?? STYLE_DEFAULT;
+  const st = styles?.Sharee ?? STYLE_DEFAULT;
   return (
     <Page id="personality" actions={<>
       {state === "saved" && !dirty && <span className="ok small">Saved · used from the next reply</span>}
       {state === "error" && <span className="chat-error">Could not save</span>}
-      <button className="secondary" disabled={!styles} onClick={() => { setStyles({ Core: { ...STYLE_DEFAULT } }); setState("idle"); }}>Reset</button>
+      <button className="secondary" disabled={!styles} onClick={() => { setStyles({ Sharee: { ...STYLE_DEFAULT } }); setState("idle"); }}>Reset</button>
       <button className="primary-btn" disabled={!dirty} onClick={save}><Icon name="check" size={13} />Save</button>
     </>}>
       <div className="page-grid">
-        <Card title="Core" icon="spark" className={`persona ${PERSONA.colour}`} wide>
-          <div className="persona-top"><div className="persona-face persona-face-core"><CoreEmblem size={64} /></div><p className="lead">{PERSONA.role}</p></div>
+        <Card title="Sharee" icon="spark" className={`persona ${PERSONA.colour}`} wide>
+          <div className="persona-top"><div className="persona-face persona-face-core"><ShareeEmblem size={64} /></div><p className="lead">{PERSONA.role}</p></div>
           <div className="chips">{PERSONA.traits.map((t) => <span key={t} className="chip-tag">{t}</span>)}</div>
           <div className="style-grid" aria-disabled={!styles}>
             <Seg label="Tone" value={st.formality} onChange={(v) => edit({ formality: v })} options={[["casual", "Casual"], ["balanced", "Balanced"], ["formal", "Formal"]]} />
@@ -1309,10 +1309,10 @@ function PersonalityScreen({ ctx }: { ctx: ScreenCtx }) {
               <small className="muted">{st.notes.length}/400</small>
             </label>
           </div>
-          <button className="link" onClick={() => ctx.go("core")}>Open Core Studio</button>
+          <button className="link" onClick={() => ctx.go("sharee")}>Open Sharee Studio</button>
         </Card>
         <Card title="Style storage" icon="shield" wide>
-          <p className="muted small">These choices are added to Core's instructions and kept encrypted on this Mac. Core's core safety guardrails always remain active.</p>
+          <p className="muted small">These choices are added to Sharee's instructions and kept encrypted on this Mac. Sharee's core safety guardrails always remain active.</p>
         </Card>
       </div>
     </Page>
@@ -1342,7 +1342,8 @@ function BackgroundCard() {
 }
 
 const PALETTES: { id: AccentPalette; label: string; dark: [string, string]; light: [string, string] }[] = [
-  { id: "classic", label: "Classic Cyan & Amber", dark: ["#00dec6", "#ffb568"], light: ["#0ea5e9", "#f59e0b"] },
+  { id: "classic", label: "Nexonic Violet & Orange", dark: ["#8b5cf6", "#f97316"], light: ["#4f46e5", "#f97316"] },
+  { id: "cyan", label: "Cyan & Amber", dark: ["#00dec6", "#ffb568"], light: ["#0ea5e9", "#f59e0b"] },
   { id: "aurora", label: "Aurora Emerald & Coral", dark: ["#34d399", "#fb923c"], light: ["#059669", "#ea580c"] },
   { id: "cobalt", label: "Cobalt Blue & Gold", dark: ["#60a5fa", "#fbbf24"], light: ["#2563eb", "#d97706"] },
   { id: "violet", label: "Violet & Rose", dark: ["#a78bfa", "#f472b6"], light: ["#7c3aed", "#e11d48"] },
@@ -1434,7 +1435,7 @@ function SettingsScreen({ ctx }: { ctx: ScreenCtx }) {
                   maxLength={40}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="How Core addresses you"
+                  placeholder="How Sharee addresses you"
                 />
               </label>
               <label className="profile-field">
@@ -1467,7 +1468,7 @@ function SettingsScreen({ ctx }: { ctx: ScreenCtx }) {
             </div>
             {error && <p className="skill-err">{error}</p>}
           </form>
-          <p className="muted small">Stored encrypted on this Mac. Core addresses you by name when set.</p>
+          <p className="muted small">Stored encrypted on this Mac. Sharee addresses you by name when set.</p>
         </Card>
         <Card title="Appearance & motion" icon={ctx.theme === "dark" ? "moon" : "sun"}>
           <label className="inline-switch">Dark theme<Toggle on={ctx.theme === "dark"} onChange={ctx.onTheme} label="Dark theme" /></label>
@@ -1527,17 +1528,17 @@ function OnboardingScreen({ ctx }: { ctx: ScreenCtx }) {
   const { granted } = usePerm(ctx);
   const steps: { title: string; text: string; done: boolean; go: () => void; action: string }[] = [
     { title: "Choose a brain", text: "The free brain on this Mac works offline; OpenRouter free models or your own keys add cloud brains.", done: !!ctx.brain?.ready, go: () => ctx.go("intelligence"), action: "Intelligence" },
-    { title: "Give Core a voice", text: "Download the compact offline human voice pack (~404 MB) or add an ElevenLabs or OpenAI key in Voice Studio.", done: !!ctx.voiceStatus?.[ctx.voicePrefs.engine].available, go: () => ctx.go("voice"), action: "Voice Studio" },
-    { title: "Let Core hear you", text: "Turn on the microphone; speech is recognised on this Mac only.", done: granted("Microphone"), go: () => ctx.go("awareness"), action: "Awareness" },
-    { title: "Remember conversations", text: "Optional: Core keeps what you talk about, encrypted on this Mac.", done: !!ctx.memConsent, go: () => ctx.go("memory"), action: "Memory Studio" },
-    { title: "Customise Core's style", text: "Optional: tune tone, humour, reply length, and English/Urdu phrasing.", done: granted("AutomaticMemoryLearning"), go: () => ctx.go("personality"), action: "Personality" },
+    { title: "Give Sharee a voice", text: "Download the compact offline human voice pack (~404 MB) or add an ElevenLabs or OpenAI key in Voice Studio.", done: !!ctx.voiceStatus?.[ctx.voicePrefs.engine].available, go: () => ctx.go("voice"), action: "Voice Studio" },
+    { title: "Let Sharee hear you", text: "Turn on the microphone; speech is recognised on this Mac only.", done: granted("Microphone"), go: () => ctx.go("awareness"), action: "Awareness" },
+    { title: "Remember conversations", text: "Optional: Sharee keeps what you talk about, encrypted on this Mac.", done: !!ctx.memConsent, go: () => ctx.go("memory"), action: "Memory Studio" },
+    { title: "Customise Sharee's style", text: "Optional: tune tone, humour, reply length, and English/Urdu phrasing.", done: granted("AutomaticMemoryLearning"), go: () => ctx.go("personality"), action: "Personality" },
   ];
   const done = steps.filter((s) => s.done).length;
   return (
     <Page id="onboarding" actions={<button className="primary-btn" onClick={ctx.goLive}><Icon name="play" size={13} />Start Nexonic AI</button>}>
       <div className="welcome">
         <div className="welcome-ring" style={{ ["--p" as string]: done / steps.length }}><b>{done}/{steps.length}</b><small>set up</small></div>
-        <div><h3>Welcome to Nexonic AI</h3><p className="muted">Core — autonomous on-device intelligence built around you. A few steps and everything is ready.</p></div>
+        <div><h3>Welcome to Nexonic AI</h3><p className="muted">Sharee — autonomous on-device intelligence built around you. A few steps and everything is ready.</p></div>
       </div>
       <ol className="onboard">
         {steps.map((s) => (
@@ -1561,7 +1562,7 @@ const DEFAULT_LICENSING: LicensingStatus = {
   account: { organization: "", email: "" },
   seats: 1,
   features: [
-    { id: "local-core", label: "Core agent, Qwen3.5 2B & E5 semantic recall (local)", unlocked: true },
+    { id: "local-core", label: "Sharee agent, Qwen3.5 2B & E5 semantic recall (local)", unlocked: true },
     { id: "privacy-vault", label: "Encrypted SQLite memory & macOS Keychain storage", unlocked: true },
     { id: "multimodal-tools", label: "Voice, awareness, Ambient & Computer Control workflows", unlocked: true },
     { id: "commercial-rights", label: "Commercial deployment licence (non-AGPL exemption)", unlocked: false },
@@ -1816,7 +1817,7 @@ function LicensingScreen({ ctx }: { ctx: ScreenCtx }) {
 export function ScreenView({ screen, ctx }: { screen: Screen; ctx: ScreenCtx }) {
   const body = useMemo(() => screen, [screen]);
   switch (body) {
-    case "core": return <CoreScreen ctx={ctx} />;
+    case "sharee": return <ShareeScreen ctx={ctx} />;
     case "hub": return <HubScreen ctx={ctx} />;
     case "memory": return <MemoryScreen ctx={ctx} />;
     case "collective": return <CollectiveScreen ctx={ctx} />;

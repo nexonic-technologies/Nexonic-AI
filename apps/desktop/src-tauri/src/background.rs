@@ -125,7 +125,7 @@ fn tick(app: &AppHandle) {
     };
     for r in &run {
         let (title, body) = if r.kind == "ask" {
-            ("Core", format!("Your routine: {}", r.text))
+            ("Sharee", format!("Your routine: {}", r.text))
         } else {
             ("Reminder", r.text.clone())
         };

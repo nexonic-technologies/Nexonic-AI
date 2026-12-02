@@ -393,7 +393,10 @@ mod tests {
         let reply = engine
             .chat(
                 vec![
-                    Message::new(Role::System, "You are Core. Answer in two short sentences."),
+                    Message::new(
+                        Role::System,
+                        "You are Sharee. Answer in two short sentences.",
+                    ),
                     Message::new(
                         Role::User,
                         "What is the capital of France, and one thing it is famous for?",

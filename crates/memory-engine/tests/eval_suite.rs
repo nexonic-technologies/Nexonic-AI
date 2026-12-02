@@ -34,7 +34,7 @@ fn eval_memory_throughput_isolation_and_vector_precision() {
 
         // Writing confidential data directly to Collective must be rejected immediately
         let mut blocked_excl = BTreeSet::new();
-        blocked_excl.insert(AgentId::Core);
+        blocked_excl.insert(AgentId::Sharee);
         if mem.remember(NewMemory {
             domain: Domain::Collective,
             kind: Kind::Semantic,
@@ -49,14 +49,14 @@ fn eval_memory_throughput_isolation_and_vector_precision() {
 
         for i in 0..60usize {
             let domain = if i % 2 == 0 {
-                Domain::Private(AgentId::Core)
+                Domain::Private(AgentId::Sharee)
             } else {
                 Domain::Collective
             };
             let mut excl = BTreeSet::new();
-            let confidential = domain == Domain::Private(AgentId::Core) && i % 6 == 0;
+            let confidential = domain == Domain::Private(AgentId::Sharee) && i % 6 == 0;
             if confidential {
-                excl.insert(AgentId::Core);
+                excl.insert(AgentId::Sharee);
             }
             let id = mem
                 .remember(NewMemory {
@@ -75,10 +75,10 @@ fn eval_memory_throughput_isolation_and_vector_precision() {
             ids.push((confidential, domain, id));
         }
 
-        // Adversarial confidentiality & isolation checks for single Core agent
+        // Adversarial confidentiality & isolation checks for single Sharee agent
         for (confidential, domain, id) in &ids {
-            if matches!(domain, Domain::Private(AgentId::Core)) && *confidential {
-                if mem.get(Reader::Agent(AgentId::Core), *id) != Err(MemoryError::Forbidden) {
+            if matches!(domain, Domain::Private(AgentId::Sharee)) && *confidential {
+                if mem.get(Reader::Agent(AgentId::Sharee), *id) != Err(MemoryError::Forbidden) {
                     leaks += 1;
                 }
                 if mem.share(Reader::User, *id) != Err(MemoryError::ConfidentialityConflict) {

@@ -1,36 +1,40 @@
 # Design system
 
-Product branding is **Nexonic AI** across all surfaces, centered around **Core** as the single autonomous intelligence agent.
+Product branding is **Nexonic AI** across all surfaces, centered around **Sharee** as the single autonomous intelligence agent.
+
+## Brand
+
+The default palette (`classic`) follows the Nexonic Technologies website (nexonictechnologies.com): deep navy grounds, an indigo→violet gradient (the hexagon mark), and signal orange for live highlights, signals and focus. The original Cyan & Amber palette remains selectable as `cyan`.
 
 ## Color — dark theme
 
 | Token | Value | Use |
 |---|---|---|
-| `bg.primary` | `#0B0F14` | App background |
-| `surface` | `#111827` | Sidebar, panels |
-| `surface.elevated` | `#1E293B` | Raised panels, popovers |
-| `surface.card` | `#2A3342` | Cards, list rows |
-| `core` (`--core`) | `#00DEC6` | Primary Core cyan / turquoise accent, selection, waveform |
-| `coreGlow` (`--core-glow`) | `#FFB568` | Secondary Core amber / copper orbital harmonic & focus glow |
-| `info` | `#3B82F6` | Informational |
-| `error` | `#EF4444` | Errors |
-| `success` | `#10B981` | Active / online / completed |
-| `intelligence` | `#A78BFA` | Core intelligence, learning, AI brand |
+| `bg` | `#0A0E24` | App background (brand navy) |
+| `bg-deep` | `#07091A` | Deepest wells |
+| `surface` | `#0F1328` | Sidebar, panels |
+| `surface-elevated` | `#161B3A` | Raised panels, popovers |
+| `surface-card` | `#1D2346` | Cards, list rows |
+| `brand-indigo` | `#4F46E5` | Start of primary gradients, logo |
+| `core` (`--core`) | `#8B5CF6` | Primary accent: selection, links, active states |
+| `coreGlow` (`--core-glow`) | `#F97316` | Signal orange: live signals, focus glow, highlights |
+| `on-core` | `#FFFFFF` | Text on accent buttons |
+| `info` / `error` / `success` | `#3B82F6` / `#EF4444` / `#10B981` | Status |
+| `intelligence` | `#A78BFA` | Intelligence, learning |
 
 ## Color — light theme (designed separately, not an inversion)
 
 | Token | Value |
 |---|---|
-| `bg.primary` | `#F8FAFC` |
+| `bg` | `#F6F7F9` |
 | `surface` | `#FFFFFF` |
-| `surface.card` | `#EEF2F7` |
-| `border` | `#E2E8F0` |
-| `core` (`--core`) | `#0EA5E9` |
-| `coreGlow` (`--core-glow`) | `#F59E0B` |
-| `info` | `#3B82F6` |
-| `error` | `#EF4444` |
+| `surface-card` | `#F3F4F8` |
+| `text` / `text-muted` | `#0A0E24` / `#4A4D57` |
+| `core` | `#4F46E5` |
+| `coreGlow` | `#F97316` |
 | `success` | `#22C55E` |
-| `intelligence` | `#8B5CF6` |
+
+Alternate palettes: `cyan` (Cyan & Amber), `aurora` (Emerald & Coral), `cobalt` (Cobalt & Gold), `violet` (Violet & Rose). Each sets `--core`, `--core-glow`, their `-rgb` twins and `--on-core`.
 
 ## Typography
 
@@ -48,7 +52,7 @@ Three OFL families, one system:
 | Agent title | Sora 600 34px, +0.16em, uppercase |
 | Window title | Sora 500 18px |
 | Panel title | Sora 500 15.5px, −0.012em |
-| Core pill label | Sora 600 13.5px, +0.14em, uppercase |
+| Sharee pill label | Sora 600 13.5px, +0.14em, uppercase |
 | Body / nav | Geist 14–15px; supporting 12px muted |
 | Meta / status | Geist Mono 10–11px, uppercase, +0.06–0.14em |
 
@@ -74,10 +78,42 @@ Listening · Speaking · Thinking · Executing · Learning · Completed · Atten
 ## Main dashboard composition
 
 - **Header:** window controls, Nexonic AI wordmark, customizable workspace title & tagline, Start/Stop session button, global search (`⌘K`), theme toggle, notifications, profile avatar.
-- **Left navigation:** Presence, Visual Hub, Memory, Evolution, Activity, Computer Control, Intelligence, Settings; detected Local System hardware card; live Core availability chip.
+- **Left navigation:** Presence, Visual Hub, Memory, Evolution, Activity, Computer Control, Intelligence, Settings; detected Local System hardware card; live Sharee availability chip.
 - **Centre stage:** Centered 3D `NeuralCore` orb with six interactive, draggable cognitive nodes (`Reasoning`, `Perception`, `Memory`, `Planning`, `Learning`, `Action`) connected via optical `DataLinks`.
-- **Stage controls:** Sleek `CORE` status & live audio waveform pill, collapsible Workspace mode switcher (`Your World`, `Collaborate`, `Analyze`, `Create`, `Automate`), and `Overview` popover drawer (`Today's Focus`, `Conversation`, `Memories`, `Awareness & System`).
+- **Stage controls:** Sleek `SHAREE` status & live audio waveform pill, collapsible Workspace mode switcher (`Your World`, `Collaborate`, `Analyze`, `Create`, `Automate`), and `Overview` popover drawer (`Today's Focus`, `Conversation`, `Memories`, `Awareness & System`).
 - **Dock:** Voice-first console in idle view and full text/voice composer with context crosshair menu in live mode.
+
+## Interaction & motion layer (M51)
+
+One delegated pointer engine (`apps/desktop/src/lib/interact.ts`, `useInteractions`) and one stylesheet (`apps/desktop/src/styles/motion.css`) give every screen the same tactile feel without per-component listeners. Everything is gated by `.app[data-motion]`, which mirrors **Settings → Appearance & motion → Core motion intensity**; the Mac's Reduce Motion setting forces `off`.
+
+| Behaviour | Selector / source | off | minimal | balanced | cinematic |
+|---|---|---|---|---|---|
+| Page transition (blur-rise, icon pop + halo) | `.page-shell` keyed by section, `.page`, `.page-icon` | — | icon pop | ✓ | ✓ |
+| Staggered section & card cascade | `.page-body > *`, `.card/.tile/.stat/.palette-opt` (`--i`, `--j`) | — | ✓ | ✓ | ✓ |
+| 3D tilt + cursor glare | `.panel, .card, .tile, .stat, .palette-opt, .sys-card` (`--rx/--ry`, `--mx/--my`) | — | — | 5° | 8° |
+| Magnetic controls | `.session-btn, .primary-btn, .mic, .icon-btn, .agents-chip, [data-magnet]` (`--tx/--ty`) | — | — | 4 px | 7 px |
+| Press squeeze + ink ripple | every enabled button, `.nav`, `.mode` (opt out: `[data-no-ripple]`) | — | ✓ | ✓ | ✓ |
+| Cursor aurora | `.app::after` (`--cx/--cy`) | — | — | ✓ | stronger |
+| Springing nav marker | `.nav-ink` (measured in `Sidebar`) | instant | ✓ | ✓ | + orbiting edge |
+| Expanding glass rail (≤1440 px wide) | `.sidebar:hover` / keyboard focus | ✓ | ✓ | ✓ | ✓ |
+| Orbiting gradient ring | `.talk-wrap` while typing/listening, idle `.session-btn` | — | — | ✓ | ✓ |
+| Spring selection | `.seg button.on`, `.palette-opt[aria-pressed]` | — | ✓ | ✓ | ✓ |
+
+Rules for new UI:
+- Use the existing surface classes (`.card`, `.tile`, `.stat`, `.panel`) and you get tilt, glare and cascade for free; add `data-magnet` to make any other primary control magnetic.
+- Entrance animations on tilting surfaces must use `animation-fill-mode: backwards` (never `both`) so the tilt owns `transform` afterwards.
+- Animate with `transform`, `translate`, `scale`, `opacity` and `filter` only; no layout properties. Conic borders use the registered `--ang` property.
+- Never fake state with timers: motion reacts to the pointer, the user's choices or real application events.
+
+## Background: NeuralField (M52)
+
+`components/NeuralField.tsx` draws a synapse network on a 2D canvas behind every page (not on the Presence stage, which has its own WebGL backdrop). Nodes drift slowly and link to neighbours; nodes near the cursor light up and lean toward it; a click sends a pulse wave and fires signals; brand-orange signals travel along links; a page change sends a wave from the centre. Density: Off 0.9 / Minimal 1.4 / Balanced 2.1 / Cinematic 2.8 nodes per 100k px² (max 160). Off and Reduce Motion draw one still frame. Rendering pauses when the window is hidden; colours re-read on theme/accent change.
+
+## Components polish (M52)
+- Switches: every `button.pill[role="switch"]` renders as a 40×22 toggle with a spring knob.
+- Cards (`.card`, `.tile`, `.stat`) are glass over the field with a crisp top highlight.
+- Pages: 24 px gutter from the rail; header divider; Settings uses profile | wide appearance | stacked background & more.
 
 ## Motion & Accessibility
 

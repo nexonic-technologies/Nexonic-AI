@@ -38,7 +38,7 @@
 .tag-planned { color: var(--text-muted); border-color: var(--line-strong); background: rgb(148 163 184 / 0.08); }
 .tag-off { color: var(--text-faint); border-color: var(--line); }
 
-.primary-btn { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 16px; border-radius: 999px; font: 600 13px/1 var(--font-sans); color: #04130f; background: linear-gradient(135deg, var(--core), color-mix(in srgb, var(--core) 60%, var(--core-glow))); box-shadow: 0 6px 18px -8px rgb(var(--core-rgb) / 0.8); }
+.primary-btn { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 16px; border-radius: 999px; font: 600 13px/1 var(--font-sans); color: var(--on-core, #04130f); background: linear-gradient(135deg, var(--core), color-mix(in srgb, var(--core) 60%, var(--core-glow))); box-shadow: 0 6px 18px -8px rgb(var(--core-rgb) / 0.8); }
 .primary-btn:hover { filter: brightness(1.06); }
 .danger-btn { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border-radius: 999px; font: 600 12.5px/1 var(--font-sans); color: #fff; background: rgb(239 68 68 / 0.85); }
 .danger-btn:disabled { opacity: 0.5; }
@@ -125,7 +125,7 @@
 [data-theme="light"] .onboard li { background: var(--surface); }
 .onboard b { display: block; font: 500 14.5px/1.3 var(--font-sans); }
 .onboard small { color: var(--text-muted); font: 400 12.5px/1.45 var(--font-sans); }
-.onboard-mark { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--line-strong); color: #04130f; }
+.onboard-mark { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--line-strong); color: var(--on-core, #04130f); }
 .onboard li.done .onboard-mark { background: #34d399; border-color: #34d399; }
 .onboard li.done b { color: var(--text-muted); }
 
@@ -160,7 +160,7 @@ select.field {
 [data-theme="light"] .seg { background: rgb(15 23 42 / 0.04); }
 .seg button { height: 28px; padding: 0 12px; border-radius: 999px; font: 500 12.5px/1 var(--font-sans); color: var(--text-muted); transition: background .18s, color .18s; }
 .seg button:hover { color: var(--text); }
-.seg button.on { color: #04130f; background: rgb(var(--rgb, var(--core-rgb))); }
+.seg button.on { color: var(--on-core, #04130f); background: rgb(var(--rgb, var(--core-rgb))); }
 .chip-btn { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-strong); font: 500 12.5px/1 var(--font-sans); background: rgb(255 255 255 / 0.03); }
 .chip-btn:hover:not(:disabled) { border-color: rgb(var(--core-rgb) / 0.6); background: rgb(var(--core-rgb) / 0.1); }
 .chip-btn:disabled { opacity: 0.45; cursor: not-allowed; }

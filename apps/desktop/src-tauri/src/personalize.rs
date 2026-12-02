@@ -1,6 +1,6 @@
-//! M41: Workspace and Core personalization.
+//! M41: Workspace and Sharee personalization.
 //!
-//! Stores the user's preferred name (how Core addresses them), custom
+//! Stores the user's preferred name (how Sharee addresses them), custom
 //! workspace title, colour palette preset (`classic`, `aurora`, `cobalt`, `violet`),
 //! and default mode in encrypted SQLite (`personalization`). Preferred name is
 //! subtly added to system instructions; everything stays strictly on this Mac.
@@ -39,7 +39,7 @@ fn clean_inline(raw: &str) -> String {
 }
 
 pub fn is_valid_accent(raw: &str) -> bool {
-    matches!(raw, "classic" | "aurora" | "cobalt" | "violet")
+    matches!(raw, "classic" | "cyan" | "aurora" | "cobalt" | "violet")
 }
 
 pub fn is_valid_mode(raw: &str) -> bool {

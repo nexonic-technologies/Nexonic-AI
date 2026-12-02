@@ -1,4 +1,4 @@
-/** Core speaks replies sentence by sentence while they stream in:
+/** Sharee speaks replies sentence by sentence while they stream in:
  *  - "local" (default): on-device Supertonic 3 CPU ONNX (Windows & Mac, English & Urdu);
  *  - "elevenlabs": Eleven v4 Turbo with the user's own key;
  *  - "openai": gpt-4o-mini-tts with the user's own key.
@@ -8,14 +8,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { inDesktop, ipc } from "./ipc";
 
 export type VoiceEngine = "local" | "elevenlabs" | "openai";
-/** Default voice per engine for Core. */
-export const ENGINE_DEFAULTS: Record<VoiceEngine, Record<"Core", string>> = {
-  local: { Core: "M4" },
-  elevenlabs: { Core: "" },
-  openai: { Core: "ash" },
+/** Default voice per engine for Sharee. */
+export const ENGINE_DEFAULTS: Record<VoiceEngine, Record<"Sharee", string>> = {
+  local: { Sharee: "M4" },
+  elevenlabs: { Sharee: "" },
+  openai: { Sharee: "ash" },
 };
 
-export type Agent = "Core";
+export type Agent = "Sharee";
 
 export interface VoicePrefs {
   /** Read replies aloud. */
@@ -210,15 +210,15 @@ export function useSpeaker(
       const e = prefsRef.current.engine;
       const hint =
         e === "local"
-          ? "Download the compact on-device voice (~404 MB) in Voice Studio to hear Core offline."
+          ? "Download the compact on-device voice (~404 MB) in Voice Studio to hear Sharee offline."
           : e === "openai"
-            ? "Add your OpenAI key in Voice to hear Core."
-            : "Add your ElevenLabs key in Voice to hear Core.";
+            ? "Add your OpenAI key in Voice to hear Sharee."
+            : "Add your ElevenLabs key in Voice to hear Sharee.";
       cb.current.onSilent(hint);
       return;
     }
     if (engine === "elevenlabs" && !engineVoiceFor(prefsRef.current, engine, agent)) {
-      cb.current.onSilent("Choose Core's ElevenLabs voice in Voice.");
+      cb.current.onSilent("Choose Sharee's ElevenLabs voice in Voice.");
       return;
     }
     queue.current.push({ agent, text, gen: generation.current });
