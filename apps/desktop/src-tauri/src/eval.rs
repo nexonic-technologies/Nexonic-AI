@@ -31,6 +31,7 @@ mod tests {
     #[test]
     fn eval_personalization_validation_and_bounds() {
         let valid = validate(Personalization {
+            assistant_name: String::new(),
             user_name: "  Shahrukh  \n ".into(),
             workspace_title: "   ".into(),
             accent: " AURORA ".into(),

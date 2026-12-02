@@ -191,6 +191,7 @@ mod tests {
     #[test]
     fn defaults_and_sanitization_work() {
         let out = validate(Personalization {
+            assistant_name: String::new(),
             user_name: "   Shahrukh   Khalid ".into(),
             workspace_title: "   ".into(),
             accent: "AURORA".into(),
