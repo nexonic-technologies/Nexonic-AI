@@ -571,7 +571,7 @@ pub fn finetune_attach_adapter(
     brain: State<'_, crate::brain::BrainState>,
     path: String,
 ) -> Result<FineTuneStatus, String> {
-    let home = PathBuf::from(std::env::var("HOME").map_err(|_| "no home folder")?);
+    let home = crate::computer::home_dir()?;
     let valid = validate_adapter_path(&path, &home)?;
     {
         let mut m = state.memory.lock().map_err(|e| e.to_string())?;

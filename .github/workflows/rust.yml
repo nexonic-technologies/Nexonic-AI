@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,15 +27,21 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      # The desktop crate links WebKit; on Linux only the core crates are built.
+      # The desktop crate links the system webview (WebKitGTK on Linux) and the
+      # Secret Service client (libdbus); every OS builds the whole workspace.
+      - name: Linux webview and secret-service libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libdbus-1-dev
       - name: Select packages
         shell: bash
         run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then echo "PKGS=--workspace" >> "$GITHUB_ENV"; mkdir -p apps/desktop/dist && touch apps/desktop/dist/index.html
-          else echo "PKGS=--workspace --exclude nexonic-ai-desktop" >> "$GITHUB_ENV"; fi
+          echo "PKGS=--workspace" >> "$GITHUB_ENV"
+          mkdir -p apps/desktop/dist && touch apps/desktop/dist/index.html
       - run: cargo fmt --all --check
       - run: cargo clippy $PKGS --all-targets --locked -- -D warnings
       - run: cargo test $PKGS --locked
-      # The on-device engine (llama.cpp; Metal on Apple Silicon).
-      - run: cargo clippy -p nexonic-model-router --all-targets --features local --locked -- -D warnings
-      - run: cargo test -p nexonic-model-router --features local --locked
+      # The on-device engine (llama.cpp; Metal on Apple Silicon). Not yet on Windows.
+      - if: runner.os != 'Windows'
+        run: cargo clippy -p nexonic-model-router --all-targets --features local --locked -- -D warnings
+      - if: runner.os != 'Windows'
+        run: cargo test -p nexonic-model-router --features local --locked

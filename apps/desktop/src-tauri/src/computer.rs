@@ -53,6 +53,15 @@ pub struct WorkflowReport {
 }
 
 /// Where macOS keeps apps the user can open.
+/// The user's home folder on every platform (HOME on macOS/Linux, USERPROFILE on Windows).
+pub fn home_dir() -> Result<PathBuf, String> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+        .ok_or_else(|| "no home folder".to_string())
+}
+
 fn app_dirs() -> Vec<PathBuf> {
     let mut dirs = vec![
         PathBuf::from("/Applications"),
@@ -167,10 +176,10 @@ pub fn computer_open(
         Capability::ComputerAutomation,
         "Computer automation",
     )?;
-    if !cfg!(target_os = "macos") {
-        return Err("Opening things needs macOS.".into());
+    if !cfg!(target_os = "macos") && kind == "app" {
+        return Err("Opening apps by name works on macOS for now; links, files and folders work here.".into());
     }
-    let home = PathBuf::from(std::env::var("HOME").map_err(|_| "no home folder")?);
+    let home = home_dir()?;
     open_with_dirs(&kind, &target, &home, &app_dirs())
 }
 
@@ -213,14 +222,59 @@ fn open_with_dirs(
         }
         other => return Err(format!("unknown action: {other}")),
     };
+    launch(kind, &args, label)
+}
+
+#[cfg(target_os = "macos")]
+fn launch(_kind: &str, args: &[String], label: String) -> Result<String, String> {
     let status = Command::new("/usr/bin/open")
-        .args(&args)
+        .args(args)
         .status()
         .map_err(|e| format!("Could not open it: {e}"))?;
     if status.success() {
         Ok(label)
     } else {
         Err(format!("macOS could not open {label}."))
+    }
+}
+
+/// Windows: links through the URL handler, files and folders in Explorer
+/// (Explorer's exit code is not meaningful, so a successful start counts).
+#[cfg(target_os = "windows")]
+fn launch(kind: &str, args: &[String], label: String) -> Result<String, String> {
+    let target = args.last().cloned().unwrap_or_default();
+    let spawned = match kind {
+        "url" => Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", &target])
+            .spawn(),
+        "reveal" => Command::new("explorer")
+            .arg(format!("/select,{target}"))
+            .spawn(),
+        _ => Command::new("explorer").arg(&target).spawn(),
+    };
+    spawned
+        .map(|_| label)
+        .map_err(|e| format!("Could not open it: {e}"))
+}
+
+/// Linux and other Unix desktops: the desktop's default handler (xdg-open);
+/// "reveal" opens the containing folder.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn launch(kind: &str, args: &[String], label: String) -> Result<String, String> {
+    let mut target = PathBuf::from(args.last().cloned().unwrap_or_default());
+    if kind == "reveal" {
+        if let Some(parent) = target.parent() {
+            target = parent.to_path_buf();
+        }
+    }
+    let status = Command::new("xdg-open")
+        .arg(&target)
+        .status()
+        .map_err(|e| format!("Could not open it (is xdg-open installed?): {e}"))?;
+    if status.success() {
+        Ok(label)
+    } else {
+        Err(format!("The desktop could not open {label}."))
     }
 }
 
@@ -486,7 +540,7 @@ pub fn computer_workflows_save(
     name: String,
     steps: Vec<WorkflowStep>,
 ) -> Result<Vec<WorkflowPreset>, String> {
-    let home = PathBuf::from(std::env::var("HOME").map_err(|_| "no home folder")?);
+    let home = home_dir()?;
     let apps = computer_apps();
     let now = crate::now_secs();
     let mut m = state.memory.lock().map_err(|e| e.to_string())?;
@@ -519,7 +573,7 @@ pub async fn computer_workflow(
     if !cfg!(target_os = "macos") {
         return Err("Running workflows needs macOS.".into());
     }
-    let home = PathBuf::from(std::env::var("HOME").map_err(|_| "no home folder")?);
+    let home = home_dir()?;
     let dirs = app_dirs();
     let apps = installed_apps(&dirs);
     let validated = validate_workflow(&steps, &home, &apps)?;

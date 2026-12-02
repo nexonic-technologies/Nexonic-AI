@@ -1,4 +1,6 @@
-//! macOS Keychain storage for the memory database encryption key.
+//! OS secret storage for the memory database encryption key and provider
+//! API keys: the macOS Keychain on Macs, Windows Credential Manager on
+//! Windows and the Secret Service (GNOME Keyring / KWallet) on Linux.
 //!
 //! Keeps the 256-bit XChaCha20-Poly1305 key inside the user's Keychain rather
 //! than on disk. Never falls back to an unencrypted or hardcoded key.
@@ -6,12 +8,9 @@
 use nexonic_memory_engine::persist::generate_key;
 use zeroize::Zeroizing;
 
-#[cfg(target_os = "macos")]
 const SERVICE: &str = "com.nexonictechnologies.ai";
-#[cfg(target_os = "macos")]
 const ACCOUNT: &str = "memory-db-key";
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn encode_hex(key: &[u8; 32]) -> Zeroizing<String> {
     let mut s = Zeroizing::new(String::with_capacity(64));
     for b in key {
@@ -21,7 +20,6 @@ pub fn encode_hex(key: &[u8; 32]) -> Zeroizing<String> {
     s
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn decode_hex(raw: &[u8]) -> Result<Zeroizing<[u8; 32]>, String> {
     let trimmed = std::str::from_utf8(raw)
         .map_err(|_| "Keychain memory key is not valid UTF-8".to_string())?
@@ -42,7 +40,6 @@ pub fn decode_hex(raw: &[u8]) -> Result<Zeroizing<[u8; 32]>, String> {
     Ok(out)
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn hex_nibble(b: u8) -> Result<u8, String> {
     match b {
         b'0'..=b'9' => Ok(b - b'0'),
@@ -77,12 +74,29 @@ pub fn load_or_create_key() -> Result<Zeroizing<[u8; 32]>, String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn load_or_create_key() -> Result<Zeroizing<[u8; 32]>, String> {
-    let _ = generate_key();
-    Err("Keychain memory key storage is currently implemented for macOS only".into())
+fn entry(account: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(SERVICE, account).map_err(|e| format!("secret storage is unavailable: {e}"))
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(not(target_os = "macos"))]
+pub fn load_or_create_key() -> Result<Zeroizing<[u8; 32]>, String> {
+    let e = entry(ACCOUNT)?;
+    match e.get_password() {
+        Ok(hex) => {
+            let hex = Zeroizing::new(hex);
+            decode_hex(hex.as_bytes())
+        }
+        Err(keyring::Error::NoEntry) => {
+            let key = generate_key();
+            let hex = encode_hex(&key);
+            e.set_password(&hex)
+                .map_err(|err| format!("failed to save memory key in secret storage: {err}"))?;
+            Ok(key)
+        }
+        Err(err) => Err(format!("failed to read memory key from secret storage: {err}")),
+    }
+}
+
 fn provider_account(provider: &str) -> String {
     format!("provider-key-{provider}")
 }
@@ -129,8 +143,12 @@ pub fn load_provider_key(provider: &str) -> Result<Option<Zeroizing<String>>, St
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn load_provider_key(_provider: &str) -> Result<Option<Zeroizing<String>>, String> {
-    Ok(None)
+pub fn load_provider_key(provider: &str) -> Result<Option<Zeroizing<String>>, String> {
+    match entry(&provider_account(provider))?.get_password() {
+        Ok(k) => Ok(Some(Zeroizing::new(k))),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(err) => Err(format!("failed to read provider key from secret storage: {err}")),
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -147,8 +165,14 @@ pub fn save_provider_key(provider: &str, api_key: &str) -> Result<(), String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn save_provider_key(_provider: &str, _api_key: &str) -> Result<(), String> {
-    Err("Keychain provider key storage is currently implemented for macOS only".into())
+pub fn save_provider_key(provider: &str, api_key: &str) -> Result<(), String> {
+    let cleaned = api_key.trim();
+    if cleaned.is_empty() {
+        return Err("API key must not be empty".into());
+    }
+    entry(&provider_account(provider))?
+        .set_password(cleaned)
+        .map_err(|e| format!("failed to save provider key in secret storage: {e}"))
 }
 
 #[cfg(target_os = "macos")]
@@ -165,8 +189,11 @@ pub fn delete_provider_key(provider: &str) -> Result<(), String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn delete_provider_key(_provider: &str) -> Result<(), String> {
-    Ok(())
+pub fn delete_provider_key(provider: &str) -> Result<(), String> {
+    match entry(&provider_account(provider))?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(format!("failed to clear provider key from secret storage: {e}")),
+    }
 }
 
 #[cfg(test)]
