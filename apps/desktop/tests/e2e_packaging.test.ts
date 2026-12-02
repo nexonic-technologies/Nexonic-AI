@@ -60,10 +60,10 @@ test("model bundle config includes required runtime artifacts and excludes remov
     "models/multilingual-e5-small-q8_0.gguf",
     "helpers/nexonic-listen",
     "helpers/nexonic-see",
-    "helpers/nexonic-avatar",
   ]) {
     assert.ok(values.includes(required), `Missing bundled resource in tauri.model.conf.json: ${required}`);
   }
+  assert.ok(!values.some((v) => v.includes("nexonic-avatar")), "Removed nexonic-avatar helper must stay excluded");
   assert.ok(!values.some((v) => v.includes("nexonic-voice")), "Legacy nexonic-voice helper must stay excluded");
 });
 

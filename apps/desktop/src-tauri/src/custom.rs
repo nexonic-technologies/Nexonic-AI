@@ -1,4 +1,4 @@
-//! What the user changed about Sharee and Nexa (Personality Studio), and the
+//! What the user changed about Core (Personality Studio), and the
 //! one instruction that lets them propose opening things on the Mac
 //! (Computer Control). Both become a short extra paragraph of the agent's
 //! system prompt; nothing here talks to the network.
@@ -109,21 +109,15 @@ impl Style {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Styles {
-    #[serde(rename = "Sharee")]
-    pub sharee: Style,
-    #[serde(rename = "Nexa")]
-    pub nexa: Style,
+    #[serde(rename = "Core")]
+    pub core: Style,
 }
 
-/// The sentence(s) added to `agent`'s system prompt from the stored settings,
+/// The sentence(s) added to Core's system prompt from the stored settings,
 /// or None when nothing was changed. Unknown values are ignored.
-pub fn style_note(stored: &str, agent: &str) -> Option<String> {
+pub fn style_note(stored: &str, _agent: &str) -> Option<String> {
     let all: Styles = serde_json::from_str(stored).ok()?;
-    let s = if agent.eq_ignore_ascii_case("nexa") {
-        all.nexa
-    } else {
-        all.sharee
-    };
+    let s = all.core;
     let mut parts: Vec<&str> = Vec::new();
     match s.formality.as_str() {
         "casual" => parts.push("keep it casual and relaxed, like a close friend"),
@@ -184,23 +178,22 @@ mod tests {
 
     #[test]
     fn style_note_follows_the_settings() {
-        let stored = r#"{"Sharee":{"formality":"casual","humour":"none","length":"shorter","language":"roman","notes":"Call me   Shah.\nBe direct."},"Nexa":{}}"#;
-        let note = style_note(stored, "Sharee").unwrap();
+        let stored = r#"{"Core":{"formality":"casual","humour":"none","length":"shorter","language":"roman","notes":"Call me   Shah.\nBe direct."}}"#;
+        let note = style_note(stored, "Core").unwrap();
         assert!(note.contains("casual"));
         assert!(note.contains("no jokes"));
         assert!(note.contains("very short"));
         assert!(note.contains("Roman Urdu"));
         assert!(note.contains("\"Call me Shah. Be direct.\""));
-        assert_eq!(style_note(stored, "Nexa"), None);
-        assert_eq!(style_note("not json", "Sharee"), None);
-        let odd = r#"{"Nexa":{"formality":"shouting","notes":""}}"#;
-        assert_eq!(style_note(odd, "Nexa"), None);
+        assert_eq!(style_note("not json", "Core"), None);
+        let odd = r#"{"Core":{"formality":"shouting","notes":""}}"#;
+        assert_eq!(style_note(odd, "Core"), None);
     }
 
     #[test]
     fn notes_are_bounded() {
-        let stored = format!(r#"{{"Nexa":{{"notes":"{}"}}}}"#, "a".repeat(1000));
-        let note = style_note(&stored, "Nexa").unwrap();
+        let stored = format!(r#"{{"Core":{{"notes":"{}"}}}}"#, "a".repeat(1000));
+        let note = style_note(&stored, "Core").unwrap();
         assert!(note.matches('a').count() < 460);
     }
 }

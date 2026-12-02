@@ -17,8 +17,8 @@ export interface TelemetryInput {
   memConsent: boolean | null;
   activeRoutines: number;
   convoBusy: boolean;
-  convoWaiting: "Sharee" | "Nexa" | null;
-  convoSpeaking: "Sharee" | "Nexa" | null;
+  convoWaiting: "Core" | null;
+  convoSpeaking: "Core" | null;
   convoActiveBrain: string | null;
   hearing: boolean;
   reading: string | null;
@@ -84,7 +84,7 @@ export function resolveNodeTelemetry(input: TelemetryInput): Record<CognitiveNod
 
   const planningActive = Boolean(convoBusy && !hearing);
   const planningStatus = convoBusy
-    ? "Planning multi-agent response turn"
+    ? "Planning Core response turn"
     : activeRoutines > 0
       ? `${activeRoutines} active routine${activeRoutines === 1 ? "" : "s"} · ready for workflows`
       : brain?.ready
@@ -93,15 +93,13 @@ export function resolveNodeTelemetry(input: TelemetryInput): Record<CognitiveNod
 
   const memLearnOn = isGranted(perms, "AutomaticMemoryLearning");
   const skillAcqOn = isGranted(perms, "AutomaticSkillAcquisition");
-  const mutualOn = isGranted(perms, "InterAgentCommunication");
-  const learningCount = [memLearnOn, skillAcqOn, mutualOn].filter(Boolean).length;
+  const learningCount = [memLearnOn, skillAcqOn].filter(Boolean).length;
   const learningStatus = stopped
     ? "Paused by emergency stop"
     : learningCount > 0
       ? `${[
           memLearnOn ? "memory learning" : "",
           skillAcqOn ? "skills" : "",
-          mutualOn ? "partner reflection" : "",
         ].filter(Boolean).join(" · ")} active`
       : "On-device learning paused — enable in Evolution or Awareness";
 

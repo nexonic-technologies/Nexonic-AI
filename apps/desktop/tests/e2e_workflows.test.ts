@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { historyFor, interjectionHistory, isPass, responders, splitAction, withContext, type Turn } from "../src/lib/conversation.ts";
+import { historyFor, responders, splitAction, withContext, type Turn } from "../src/lib/conversation.ts";
 import { check, describe as describeRoutine, dueAt, settled, type Routine } from "../src/lib/routines.ts";
 import { DEFAULT_VOICE_PREFS, engineVoiceFor, speakable, takeSentences, withDefaults } from "../src/lib/voice.ts";
 import { pickLocale } from "../src/lib/listen.ts";
@@ -38,31 +38,21 @@ test("splitAction parses single steps, capped 8-step workflows, and suppresses i
   assert.equal(workflow.action?.steps?.[7]?.kind, "folder");
 });
 
-test("companion turn routing and isolated three-way conversation history behave deterministically", () => {
-  assert.deepEqual(responders("Plan my afternoon"), ["Sharee"]);
-  assert.deepEqual(responders("Nexa, brainstorm a launch headline"), ["Nexa"]);
-  assert.deepEqual(responders("Dono mil kar discuss karo"), ["Sharee", "Nexa"]);
-  assert.deepEqual(responders("Sharee and Nexa please debate this"), ["Sharee", "Nexa"]);
+test("single Core agent turn routing and conversation history behave deterministically", () => {
+  assert.deepEqual(responders("Plan my afternoon"), ["Core"]);
+  assert.deepEqual(responders("Brainstorm a launch headline"), ["Core"]);
 
   const turns: Turn[] = [
     { id: 1, who: "You", text: "Review our Q4 roadmap" },
-    { id: 2, who: "Sharee", text: "Keep scope tight and hit launch dates." },
-    { id: 3, who: "Nexa", text: "Also add an interactive demo banner!" },
+    { id: 2, who: "Core", text: "Keep scope tight and hit launch dates." },
   ];
 
-  const forSharee = historyFor("Sharee", turns);
-  assert.deepEqual(forSharee, [
+  const forCore = historyFor("Core", turns);
+  assert.deepEqual(forCore, [
     { role: "user", content: "Review our Q4 roadmap" },
     { role: "assistant", content: "Keep scope tight and hit launch dates." },
-    { role: "user", content: "[Nexa]: Also add an interactive demo banner!" },
   ]);
 
-  const interjection = interjectionHistory(turns.slice(0, 2));
-  assert.equal(interjection[interjection.length - 1]?.role, "user");
-  assert.match(interjection[interjection.length - 1]!.content, /\[Sharee\]: Keep scope tight/);
-  assert.equal(isPass("PASS"), true);
-  assert.equal(isPass("(pass)."), true);
-  assert.equal(isPass("Here is another perspective."), false);
   assert.equal(
     withContext({ text: "Summarize", context: { label: "Screen", text: "Notes body" } }),
     "Summarize\n\n[Screen]\nNotes body",
@@ -73,14 +63,13 @@ test("voice defaults migrate legacy engines cleanly and speakable/takeSentences 
   const migrated = withDefaults({ engine: "kokoro" as unknown as "local", rate: 2.5 });
   assert.equal(migrated.engine, "local");
   assert.equal(migrated.rate, 1.2);
-  assert.equal(engineVoiceFor(DEFAULT_VOICE_PREFS, "local", "Sharee"), "M4");
-  assert.equal(engineVoiceFor(DEFAULT_VOICE_PREFS, "local", "Nexa"), "F1");
+  assert.equal(engineVoiceFor(DEFAULT_VOICE_PREFS, "local", "Core"), "M4");
 
   const cleaned = speakable("Check `npm test` and [docs](https://example.com):\n```sh\necho hi\n```\n**Great work!** 🚀");
   assert.equal(cleaned, "Check npm test and docs: Great work!");
 
-  const [sentences, rest] = takeSentences("Hello Sharee. یہاں سب ٹھیک ہے؟ Pending tail");
-  assert.deepEqual(sentences, ["Hello Sharee.", "یہاں سب ٹھیک ہے؟"]);
+  const [sentences, rest] = takeSentences("Welcome back Core. یہاں سب ٹھیک ہے؟ Pending tail");
+  assert.deepEqual(sentences, ["Welcome back Core.", "یہاں سب ٹھیک ہے؟"]);
   assert.equal(rest, "Pending tail");
 
   assert.equal(

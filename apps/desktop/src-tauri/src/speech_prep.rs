@@ -1,4 +1,4 @@
-//! Speech preparation for Sharee and Nexa's on-device human voice.
+//! Speech preparation for Core's on-device human voice.
 //!
 //! Keeps screen text untouched while cleaning markdown/code/links/emojis and
 //! mapping Perso-Arabic Urdu (and clear Roman Urdu) into phonetic Devanagari

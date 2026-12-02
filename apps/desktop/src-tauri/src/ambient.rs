@@ -1,4 +1,4 @@
-//! Ambient Assistant (M14, first step): a small floating Sharee & Nexa window
+//! Ambient Assistant (M14, first step): a small floating Core window
 //! that stays above other apps. ⌘⇧Space (Ctrl+Shift+Space elsewhere) shows
 //! or hides it from anywhere; Escape or its close button hides it again.
 

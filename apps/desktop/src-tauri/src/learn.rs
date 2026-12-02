@@ -2,7 +2,7 @@
 //! conversations" on (the Automatic memory learning permission), the brain on
 //! this Mac reads the user's last few messages now and then and extracts:
 //! 1. Lasting facts ("The user …") shown in Evolution & Learning and included
-//!    in Sharee's and Nexa's instructions.
+//!    in Core's instructions.
 //! 2. Optional routine proposals (M36) for Activity Center and bounded
 //!    communication-style proposals (M35) for Personality Studio, applied only
 //!    after the user accepts them.
@@ -51,7 +51,7 @@ pub struct RoutineProposal {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct StyleProposal {
-    /// "both" | "Sharee" | "Nexa"
+    /// "Core"
     pub agent: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub formality: Option<String>,
@@ -130,7 +130,7 @@ pub fn suggestions(state: &AppState) -> Vec<Suggestion> {
     load(state, SUGGESTIONS_KEY)
 }
 
-/// The paragraph added to Sharee's and Nexa's instructions, if anything was learned.
+/// The paragraph added to Core's instructions, if anything was learned.
 pub fn prompt_section(state: &AppState) -> Option<String> {
     let items = learned(state);
     if items.is_empty() {
@@ -154,8 +154,8 @@ pub fn request(messages: &[String]) -> (String, String) {
 1) Up to 3 short facts starting with \"The user\" (preferences, routines, goals, people and places that will still be true next week). \
 2) Optional recurring routine suggestions ONLY if they clearly mentioned a repeatable schedule or habit with a time: \
 \"ROUTINE | remind|ask | daily|weekdays|weekly | HH:MM | <short text>\" (24h time, max 2). \
-3) Optional speaking-style adjustments ONLY if they explicitly asked to change how Sharee or Nexa replies: \
-\"STYLE | both|Sharee|Nexa | tone=casual|balanced|formal humour=none|little|lots length=shorter|normal|longer language=auto|english|urdu|roman\" (include only changed keys, max 1). \
+3) Optional speaking-style adjustments ONLY if they explicitly asked to change how Core replies: \
+\"STYLE | Core | tone=casual|balanced|formal humour=none|little|lots length=shorter|normal|longer language=auto|english|urdu|roman\" (include only changed keys, max 1). \
 If there is nothing clear to note or suggest, write exactly: NONE"
         .to_string();
     let user = messages
@@ -232,7 +232,7 @@ fn parse_routine_line(raw: &str) -> Option<(String, String, RoutineProposal)> {
         _ => "Every week",
     };
     let kind_label = if kind == "ask" {
-        "Ask Sharee"
+        "Ask Core"
     } else {
         "Reminder"
     };
@@ -253,9 +253,7 @@ fn parse_style_line(raw: &str) -> Option<(String, String, StyleProposal)> {
     let rest = strip_tag(raw, "STYLE")?;
     let (head, kv_part) = rest.split_once('|')?;
     let agent = match head.trim().to_lowercase().as_str() {
-        "sharee" => "Sharee".to_string(),
-        "nexa" => "Nexa".to_string(),
-        "both" => "both".to_string(),
+        "core" | "both" => "Core".to_string(),
         _ => return None,
     };
     let mut formality = None;
@@ -291,12 +289,7 @@ fn parse_style_line(raw: &str) -> Option<(String, String, StyleProposal)> {
     if summary.is_empty() {
         return None;
     }
-    let who = if agent == "both" {
-        "Sharee & Nexa"
-    } else {
-        &agent
-    };
-    let title = format!("Adjust {who}'s style");
+    let title = "Adjust Core's style".to_string();
     let detail = summary.join(" · ");
     Some((
         title,
@@ -406,11 +399,7 @@ fn already_active_suggestion(s: &Suggestion, routines: &[Routine], styles: &Styl
         let h = st.humour.as_deref();
         let l = st.length.as_deref();
         let g = st.language.as_deref();
-        return match st.agent.as_str() {
-            "Sharee" => styles.sharee.matches_patch(f, h, l, g),
-            "Nexa" => styles.nexa.matches_patch(f, h, l, g),
-            _ => styles.sharee.matches_patch(f, h, l, g) && styles.nexa.matches_patch(f, h, l, g),
-        };
+        return styles.core.matches_patch(f, h, l, g);
     }
     false
 }
@@ -481,20 +470,7 @@ pub fn accept_suggestion_in_mem(
         let h = st.humour.as_deref();
         let l = st.length.as_deref();
         let g = st.language.as_deref();
-        match st.agent.as_str() {
-            "Sharee" => {
-                styles.sharee.apply_patch(f, h, l, g);
-                styles.nexa = styles.nexa.with_defaults();
-            }
-            "Nexa" => {
-                styles.sharee = styles.sharee.with_defaults();
-                styles.nexa.apply_patch(f, h, l, g);
-            }
-            _ => {
-                styles.sharee.apply_patch(f, h, l, g);
-                styles.nexa.apply_patch(f, h, l, g);
-            }
-        }
+        styles.core.apply_patch(f, h, l, g);
         store_kv(mem, PERSONALITY_KEY, &styles)?;
         changed_event = Some("personality-changed".to_string());
     }
@@ -719,7 +695,7 @@ The user drinks chai every morning.
 ROUTINE | ask | weekdays | 9:00 | Review open PRs cleanly
 ROUTINE | delete | daily | 09:00 | Should be ignored
 ROUTINE | remind | daily | 25:00 | Invalid hour
-STYLE | both | length=shorter language=roman tone=bogus
+STYLE | Core | length=shorter language=roman tone=bogus
 NONE";
         let sugs = parse_suggestions(raw, 42);
         assert_eq!(sugs.len(), 2);
@@ -732,7 +708,7 @@ NONE";
 
         assert_eq!(sugs[1].kind, "style");
         let st = sugs[1].style.as_ref().unwrap();
-        assert_eq!(st.agent, "both");
+        assert_eq!(st.agent, "Core");
         assert_eq!(st.length.as_deref(), Some("shorter"));
         assert_eq!(st.language.as_deref(), Some("roman"));
         assert_eq!(st.formality, None);
@@ -743,16 +719,15 @@ NONE";
         let state = AppState::in_memory_for_tests().unwrap();
         let mut m = state.memory.lock().unwrap();
         let init = Styles {
-            sharee: Style {
+            core: Style {
                 notes: "Be direct.".into(),
                 ..Style::default()
             },
-            nexa: Style::default(),
         };
         store_kv(&mut m, PERSONALITY_KEY, &init).unwrap();
 
         let parsed = parse_suggestions(
-            "ROUTINE | remind | daily | 20:30 | Evening screen break\nSTYLE | Sharee | length=shorter language=urdu",
+            "ROUTINE | remind | daily | 20:30 | Evening screen break\nSTYLE | Core | length=shorter language=urdu",
             100,
         );
         let mut pending = Vec::new();
@@ -770,7 +745,7 @@ NONE";
         assert_eq!(event.as_deref(), Some("personality-changed"));
 
         let saved_json = m.get_value(PERSONALITY_KEY).unwrap().unwrap();
-        let note = style_note(&saved_json, "Sharee").unwrap();
+        let note = style_note(&saved_json, "Core").unwrap();
         assert!(note.contains("very short"));
         assert!(note.contains("Urdu script"));
         assert!(note.contains("Be direct."));
@@ -780,7 +755,7 @@ NONE";
         let styles: Styles = load_kv(&m, PERSONALITY_KEY);
         let mut next = Vec::new();
         let retry = parse_suggestions(
-            "ROUTINE | remind | daily | 20:30 | Evening screen break\nSTYLE | Sharee | length=shorter language=urdu",
+            "ROUTINE | remind | daily | 20:30 | Evening screen break\nSTYLE | Core | length=shorter language=urdu",
             200,
         );
         assert_eq!(

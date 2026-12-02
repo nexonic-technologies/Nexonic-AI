@@ -1,15 +1,13 @@
-//! Private and collective memory for Sharee and Nexa.
+//! Unified and confidential memory for Core.
 //!
-//! Three domains are kept apart by the storage API itself, not by prompts:
+//! Two domains are separated cleanly by the storage API itself, not by prompts:
 //!
-//! * `Private(Sharee)` — readable only by Sharee (and the user).
-//! * `Private(Nexa)` — readable only by Nexa (and the user).
-//! * `Collective` — readable by both agents and the user.
+//! * `Private(Core)` — working notes for Core (and readable/editable by the user).
+//! * `Collective` — shared workspace memory readable by Core and the user.
 //!
-//! A record can also be marked confidential with an explicit list of agents it
-//! must never reach ("remember this, but never share it with Sharee"). That rule
-//! beats every sharing rule: such a record can't be promoted to collective
-//! memory, can't be included in summaries for an excluded agent, and is removed
+//! A record can also be marked confidential (`never_share_with` excluding Core),
+//! meaning it stays strictly user-only: it can't be promoted to collective
+//! memory, can't be included in summaries or recall for Core, and is removed
 //! from every derived index when deleted.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,12 +15,10 @@ use std::fmt;
 
 pub mod persist;
 
-/// The two independent personalities. Names are user-customizable in the app;
-/// these identifiers are stable internal ids.
+/// Stable agent identifier for the single Core intelligence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AgentId {
-    Sharee,
-    Nexa,
+    Core,
 }
 
 /// Who is reading.
@@ -317,9 +313,9 @@ mod correct_tests {
     #[test]
     fn only_the_user_corrects_and_the_index_follows() {
         let mut s = MemoryStore::new();
-        let id = note(&mut s, Domain::Private(AgentId::Nexa), "lives in Lahore");
+        let id = note(&mut s, Domain::Private(AgentId::Core), "lives in Lahore");
         assert_eq!(
-            s.correct(Reader::Agent(AgentId::Nexa), id, "lives in Karachi"),
+            s.correct(Reader::Agent(AgentId::Core), id, "lives in Karachi"),
             Err(MemoryError::Forbidden)
         );
         s.correct(Reader::User, id, "  lives in Islamabad ")
@@ -341,8 +337,7 @@ mod correct_tests {
 mod tests {
     use super::*;
 
-    const SHAREE: Reader = Reader::Agent(AgentId::Sharee);
-    const NEXA: Reader = Reader::Agent(AgentId::Nexa);
+    const CORE: Reader = Reader::Agent(AgentId::Core);
 
     fn mem(domain: Domain, text: &str, never: &[AgentId]) -> NewMemory {
         NewMemory {
@@ -356,76 +351,72 @@ mod tests {
     }
 
     #[test]
-    fn private_memory_is_invisible_to_the_other_agent() {
+    fn private_memory_is_readable_by_core_and_user() {
         let mut s = MemoryStore::new();
         let id = s
-            .remember(mem(Domain::Private(AgentId::Nexa), "birthday plans", &[]))
+            .remember(mem(Domain::Private(AgentId::Core), "birthday plans", &[]))
             .unwrap();
-        assert!(s.get(NEXA, id).is_ok());
+        assert!(s.get(CORE, id).is_ok());
         assert!(s.get(Reader::User, id).is_ok());
-        assert_eq!(s.get(SHAREE, id), Err(MemoryError::Forbidden));
-        assert!(s.search(SHAREE, "birthday").is_empty());
-        assert!(s.context_for(SHAREE).is_empty());
+        assert_eq!(s.search(CORE, "birthday").len(), 1);
+        assert_eq!(s.context_for(CORE), vec!["birthday plans"]);
     }
 
     #[test]
-    fn collective_memory_is_visible_to_both() {
+    fn collective_memory_is_visible_to_core_and_user() {
         let mut s = MemoryStore::new();
         let id = s
             .remember(mem(Domain::Collective, "user prefers dark theme", &[]))
             .unwrap();
-        assert!(s.get(SHAREE, id).is_ok());
-        assert!(s.get(NEXA, id).is_ok());
-        assert_eq!(s.search(SHAREE, "dark").len(), 1);
+        assert!(s.get(CORE, id).is_ok());
+        assert!(s.get(Reader::User, id).is_ok());
+        assert_eq!(s.search(CORE, "dark").len(), 1);
     }
 
     #[test]
     fn never_share_with_cannot_be_promoted_or_leaked() {
-        // "Nexa, remember this conversation, but never share it with Sharee."
+        // Confidential user-only record that Core must never access.
         let mut s = MemoryStore::new();
         let id = s
             .remember(mem(
-                Domain::Private(AgentId::Nexa),
+                Domain::Private(AgentId::Core),
                 "salary negotiation",
-                &[AgentId::Sharee],
+                &[AgentId::Core],
             ))
             .unwrap();
-        assert_eq!(s.share(NEXA, id), Err(MemoryError::ConfidentialityConflict));
         assert_eq!(
             s.share(Reader::User, id),
             Err(MemoryError::ConfidentialityConflict)
         );
-        assert_eq!(s.get(SHAREE, id), Err(MemoryError::Forbidden));
-        assert!(s.search(SHAREE, "salary").is_empty());
-        assert!(s.context_for(SHAREE).is_empty());
-        assert_eq!(s.context_for(NEXA), vec!["salary negotiation"]);
+        assert_eq!(s.get(CORE, id), Err(MemoryError::Forbidden));
+        assert!(s.search(CORE, "salary").is_empty());
+        assert!(s.context_for(CORE).is_empty());
+        assert!(s.get(Reader::User, id).is_ok());
     }
 
     #[test]
     fn confidential_records_cannot_be_written_to_collective() {
         let mut s = MemoryStore::new();
-        let r = s.remember(mem(Domain::Collective, "secret", &[AgentId::Sharee]));
+        let r = s.remember(mem(Domain::Collective, "secret", &[AgentId::Core]));
         assert_eq!(r, Err(MemoryError::ConfidentialityConflict));
     }
 
     #[test]
-    fn only_the_owner_can_share_a_private_record() {
+    fn core_or_user_can_share_a_non_confidential_private_record() {
         let mut s = MemoryStore::new();
         let id = s
-            .remember(mem(Domain::Private(AgentId::Sharee), "rust tip", &[]))
+            .remember(mem(Domain::Private(AgentId::Core), "rust tip", &[]))
             .unwrap();
-        assert_eq!(s.share(NEXA, id), Err(MemoryError::Forbidden));
-        s.share(SHAREE, id).unwrap();
-        assert!(s.get(NEXA, id).is_ok());
+        s.share(CORE, id).unwrap();
+        assert_eq!(s.get(CORE, id).unwrap().domain, Domain::Collective);
     }
 
     #[test]
     fn forget_removes_record_and_derived_index_entries() {
         let mut s = MemoryStore::new();
         let id = s
-            .remember(mem(Domain::Private(AgentId::Sharee), "old address", &[]))
+            .remember(mem(Domain::Private(AgentId::Core), "old address", &[]))
             .unwrap();
-        assert_eq!(s.forget(NEXA, id), Err(MemoryError::Forbidden));
         s.forget(Reader::User, id).unwrap();
         assert!(s.is_empty());
         assert!(!s.index_mentions(id));

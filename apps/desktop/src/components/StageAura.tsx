@@ -2,16 +2,15 @@ import { useEffect, useRef } from "react";
 import { levels } from "../lib/levels";
 
 /**
- * A living colour field behind Sharee, the core and Nexa. It reacts to real
- * sound only: cyan light swells from Sharee's side as he speaks, amber from
- * Nexa's, violet rises from the message bar while you talk, and every loud
- * syllable sends a soft ring across the stage. When nobody speaks it only
- * drifts slowly and leans toward the cursor; it never pretends to talk.
+ * A living colour field behind Core. It reacts to real sound only: cyan-emerald
+ * light swells from Core as it speaks, violet rises from the message bar while
+ * you talk, and every loud syllable sends a soft ring across the stage. When
+ * nobody speaks it only drifts slowly and leans toward the cursor; it never
+ * pretends to talk.
  */
 type Ring = { x: number; y: number; born: number; rgb: string; strength: number };
 
-const SHAREE = ["0, 222, 198", "40, 170, 255", "0, 255, 170"];
-const NEXA = ["255, 181, 104", "255, 110, 140", "255, 210, 90"];
+const CORE_LIGHT = ["0, 222, 198", "40, 170, 255", "255, 181, 104"];
 const USER = ["150, 110, 255", "200, 90, 255"];
 
 export function StageAura({ reduced }: { reduced: boolean }) {
@@ -20,8 +19,8 @@ export function StageAura({ reduced }: { reduced: boolean }) {
     const canvas = ref.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
-    const smooth = { sharee: 0, nexa: 0, user: 0 };
-    const last = { sharee: 0, nexa: 0, user: 0 };
+    const smooth = { core: 0, user: 0 };
+    const last = { core: 0, user: 0 };
     const rings: Ring[] = [];
     const pointer = { x: 0.5, y: 0.45, tx: 0.5, ty: 0.45 };
     let raf = 0;
@@ -64,7 +63,7 @@ export function StageAura({ reduced }: { reduced: boolean }) {
     const draw = (now: number) => {
       const t = now / 1000;
       // Attack fast, release slowly: the light follows the voice, then settles.
-      for (const k of ["sharee", "nexa", "user"] as const) {
+      for (const k of ["core", "user"] as const) {
         const target = levels[k];
         smooth[k] += (target - smooth[k]) * (target > smooth[k] ? 0.35 : 0.05);
       }
@@ -78,26 +77,18 @@ export function StageAura({ reduced }: { reduced: boolean }) {
       ctx.clearRect(0, 0, w, h);
       ctx.globalCompositeOperation = "lighter";
 
-      // Ambient: two slow, faint colour clouds that are always there.
-      const s = smooth.sharee;
-      const n = smooth.nexa;
+      // Ambient: Core's luminous nebula centred on the stage.
+      const c = smooth.core;
       const u = smooth.user;
-      SHAREE.forEach((rgb, i) => {
-        const a = t * (0.07 + i * 0.03) + i * 2.1;
-        const x = w * (0.17 + 0.07 * Math.sin(a)) + lx;
-        const y = h * (0.42 + 0.12 * Math.cos(a * 1.3)) + ly;
-        blob(x, y, m * (0.22 + 0.05 * i + s * (0.26 - i * 0.04)), rgb, 0.05 + s * (0.42 - i * 0.09));
-      });
-      NEXA.forEach((rgb, i) => {
-        const a = t * (0.06 + i * 0.035) + i * 1.7 + 1;
-        const x = w * (0.83 + 0.07 * Math.cos(a)) + lx;
-        const y = h * (0.42 + 0.12 * Math.sin(a * 1.2)) + ly;
-        blob(x, y, m * (0.22 + 0.05 * i + n * (0.26 - i * 0.04)), rgb, 0.05 + n * (0.42 - i * 0.09));
-      });
-      // The core glows in both colours while they speak, violet while you talk.
       const coreX = w * 0.5 + lx * 0.6;
       const coreY = h * 0.44 + ly * 0.6;
-      blob(coreX, coreY, m * (0.16 + 0.12 * Math.max(s, n, u)), "130, 90, 255", 0.035 + 0.16 * Math.max(s, n, u));
+      CORE_LIGHT.forEach((rgb, i) => {
+        const a = t * (0.07 + i * 0.03) + i * 2.1;
+        const x = coreX + w * 0.08 * Math.sin(a);
+        const y = coreY + h * 0.08 * Math.cos(a * 1.3);
+        blob(x, y, m * (0.24 + 0.05 * i + c * (0.28 - i * 0.04)), rgb, 0.045 + c * (0.4 - i * 0.08));
+      });
+      blob(coreX, coreY, m * (0.16 + 0.14 * Math.max(c, u)), "130, 90, 255", 0.035 + 0.18 * Math.max(c, u));
       USER.forEach((rgb, i) => {
         const a = t * 0.11 + i * 3;
         blob(w * (0.5 + 0.18 * Math.sin(a)) + lx, h * (1.02 - u * 0.25), m * (0.16 + u * 0.3), rgb, u * (0.34 - i * 0.12));
@@ -105,13 +96,12 @@ export function StageAura({ reduced }: { reduced: boolean }) {
 
       // A ring for every loud syllable.
       if (!reduced) {
-        const spawn = (k: "sharee" | "nexa" | "user", x: number, y: number, rgb: string) => {
+        const spawn = (k: "core" | "user", x: number, y: number, rgb: string) => {
           const v = levels[k];
           if (v > 0.38 && v - last[k] > 0.12 && rings.length < 24) rings.push({ x, y, born: now, rgb, strength: v });
           last[k] = v;
         };
-        spawn("sharee", w * 0.17, h * 0.42, SHAREE[0]!);
-        spawn("nexa", w * 0.83, h * 0.42, NEXA[0]!);
+        spawn("core", w * 0.5, h * 0.44, CORE_LIGHT[0]!);
         spawn("user", w * 0.5, h * 0.98, USER[0]!);
         ctx.lineWidth = Math.max(1, w / 520);
         for (let i = rings.length - 1; i >= 0; i--) {

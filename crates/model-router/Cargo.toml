@@ -1,6 +1,6 @@
 [package]
 name = "nexonic-model-router"
-description = "Brains for Sharee and Nexa: the bundled on-device model, OpenRouter (free-only catalogue, cooldown fallback) and own-key cloud providers."
+description = "Brains for Core: the bundled on-device model, OpenRouter (free-only catalogue, cooldown fallback) and own-key cloud providers."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

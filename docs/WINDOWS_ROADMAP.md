@@ -8,7 +8,7 @@ Nexonic AI currently ships first on Apple Silicon macOS. Because the UI (`React 
 
 - **Interface & Rendering:** `apps/desktop/src/` runs unmodified inside Tauri 2 on Microsoft Edge **WebView2**.
 - **Core Rust Crates:** `nexonic-permissions`, `nexonic-memory-engine` (`rusqlite` + `XChaCha20-Poly1305` + `WAL`), and `nexonic-model-router` (OpenRouter / BYOK + `llama.cpp` backend) compile cross-platform (`rust.yml` already verifies non-macOS crates on `ubuntu-latest`).
-- **Offline Human Voices:** `src-tauri/src/supertonic.rs` (`ort` CPU ONNX) + `speech_prep.rs` require zero Apple frameworks (`~404 MB` pack, `~566 MB` peak RSS, `M4` Sharee & `F1` Nexa English/Urdu presets).
+- **Offline Human Voices:** `src-tauri/src/supertonic.rs` (`ort` CPU ONNX) + `speech_prep.rs` require zero Apple frameworks (`~404 MB` pack, `~566 MB` peak RSS, `M4` Core English/Urdu preset).
 
 ---
 

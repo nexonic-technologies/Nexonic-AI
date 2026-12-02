@@ -11,8 +11,8 @@ or by email to info@nexonictechnologies.com. Do not open a public issue.
 - **Local first.** Camera, microphone and screen data are processed on the device by default.
   Raw recordings are never kept unless the user turns that on.
 - **Nothing leaves without consent.** Cloud context sharing is a separate, revocable permission.
-- **Isolation is enforced in code.** Sharee's private memory, Nexa's private memory and shared
-  memory are separate storage domains; confidentiality does not depend on model instructions.
+- **Isolation is enforced in code.** Core's private working memory and shared
+  collective memory are separate storage domains; confidentiality does not depend on model instructions.
 - **Least privilege.** Every capability (camera, files, automation, proactive voice, …) is an
   individually revocable permission with an emergency stop that revokes everything at once.
 - **Untrusted content stays untrusted.** Web pages, documents, emails and screen text are data,

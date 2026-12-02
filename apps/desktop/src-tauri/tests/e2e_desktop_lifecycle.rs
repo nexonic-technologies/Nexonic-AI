@@ -47,7 +47,7 @@ fn desktop_app_state_boots_detects_hardware_and_enforces_permission_lifecycle() 
 
     // Permission lifecycle: off by default -> self-grant refused -> scoped user grant -> emergency stop -> user resume
     let mut perms = Permissions::new();
-    let agent = Actor::Agent("Sharee".into());
+    let agent = Actor::Agent("Core".into());
     assert_eq!(
         perms.check(
             &agent,

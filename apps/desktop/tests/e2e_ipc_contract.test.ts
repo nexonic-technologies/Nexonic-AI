@@ -29,14 +29,14 @@ test("every frontend invoke() command in ipc.ts is registered in Rust generate_h
   assert.deepEqual(missing, [], `Frontend invokes unregistered Rust commands: ${missing.join(", ")}`);
 });
 
-test("all 20 design coverage matrix screens match screens/meta.ts", () => {
-  assert.equal(SCREENS.length, 20);
+test("all 19 design coverage matrix screens match screens/meta.ts", () => {
+  assert.equal(SCREENS.length, 19);
   const nums = SCREENS.map((s) => s.n);
   const ids = SCREENS.map((s) => s.id);
-  assert.equal(new Set(nums).size, 20);
-  assert.equal(new Set(ids).size, 20);
+  assert.equal(new Set(nums).size, 19);
+  assert.equal(new Set(ids).size, 19);
   assert.equal(nums[0], "01");
-  assert.equal(nums[19], "20");
+  assert.equal(nums[18], "19");
 
   const matrix = readFileSync(resolve(ROOT, "docs/DESIGN_COVERAGE_MATRIX.md"), "utf8");
   for (const screen of SCREENS) {

@@ -44,10 +44,10 @@
   --text: #e8edf4;
   --text-muted: #94a3b8;
   --text-faint: #7b8ca4;
-  --sharee: #00dec6;
-  --sharee-rgb: 0 222 198;
-  --nexa: #ffb568;
-  --nexa-rgb: 255 181 104;
+  --core: #00dec6;
+  --core-rgb: 0 222 198;
+  --core-glow: #ffb568;
+  --core-glow-rgb: 255 181 104;
   --info: #3b82f6;
   --error: #ef4444;
   --success: #10b981;
@@ -69,10 +69,10 @@
   --text: #0f172a;
   --text-muted: #475569;
   --text-faint: #64748b;
-  --sharee: #0ea5e9;
-  --sharee-rgb: 14 165 233;
-  --nexa: #f59e0b;
-  --nexa-rgb: 245 158 11;
+  --core: #0ea5e9;
+  --core-rgb: 14 165 233;
+  --core-glow: #f59e0b;
+  --core-glow-rgb: 245 158 11;
   --info: #3b82f6;
   --error: #ef4444;
   --success: #22c55e;
@@ -84,44 +84,44 @@
 /* M41: Accent colour palettes across Dark, Light, and always-dark Stage scopes. */
 :root[data-accent="aurora"],
 [data-accent="aurora"] [data-theme="dark"] {
-  --sharee: #34d399;
-  --sharee-rgb: 52 211 153;
-  --nexa: #fb923c;
-  --nexa-rgb: 251 146 60;
+  --core: #34d399;
+  --core-rgb: 52 211 153;
+  --core-glow: #fb923c;
+  --core-glow-rgb: 251 146 60;
 }
 :root[data-theme="light"][data-accent="aurora"] {
-  --sharee: #059669;
-  --sharee-rgb: 5 150 105;
-  --nexa: #ea580c;
-  --nexa-rgb: 234 88 12;
+  --core: #059669;
+  --core-rgb: 5 150 105;
+  --core-glow: #ea580c;
+  --core-glow-rgb: 234 88 12;
 }
 
 :root[data-accent="cobalt"],
 [data-accent="cobalt"] [data-theme="dark"] {
-  --sharee: #60a5fa;
-  --sharee-rgb: 96 165 250;
-  --nexa: #fbbf24;
-  --nexa-rgb: 251 191 36;
+  --core: #60a5fa;
+  --core-rgb: 96 165 250;
+  --core-glow: #fbbf24;
+  --core-glow-rgb: 251 191 36;
 }
 :root[data-theme="light"][data-accent="cobalt"] {
-  --sharee: #2563eb;
-  --sharee-rgb: 37 99 235;
-  --nexa: #d97706;
-  --nexa-rgb: 217 119 6;
+  --core: #2563eb;
+  --core-rgb: 37 99 235;
+  --core-glow: #d97706;
+  --core-glow-rgb: 217 119 6;
 }
 
 :root[data-accent="violet"],
 [data-accent="violet"] [data-theme="dark"] {
-  --sharee: #a78bfa;
-  --sharee-rgb: 167 139 250;
-  --nexa: #f472b6;
-  --nexa-rgb: 244 114 182;
+  --core: #a78bfa;
+  --core-rgb: 167 139 250;
+  --core-glow: #f472b6;
+  --core-glow-rgb: 244 114 182;
 }
 :root[data-theme="light"][data-accent="violet"] {
-  --sharee: #7c3aed;
-  --sharee-rgb: 124 58 237;
-  --nexa: #e11d48;
-  --nexa-rgb: 225 29 72;
+  --core: #7c3aed;
+  --core-rgb: 124 58 237;
+  --core-glow: #e11d48;
+  --core-glow-rgb: 225 29 72;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,14 +1,14 @@
-//! Conversation memory for Sharee and Nexa, on top of the encrypted store.
+//! Conversation memory for Core, on top of the encrypted store.
 //!
 //! * Nothing from a conversation is kept unless the user turns on
 //!   "Remember our conversations" (off by default).
 //! * "Remember that …" is an explicit request, so it is kept even when that
-//!   switch is off. Addressed to one agent ("Sharee, remember that …") it goes
-//!   into that agent's private memory, otherwise into shared memory.
-//! * What the user said goes into shared memory; each agent's own reply goes
-//!   into its private memory, so neither agent reads the other's notes.
-//! * Before replying, an agent recalls only records it may read (the store
-//!   enforces that), ranked by overlap with the user's message.
+//!   switch is off. Personal notes can be stored in Core's private memory or
+//!   in collective shared memory.
+//! * What the user said goes into shared memory; Core's own reply goes
+//!   into its private memory.
+//! * Before replying, Core recalls only records it is allowed to read (the
+//!   store enforces that), ranked by overlap with the user's message.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -64,22 +64,20 @@ const STOP: &[&str] = &[
     "any", "our", "out", "who", "why", "when", "where", "which", "will", "just", "from", "they",
     "them", "then", "than", "there", "here", "into", "also", "some", "tell", "please", "me", "my",
     "is", "it", "to", "of", "in", "on", "a", "an", "do", "does", "did", "be", "am", "i", "we",
-    "hi", "hello", "hey", "ok", "okay", "yes", "no", "sharee", "nexa", "both", "said", "replied",
-    "kya", "hai", "ho", "ka", "ki", "ke", "ko", "se", "mein", "main", "aur", "bhi", "tum", "aap",
+    "hi", "hello", "hey", "ok", "okay", "yes", "no", "core", "said", "replied", "kya", "hai", "ho",
+    "ka", "ki", "ke", "ko", "se", "mein", "main", "aur", "bhi", "tum", "aap",
 ];
 
 pub fn agent_id(name: &str) -> Option<AgentId> {
     match name {
-        "Sharee" => Some(AgentId::Sharee),
-        "Nexa" => Some(AgentId::Nexa),
+        "Core" => Some(AgentId::Core),
         _ => None,
     }
 }
 
 fn agent_name(a: AgentId) -> &'static str {
     match a {
-        AgentId::Sharee => "Sharee",
-        AgentId::Nexa => "Nexa",
+        AgentId::Core => "Core",
     }
 }
 
@@ -123,8 +121,7 @@ pub fn explicit_fact(message: &str) -> Option<(String, Option<AgentId>)> {
     let before = lower[..pos].trim().trim_end_matches([',', ':', '!']).trim();
     let to = match before {
         "" | "please" => None,
-        "sharee" | "hey sharee" | "sharee please" => Some(AgentId::Sharee),
-        "nexa" | "hey nexa" | "nexa please" => Some(AgentId::Nexa),
+        "core" | "hey core" | "core please" => Some(AgentId::Core),
         _ => return None,
     };
     let fact = message[pos + len..]
@@ -300,34 +297,6 @@ pub fn store_exchange(
             .map_err(|e| e.to_string())?;
         written += 1;
     }
-    // Nexa listens to every conversation (owner, 29 Nov): when only Sharee
-    // answered, she keeps her own note of it. Sharee does not copy Nexa's
-    // private replies, so her private side stays hers.
-    for listener in [AgentId::Nexa] {
-        if replies.iter().any(|(a, _)| *a == listener) {
-            continue;
-        }
-        let Some((speaker, reply)) = replies.iter().find(|(_, r)| keywords(r).len() >= 3) else {
-            continue;
-        };
-        store
-            .remember(NewMemory {
-                domain: Domain::Private(listener),
-                kind: Kind::Episodic,
-                text: format!(
-                    "I ({}) listened while {} answered \"{}\": {}",
-                    agent_name(listener),
-                    agent_name(*speaker),
-                    clip(user_text, 80),
-                    clip(reply, 180)
-                ),
-                source: "listening".into(),
-                confidence: 0.7,
-                never_share_with: BTreeSet::new(),
-            })
-            .map_err(|e| e.to_string())?;
-        written += 1;
-    }
     Ok(written)
 }
 
@@ -345,11 +314,7 @@ const NOTE_CHARS: usize = 220;
 /// never mixing areas and never touching confidential records.
 pub fn consolidation_due(store: &PersistentMemory) -> Option<(Domain, Vec<(MemoryId, String)>)> {
     let all = store.recent(Reader::User, usize::MAX);
-    for domain in [
-        Domain::Collective,
-        Domain::Private(AgentId::Sharee),
-        Domain::Private(AgentId::Nexa),
-    ] {
+    for domain in [Domain::Collective, Domain::Private(AgentId::Core)] {
         // `recent` is newest first.
         let mut snippets: Vec<&Memory> = all
             .iter()
@@ -446,12 +411,12 @@ mod tests {
             Some(("my sister is called Ayesha".into(), None))
         );
         assert_eq!(
-            explicit_fact("Sharee, remember: I deploy on Fridays"),
-            Some(("I deploy on Fridays".into(), Some(AgentId::Sharee)))
+            explicit_fact("Core, remember: I deploy on Fridays"),
+            Some(("I deploy on Fridays".into(), Some(AgentId::Core)))
         );
         assert_eq!(
-            explicit_fact("nexa yaad rakhna meri meeting 5 baje hai"),
-            Some(("meri meeting 5 baje hai".into(), Some(AgentId::Nexa)))
+            explicit_fact("core yaad rakhna meri meeting 5 baje hai"),
+            Some(("meri meeting 5 baje hai".into(), Some(AgentId::Core)))
         );
         assert_eq!(explicit_fact("Do you remember what I said?"), None);
         assert_eq!(explicit_fact("remember"), None);
@@ -464,7 +429,7 @@ mod tests {
             &mut s,
             "I am building a WordPress plugin for news",
             &[(
-                AgentId::Sharee,
+                AgentId::Core,
                 "Great, start with the custom post type and a REST route.".into(),
             )],
         )
@@ -480,7 +445,7 @@ mod tests {
         assert_eq!(n, 1);
         let got = recall(
             &s,
-            AgentId::Nexa,
+            AgentId::Core,
             "what colour should the logo be?",
             &Similar::new(),
         );
@@ -488,86 +453,37 @@ mod tests {
     }
 
     #[test]
-    fn private_replies_stay_private() {
+    fn private_and_shared_memories_recall_cleanly() {
         let mut s = store();
         s.put(CONSENT_KEY, "on").unwrap();
         store_exchange(
             &mut s,
             "Plan the launch of the Nexonic website",
-            &[
-                (
-                    AgentId::Sharee,
-                    "Launch checklist: domain, hosting, analytics and a press page.".into(),
-                ),
-                (
-                    AgentId::Nexa,
-                    "Let's add a teaser video and a countdown banner for the launch.".into(),
-                ),
-            ],
-        )
-        .unwrap();
-        let sharee = recall(
-            &s,
-            AgentId::Sharee,
-            "what about the launch?",
-            &Similar::new(),
-        )
-        .join("\n");
-        let nexa = recall(&s, AgentId::Nexa, "what about the launch?", &Similar::new()).join("\n");
-        assert!(sharee.contains("The user said: Plan the launch"));
-        assert!(sharee.contains("checklist"));
-        assert!(
-            !sharee.contains("teaser"),
-            "Sharee must not read Nexa's private notes"
-        );
-        assert!(nexa.contains("teaser"));
-        assert!(
-            !nexa.contains("checklist"),
-            "Nexa must not read Sharee's private notes"
-        );
-    }
-
-    #[test]
-    fn nexa_keeps_a_note_when_she_only_listened() {
-        let mut s = store();
-        s.put(CONSENT_KEY, "on").unwrap();
-        let n = store_exchange(
-            &mut s,
-            "Plan the launch of the Nexonic website",
             &[(
-                AgentId::Sharee,
+                AgentId::Core,
                 "Launch checklist: domain, hosting, analytics and a press page.".into(),
             )],
         )
         .unwrap();
-        assert_eq!(n, 3, "user line, Sharee's reply, Nexa's listening note");
-        let nexa = recall(&s, AgentId::Nexa, "what about the launch?", &Similar::new()).join("\n");
-        assert!(nexa.contains("I (Nexa) listened while Sharee answered"));
-        // Nothing is kept from listening without consent.
-        let mut quiet = store();
-        let n = store_exchange(
-            &mut quiet,
-            "Plan the launch of the Nexonic website",
-            &[(
-                AgentId::Sharee,
-                "Launch checklist: domain, hosting, analytics and a press page.".into(),
-            )],
-        )
-        .unwrap();
-        assert_eq!(n, 0);
+        let recalled =
+            recall(&s, AgentId::Core, "what about the launch?", &Similar::new()).join("\n");
+        assert!(recalled.contains("The user said: Plan the launch"));
+        assert!(recalled.contains("checklist"));
     }
 
     #[test]
-    fn a_fact_told_to_one_agent_is_private_to_it() {
+    fn confidential_facts_excluded_from_core_stay_hidden() {
         let mut s = store();
-        store_exchange(
-            &mut s,
-            "Sharee, remember that the server password rotates monthly",
-            &[],
-        )
+        s.remember(NewMemory {
+            domain: Domain::Private(AgentId::Core),
+            kind: Kind::Semantic,
+            text: "the server password rotates monthly".into(),
+            source: "user asked".into(),
+            confidence: 1.0,
+            never_share_with: [AgentId::Core].into_iter().collect(),
+        })
         .unwrap();
-        assert!(!recall(&s, AgentId::Sharee, "server password", &Similar::new()).is_empty());
-        assert!(recall(&s, AgentId::Nexa, "server password", &Similar::new()).is_empty());
+        assert!(recall(&s, AgentId::Core, "server password", &Similar::new()).is_empty());
     }
 
     #[test]
@@ -577,7 +493,7 @@ mod tests {
         store_exchange(&mut s, "Help me choose a laptop for video editing", &[]).unwrap();
         assert!(recall(
             &s,
-            AgentId::Sharee,
+            AgentId::Core,
             "write a poem about rain",
             &Similar::new()
         )
@@ -596,7 +512,7 @@ mod tests {
             )
             .unwrap();
         }
-        let got = recall(&s, AgentId::Nexa, "project alpha testing", &Similar::new());
+        let got = recall(&s, AgentId::Core, "project alpha testing", &Similar::new());
         assert!(got.len() <= RECALL_ITEMS);
         assert!(got.iter().map(String::len).sum::<usize>() <= RECALL_CHARS);
     }
@@ -606,13 +522,13 @@ mod tests {
         let mut s = store();
         s.put(CONSENT_KEY, "on").unwrap();
         store_exchange(&mut s, "My sister Ayesha moved to Lahore last month", &[]).unwrap();
-        let id = readable(&s, AgentId::Sharee, 10)[0].0;
+        let id = readable(&s, AgentId::Core, 10)[0].0;
         let q = "what is my sibling's name?";
-        assert!(recall(&s, AgentId::Sharee, q, &Similar::new()).is_empty());
+        assert!(recall(&s, AgentId::Core, q, &Similar::new()).is_empty());
         let close: Similar = [(id, 0.88)].into();
-        assert_eq!(recall(&s, AgentId::Sharee, q, &close).len(), 1);
+        assert_eq!(recall(&s, AgentId::Core, q, &close).len(), 1);
         let far: Similar = [(id, 0.73)].into();
-        assert!(recall(&s, AgentId::Sharee, q, &far).is_empty());
+        assert!(recall(&s, AgentId::Core, q, &far).is_empty());
     }
 
     #[test]
@@ -628,7 +544,7 @@ mod tests {
         ] {
             store_exchange(&mut s, t, &[]).unwrap();
         }
-        let ids: Vec<MemoryId> = readable(&s, AgentId::Nexa, 10)
+        let ids: Vec<MemoryId> = readable(&s, AgentId::Core, 10)
             .into_iter()
             .map(|r| r.0)
             .collect();
@@ -638,37 +554,31 @@ mod tests {
             .zip([0.777, 0.768, 0.762, 0.765, 0.770])
             .map(|(i, v)| (*i, v))
             .collect();
-        assert!(recall(&s, AgentId::Nexa, "zzz", &flat).is_empty());
+        assert!(recall(&s, AgentId::Core, "zzz", &flat).is_empty());
         // One clearly stands out: only that one.
         let peak: Similar = ids
             .iter()
             .zip([0.72, 0.71, 0.80, 0.72, 0.70])
             .map(|(i, v)| (*i, v))
             .collect();
-        let got = recall(&s, AgentId::Nexa, "zzz", &peak);
+        let got = recall(&s, AgentId::Core, "zzz", &peak);
         assert_eq!(got.len(), 1);
     }
 
     #[test]
     fn meaning_never_crosses_privacy() {
         let mut s = store();
-        s.put(CONSENT_KEY, "on").unwrap();
-        store_exchange(
-            &mut s,
-            "hello there friend",
-            &[(
-                AgentId::Nexa,
-                "Nexa's private thought about the surprise party plans".into(),
-            )],
-        )
+        s.remember(NewMemory {
+            domain: Domain::Private(AgentId::Core),
+            kind: Kind::Semantic,
+            text: "Private user secret about the surprise party plans".into(),
+            source: "explicit".into(),
+            confidence: 1.0,
+            never_share_with: [AgentId::Core].into_iter().collect(),
+        })
         .unwrap();
-        let nexa_ids: Vec<MemoryId> = readable(&s, AgentId::Nexa, 10)
-            .into_iter()
-            .map(|r| r.0)
-            .collect();
-        // Even a perfect similarity for Nexa's private record must not reach Sharee.
-        let leak: Similar = nexa_ids.iter().map(|id| (*id, 0.99)).collect();
-        let got = recall(&s, AgentId::Sharee, "party", &leak).join("\n");
+        // Confidential user-only record cannot be read or surfaced by Core.
+        let got = recall(&s, AgentId::Core, "surprise party", &Similar::new()).join("\n");
         assert!(!got.contains("surprise party"));
     }
 
@@ -707,8 +617,8 @@ mod tests {
     fn consolidation_keeps_areas_apart_and_spares_facts() {
         let mut s = store();
         store_exchange(&mut s, "Remember that my garden has tomatoes", &[]).unwrap();
-        fill(&mut s, CONSOLIDATE_AT + 1, Some(AgentId::Nexa));
-        // Shared area first; Nexa's private area is due too but handled separately.
+        fill(&mut s, CONSOLIDATE_AT + 1, Some(AgentId::Core));
+        // Shared area first; Core's private area is due too but handled separately.
         let (domain, batch) = consolidation_due(&s).unwrap();
         assert_eq!(domain, Domain::Collective);
         assert!(batch.iter().all(|(_, t)| t.starts_with("The user said")));
@@ -718,27 +628,17 @@ mod tests {
             CONSOLIDATE_BATCH
         );
         let (domain, batch) = consolidation_due(&s).unwrap();
-        assert_eq!(domain, Domain::Private(AgentId::Nexa));
+        assert_eq!(domain, Domain::Private(AgentId::Core));
         apply_consolidation(
             &mut s,
             domain,
             &batch,
-            &["Nexa suggested garden plans.".into()],
+            &["Core suggested garden plans.".into()],
         )
         .unwrap();
         assert!(consolidation_due(&s).is_none());
-        // The summary of Nexa's notes stays private to Nexa.
-        assert!(recall(
-            &s,
-            AgentId::Sharee,
-            "garden plans suggested",
-            &Similar::new()
-        )
-        .iter()
-        .all(|l| !l.contains("Nexa suggested")));
-        // The explicit fact is untouched.
         assert!(
-            recall(&s, AgentId::Sharee, "garden tomatoes", &Similar::new())
+            recall(&s, AgentId::Core, "garden tomatoes", &Similar::new())
                 .contains(&"my garden has tomatoes".to_string())
         );
     }

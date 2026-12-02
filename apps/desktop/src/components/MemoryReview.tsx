@@ -1,18 +1,17 @@
-/** Review what Sharee and Nexa remember: search, filter by area, correct,
+/** Review what Core remembers: search, filter by area, correct,
  *  delete and export. Everything here is the real encrypted store. */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ipc, type MemoryView } from "../lib/ipc";
 import { Icon } from "./Icon";
 
-type Area = "all" | "collective" | "sharee" | "nexa";
+type Area = "all" | "collective" | "core";
 const AREAS: { id: Area; label: string }[] = [
   { id: "all", label: "All" },
   { id: "collective", label: "Shared" },
-  { id: "sharee", label: "Sharee" },
-  { id: "nexa", label: "Nexa" },
+  { id: "core", label: "Core" },
 ];
-const AREA_LABEL: Record<string, string> = { collective: "Shared", sharee: "Sharee", nexa: "Nexa" };
+const AREA_LABEL: Record<string, string> = { collective: "Shared", core: "Core" };
 const KIND_LABEL: Record<string, string> = {
   episodic: "Conversation",
   semantic: "Fact",
@@ -91,7 +90,7 @@ export function MemoryReview({ onClose, onChanged }: { onClose: () => void; onCh
           <Icon name="memory" size={22} />
           <div>
             <h3>Memory</h3>
-            <small>What Sharee and Nexa remember · encrypted on this Mac</small>
+            <small>What Core remembers · encrypted on this Mac</small>
           </div>
           <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
         </header>
@@ -149,7 +148,7 @@ export function MemoryReview({ onClose, onChanged }: { onClose: () => void; onCh
             ))}
           </ul>
         )}
-        <p className="muted intel-foot">{desktop ? `${items.length} shown. ` : ""}Shared memories are read by both; Sharee's and Nexa's are private to each. Edits replace the text; deleting removes it and everything derived from it.</p>
+        <p className="muted intel-foot">{desktop ? `${items.length} shown. ` : ""}Shared memories stay separate from Core's private domain. Edits replace the text; deleting removes it and everything derived from it.</p>
       </div>
     </div>
   );

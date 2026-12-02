@@ -25,7 +25,7 @@ fn encrypted_persistent_memory_enforces_isolation_confidentiality_vectors_and_re
     let key = generate_key();
     let wrong_key = generate_key();
 
-    let (sharee_id, confidential_id, shared_id);
+    let (core_id, confidential_id, shared_id);
     {
         let mut mem = PersistentMemory::open(&path, &key).expect("open encrypted store");
 
@@ -36,9 +36,9 @@ fn encrypted_persistent_memory_enforces_isolation_confidentiality_vectors_and_re
             assert_eq!(mode, 0o600, "SQLite file must enforce 0600 permissions");
         }
 
-        sharee_id = mem
+        core_id = mem
             .remember(NewMemory {
-                domain: Domain::Private(AgentId::Sharee),
+                domain: Domain::Private(AgentId::Core),
                 kind: Kind::Semantic,
                 text: "User prefers calm morning standups".into(),
                 source: "e2e".into(),
@@ -48,12 +48,12 @@ fn encrypted_persistent_memory_enforces_isolation_confidentiality_vectors_and_re
             .unwrap();
 
         let mut exclude = BTreeSet::new();
-        exclude.insert(AgentId::Sharee);
+        exclude.insert(AgentId::Core);
         confidential_id = mem
             .remember(NewMemory {
-                domain: Domain::Private(AgentId::Nexa),
+                domain: Domain::Private(AgentId::Core),
                 kind: Kind::Semantic,
-                text: "Private surprise gift note for Sharee".into(),
+                text: "Private user-only secret note".into(),
                 source: "e2e".into(),
                 confidence: 0.95,
                 never_share_with: exclude,
@@ -81,19 +81,16 @@ fn encrypted_persistent_memory_enforces_isolation_confidentiality_vectors_and_re
             Err(MemoryError::ConfidentialityConflict)
         );
 
-        // Agents cannot read each other's private or excluded memories
+        // Confidential user-only memories are invisible to Core while non-confidential ones remain readable
+        assert!(mem.get(Reader::Agent(AgentId::Core), core_id).is_ok());
         assert_eq!(
-            mem.get(Reader::Agent(AgentId::Nexa), sharee_id),
-            Err(MemoryError::Forbidden)
-        );
-        assert_eq!(
-            mem.get(Reader::Agent(AgentId::Sharee), confidential_id),
+            mem.get(Reader::Agent(AgentId::Core), confidential_id),
             Err(MemoryError::Forbidden)
         );
         assert!(mem
-            .context_for(Reader::Agent(AgentId::Sharee))
+            .context_for(Reader::Agent(AgentId::Core))
             .iter()
-            .all(|s| !s.contains("surprise")));
+            .all(|s| !s.contains("secret")));
 
         mem.put("focus", r#"[{"id":"t1","text":"Run E2E","done":true}]"#)
             .unwrap();
@@ -129,9 +126,9 @@ fn encrypted_persistent_memory_enforces_isolation_confidentiality_vectors_and_re
             "Workspace launch target is 1 Dec"
         );
 
-        reopened.forget(Reader::User, sharee_id).unwrap();
+        reopened.forget(Reader::User, core_id).unwrap();
         assert_eq!(
-            reopened.get(Reader::User, sharee_id),
+            reopened.get(Reader::User, core_id),
             Err(MemoryError::Forbidden)
         );
     }

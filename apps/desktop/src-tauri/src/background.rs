@@ -5,7 +5,7 @@
 //!
 //! The list itself is written by the Activity Center (encrypted kv
 //! `routines`); this thread checks it every 20 seconds, marks what ran, and
-//! tells the window so Sharee can say it or answer it.
+//! tells the window so Core can say it or answer it.
 
 use std::time::Duration;
 
@@ -125,7 +125,7 @@ fn tick(app: &AppHandle) {
     };
     for r in &run {
         let (title, body) = if r.kind == "ask" {
-            ("Sharee", format!("Your routine: {}", r.text))
+            ("Core", format!("Your routine: {}", r.text))
         } else {
             ("Reminder", r.text.clone())
         };

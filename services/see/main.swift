@@ -15,7 +15,7 @@
 //                                        (Computer Control; the user confirmed it)
 //
 // The picture is returned only as a small preview for the user to check; it is
-// never written to disk. Only the recognised text goes to Sharee and Nexa, and
+// never written to disk. Only the recognised text goes to Core, and
 // only after the user sends it.
 
 import AppKit

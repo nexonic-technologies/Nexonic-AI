@@ -22,13 +22,12 @@ pub enum Capability {
     ProactiveVoice,
     AutomaticMemoryLearning,
     AutomaticSkillAcquisition,
-    InterAgentCommunication,
     CloudContextSharing,
     RawRecordingRetention,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 14] = [
+    pub const ALL: [Capability; 13] = [
         Capability::Camera,
         Capability::Microphone,
         Capability::Screen,
@@ -40,7 +39,6 @@ impl Capability {
         Capability::ProactiveVoice,
         Capability::AutomaticMemoryLearning,
         Capability::AutomaticSkillAcquisition,
-        Capability::InterAgentCommunication,
         Capability::CloudContextSharing,
         Capability::RawRecordingRetention,
     ];
@@ -244,7 +242,7 @@ mod tests {
     use super::*;
 
     fn agent() -> Actor {
-        Actor::Agent("sharee".into())
+        Actor::Agent("core".into())
     }
 
     #[test]

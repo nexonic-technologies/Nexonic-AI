@@ -31,11 +31,12 @@ verify_app_bundle() {
   echo "$QWEN_SHA  $res/models/qwen3.5-2b-q4_k_m.gguf" | shasum -a 256 -c -
   echo "$EMBED_SHA  $res/models/multilingual-e5-small-q8_0.gguf" | shasum -a 256 -c -
 
-  for h in nexonic-listen nexonic-see nexonic-avatar; do
+  for h in nexonic-listen nexonic-see; do
     test -x "$res/helpers/$h" || { echo "missing executable helper: $h" >&2; exit 1; }
   done
   otool -l "$res/helpers/nexonic-listen" | grep -q __info_plist
   test ! -e "$res/helpers/nexonic-voice" || { echo "unexpected legacy helper nexonic-voice" >&2; exit 1; }
+  test ! -e "$res/helpers/nexonic-avatar" || { echo "unexpected removed helper nexonic-avatar" >&2; exit 1; }
 }
 
 verify_app_bundle "$APP"

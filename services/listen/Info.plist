@@ -7,8 +7,8 @@
 	<key>CFBundleName</key>
 	<string>Nexonic AI Listening</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Sharee and Nexa listen only while you turn the microphone on, so you can talk to them.</string>
+	<string>Core listens only while you turn the microphone on, so you can talk together.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>What you say is turned into text on this Mac, so Sharee and Nexa can answer. Audio never leaves your Mac.</string>
+	<string>What you say is turned into text on this Mac, so Core can answer. Audio never leaves your Mac.</string>
 </dict>
 </plist>

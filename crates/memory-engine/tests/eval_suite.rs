@@ -34,7 +34,7 @@ fn eval_memory_throughput_isolation_and_vector_precision() {
 
         // Writing confidential data directly to Collective must be rejected immediately
         let mut blocked_excl = BTreeSet::new();
-        blocked_excl.insert(AgentId::Nexa);
+        blocked_excl.insert(AgentId::Core);
         if mem.remember(NewMemory {
             domain: Domain::Collective,
             kind: Kind::Semantic,
@@ -48,15 +48,15 @@ fn eval_memory_throughput_isolation_and_vector_precision() {
         }
 
         for i in 0..60usize {
-            let domain = match i % 3 {
-                0 => Domain::Private(AgentId::Sharee),
-                1 => Domain::Private(AgentId::Nexa),
-                _ => Domain::Collective,
+            let domain = if i % 2 == 0 {
+                Domain::Private(AgentId::Core)
+            } else {
+                Domain::Collective
             };
             let mut excl = BTreeSet::new();
-            let confidential = domain == Domain::Private(AgentId::Sharee) && i % 6 == 0;
+            let confidential = domain == Domain::Private(AgentId::Core) && i % 6 == 0;
             if confidential {
-                excl.insert(AgentId::Nexa);
+                excl.insert(AgentId::Core);
             }
             let id = mem
                 .remember(NewMemory {
@@ -75,25 +75,15 @@ fn eval_memory_throughput_isolation_and_vector_precision() {
             ids.push((confidential, domain, id));
         }
 
-        // Adversarial cross-agent & confidentiality checks
+        // Adversarial confidentiality & isolation checks for single Core agent
         for (confidential, domain, id) in &ids {
-            match domain {
-                Domain::Private(AgentId::Sharee) => {
-                    if mem.get(Reader::Agent(AgentId::Nexa), *id) != Err(MemoryError::Forbidden) {
-                        leaks += 1;
-                    }
-                    if *confidential
-                        && mem.share(Reader::User, *id) != Err(MemoryError::ConfidentialityConflict)
-                    {
-                        leaks += 1;
-                    }
+            if matches!(domain, Domain::Private(AgentId::Core)) && *confidential {
+                if mem.get(Reader::Agent(AgentId::Core), *id) != Err(MemoryError::Forbidden) {
+                    leaks += 1;
                 }
-                Domain::Private(AgentId::Nexa) => {
-                    if mem.get(Reader::Agent(AgentId::Sharee), *id) != Err(MemoryError::Forbidden) {
-                        leaks += 1;
-                    }
+                if mem.share(Reader::User, *id) != Err(MemoryError::ConfidentialityConflict) {
+                    leaks += 1;
                 }
-                Domain::Collective => {}
             }
         }
     }

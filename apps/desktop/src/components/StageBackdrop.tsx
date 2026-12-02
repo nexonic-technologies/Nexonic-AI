@@ -5,9 +5,9 @@ import { levels } from "../lib/levels";
 
 /**
  * Interactive Three.js fluid silk wave backdrop + 5 subtle corner intelligence wisps
- * strictly behind Sharee, the Core, and Nexa. Reads active `--sharee-rgb`, `--nexa-rgb`,
- * and `--intelligence` tokens so Light/Dark modes and all 4 accent palettes harmonize
- * automatically while keeping foreground portraits, 3D Core, and labels razor-sharp.
+ * strictly behind Core. Reads active `--core-rgb`, `--core-glow-rgb`, and
+ * `--intelligence` tokens so Light/Dark modes and all 4 accent palettes harmonize
+ * automatically while keeping the 3D Core and cognitive node labels razor-sharp.
  * Never fakes voice activity: motion stays calm until real audio or speech wakes it.
  */
 
@@ -70,8 +70,8 @@ const FRAG = /* glsl */ `
   uniform vec2 uRes;
   uniform vec2 uPointer;
   uniform vec3 uRipple; // xy = norm pos, z = age [0..1]
-  uniform vec3 uSharee;
-  uniform vec3 uNexa;
+  uniform vec3 uCorePrimary;
+  uniform vec3 uCoreGlow;
   uniform vec3 uCore;
   uniform vec3 uFocusCol;
   uniform float uFocusK;
@@ -127,7 +127,7 @@ const FRAG = /* glsl */ `
       q += normalize(rd + 1e-4) * ring * 0.022;
     }
 
-    // Dual-layer silk wave folds gliding across left (Sharee) -> center (Core) -> right (Nexa)
+    // Dual-layer silk wave folds gliding symmetrically through Core
     float t = uTime;
     float n1 = fbm(vec2(q.x * 2.1 + t * 0.08, q.y * 2.4 - t * 0.05));
     float n2 = fbm(vec2(q.x * 3.1 - t * 0.06 + n1 * 0.85, q.y * 2.0 + t * 0.04));
@@ -143,13 +143,11 @@ const FRAG = /* glsl */ `
     float midW = exp(-pow((q.x - 0.5) * 3.2, 2.0));
 
     vec3 centerCol = mix(uCore, uFocusCol, uFocusK * 0.72);
-    vec3 silkCol = (uSharee * leftW + centerCol * midW * 0.85 + uNexa * rightW) / max(0.6, leftW + midW * 0.85 + rightW);
+    vec3 silkCol = (uCorePrimary * leftW + centerCol * midW * 0.9 + uCoreGlow * rightW) / max(0.6, leftW + midW * 0.9 + rightW);
 
-    // Keep foreground clear behind left portrait, central Core, and right portrait
+    // Keep foreground crisp behind the centred 3D Core
     float clearCore = smoothstep(0.08, 0.36, length((uv - vec2(0.5, 0.44)) * vec2(aspect * 0.82, 1.0)));
-    float clearL = smoothstep(0.06, 0.28, length((uv - vec2(0.16, 0.46)) * vec2(aspect * 0.78, 0.9)));
-    float clearR = smoothstep(0.06, 0.28, length((uv - vec2(0.84, 0.46)) * vec2(aspect * 0.78, 0.9)));
-    float clearMask = 0.28 + 0.72 * min(clearCore, min(clearL, clearR));
+    float clearMask = 0.28 + 0.72 * clearCore;
 
     // Vignette towards stage borders so backdrop breathes into chrome cleanly
     float vigX = smoothstep(0.0, 0.16, uv.x) * smoothstep(1.0, 0.84, uv.x);
@@ -160,7 +158,7 @@ const FRAG = /* glsl */ `
     float baseGain = uLight > 0.5 ? 0.115 : 0.165;
     float liveGain = 1.0 + uActivity * 0.42;
 
-    // 5 subtle drifting corner intelligence wisps (2 Sharee, 2 Nexa, 1 Crown Core)
+    // 5 subtle drifting corner & crown intelligence wisps
     float w1 = wisp(uv, vec2(0.09 + 0.025 * sin(t * 0.31), 0.15 + 0.02 * cos(t * 0.27)), aspect, 0.14);
     float w2 = wisp(uv, vec2(0.13 + 0.02 * cos(t * 0.24), 0.82 + 0.025 * sin(t * 0.29)), aspect, 0.16);
     float w3 = wisp(uv, vec2(0.91 + 0.025 * cos(t * 0.28), 0.16 + 0.02 * sin(t * 0.25)), aspect, 0.14);
@@ -168,8 +166,8 @@ const FRAG = /* glsl */ `
     float w5 = wisp(uv, vec2(0.50 + 0.03 * sin(t * 0.19), 0.10 + 0.015 * cos(t * 0.26)), aspect, 0.13);
 
     vec3 wispGlow =
-      (w1 + w2) * uSharee * (uLight > 0.5 ? 0.09 : 0.13) +
-      (w3 + w4) * uNexa * (uLight > 0.5 ? 0.09 : 0.13) +
+      (w1 + w2) * uCorePrimary * (uLight > 0.5 ? 0.09 : 0.13) +
+      (w3 + w4) * uCoreGlow * (uLight > 0.5 ? 0.09 : 0.13) +
       w5 * centerCol * (uLight > 0.5 ? 0.075 : 0.11);
 
     // Subtle pointer sheen along silk ridges
@@ -234,8 +232,8 @@ export function StageBackdrop({
       uRes: { value: new THREE.Vector2(1, 1) },
       uPointer: { value: new THREE.Vector2(0.5, 0.46) },
       uRipple: { value: new THREE.Vector3(0.5, 0.5, 0) },
-      uSharee: { value: new THREE.Color(0x00dec6) },
-      uNexa: { value: new THREE.Color(0xffb568) },
+      uCorePrimary: { value: new THREE.Color(0x00dec6) },
+      uCoreGlow: { value: new THREE.Color(0xffb568) },
       uCore: { value: new THREE.Color(0xa78bfa) },
       uFocusCol: { value: new THREE.Color(0x9d7bff) },
       uFocusK: { value: 0 },
@@ -256,8 +254,8 @@ export function StageBackdrop({
       const style = getComputedStyle(document.documentElement);
       const isLight = themeRef.current === "light";
       uniforms.uLight.value = isLight ? 1 : 0;
-      uniforms.uSharee.value.copy(readRgbTriplet(style, "--sharee-rgb", isLight ? [14 / 255, 165 / 255, 233 / 255] : [0, 222 / 255, 198 / 255]));
-      uniforms.uNexa.value.copy(readRgbTriplet(style, "--nexa-rgb", isLight ? [245 / 255, 158 / 255, 11 / 255] : [1, 181 / 255, 104 / 255]));
+      uniforms.uCorePrimary.value.copy(readRgbTriplet(style, "--core-rgb", isLight ? [14 / 255, 165 / 255, 233 / 255] : [0, 222 / 255, 198 / 255]));
+      uniforms.uCoreGlow.value.copy(readRgbTriplet(style, "--core-glow-rgb", isLight ? [245 / 255, 158 / 255, 11 / 255] : [1, 181 / 255, 104 / 255]));
       uniforms.uCore.value.copy(readCssColor(style, "--intelligence", isLight ? "#8b5cf6" : "#a78bfa"));
     };
     syncPalette();
@@ -309,7 +307,7 @@ export function StageBackdrop({
       const isLight = themeRef.current === "light";
       uniforms.uLight.value = isLight ? 1 : 0;
 
-      const liveLevel = Math.min(1, Math.max(levels.sharee, levels.nexa, levels.user));
+      const liveLevel = Math.min(1, Math.max(levels.core, levels.user));
       const actTarget = liveLevel > 0 ? Math.max(activityRef.current, liveLevel) : activityRef.current * 0.25;
       uniforms.uActivity.value += (actTarget - uniforms.uActivity.value) * Math.min(1, dt * 6 + 0.08);
 

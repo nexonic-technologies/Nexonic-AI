@@ -1,5 +1,4 @@
-/** Sharee and Nexa speak their replies, sentence by sentence while they
- *  stream in:
+/** Core speaks replies sentence by sentence while they stream in:
  *  - "local" (default): on-device Supertonic 3 CPU ONNX (Windows & Mac, English & Urdu);
  *  - "elevenlabs": Eleven v4 Turbo with the user's own key;
  *  - "openai": gpt-4o-mini-tts with the user's own key.
@@ -9,14 +8,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { inDesktop, ipc } from "./ipc";
 
 export type VoiceEngine = "local" | "elevenlabs" | "openai";
-/** Default voices per engine: Sharee a gentle young male voice, Nexa a soft young female voice. */
-export const ENGINE_DEFAULTS: Record<VoiceEngine, Record<"Sharee" | "Nexa", string>> = {
-  local: { Sharee: "M4", Nexa: "F1" },
-  elevenlabs: { Sharee: "", Nexa: "" },
-  openai: { Sharee: "ash", Nexa: "coral" },
+/** Default voice per engine for Core. */
+export const ENGINE_DEFAULTS: Record<VoiceEngine, Record<"Core", string>> = {
+  local: { Core: "M4" },
+  elevenlabs: { Core: "" },
+  openai: { Core: "ash" },
 };
 
-export type Agent = "Sharee" | "Nexa";
+export type Agent = "Core";
 
 export interface VoicePrefs {
   /** Read replies aloud. */
@@ -211,15 +210,15 @@ export function useSpeaker(
       const e = prefsRef.current.engine;
       const hint =
         e === "local"
-          ? "Download the compact on-device voice (~404 MB) in Voice Studio to hear them offline."
+          ? "Download the compact on-device voice (~404 MB) in Voice Studio to hear Core offline."
           : e === "openai"
-            ? "Add your OpenAI key in Voice to hear them."
-            : "Add your ElevenLabs key in Voice to hear them.";
+            ? "Add your OpenAI key in Voice to hear Core."
+            : "Add your ElevenLabs key in Voice to hear Core.";
       cb.current.onSilent(hint);
       return;
     }
     if (engine === "elevenlabs" && !engineVoiceFor(prefsRef.current, engine, agent)) {
-      cb.current.onSilent(`Choose ${agent}'s ElevenLabs voice in Voice.`);
+      cb.current.onSilent("Choose Core's ElevenLabs voice in Voice.");
       return;
     }
     queue.current.push({ agent, text, gen: generation.current });
@@ -266,9 +265,7 @@ export function useSpeaker(
   /** Plays a short sample (Voice settings). */
   const preview = useCallback((agent: Agent, engine: VoiceEngine, voice: string) => {
     stop();
-    const line = agent === "Sharee"
-      ? "Hey, take your time. Tell me what is on your mind, and we will walk through it calmly together."
-      : "Hey there, it is so good to hear from you. Take a breath, no rush at all, I am listening.";
+    const line = "Hey, take your time. Tell me what is on your mind, and we will walk through it calmly together.";
     const gen = generation.current;
     const clip: Clip = {
       agent,

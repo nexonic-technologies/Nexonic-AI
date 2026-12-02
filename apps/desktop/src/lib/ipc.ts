@@ -28,7 +28,7 @@ export interface MemorySummary {
 
 export interface MemoryView {
   id: number;
-  domain: "sharee" | "nexa" | "collective";
+  domain: "core" | "collective";
   kind: string;
   text: string;
   source: string;
@@ -123,39 +123,10 @@ export interface WorkflowReport {
   steps: WorkflowStepResult[];
 }
 
-export interface MutualLesson {
-  id: string;
-  fromAgent: string;
-  toAgent: string;
-  insight: string;
-  enabled: boolean;
-  createdAt: number;
-}
-
-export interface MutualProposal {
-  id: string;
-  fromAgent: string;
-  toAgent: string;
-  insight: string;
-  createdAt: number;
-}
-
-export interface MutualState {
-  active: MutualLesson[];
-  pending: MutualProposal[];
-}
-
-export interface MutualReflectResult {
-  status: "added" | "none" | "no_context" | "no_brain";
-  added: number;
-  state: MutualState;
-}
-
 export interface DatasetBreakdown {
   styles: number;
   facts: number;
   skills: number;
-  mutual: number;
   memories: number;
   total: number;
   skippedConfidential: number;
@@ -279,7 +250,6 @@ export type Capability =
   | "ProactiveVoice"
   | "AutomaticMemoryLearning"
   | "AutomaticSkillAcquisition"
-  | "InterAgentCommunication"
   | "CloudContextSharing"
   | "RawRecordingRetention";
 
@@ -352,26 +322,6 @@ export interface Seen {
   preview: string;
 }
 
-/** Custom avatars (services/avatar): the user's own clip, prepared on the Mac. */
-export interface AvatarMeta {
-  face: { cx: number; cy: number; w: number };
-  warnings: string[];
-  seconds: number;
-  createdAt: number;
-}
-/** idle loops; chat turns to the partner; talk loops while they speak. */
-export type AvatarKind = "idle" | "chat" | "talk";
-export type AgentClips = Record<AvatarKind, AvatarMeta | null>;
-export interface AvatarStatus {
-  available: boolean;
-  sharee: AgentClips;
-  nexa: AgentClips;
-}
-export type AvatarEvent =
-  | { type: "progress"; value: number }
-  | { type: "done"; meta: AvatarMeta }
-  | { type: "error"; message: string };
-
 /** Text the user handed over: a selection, a document or a web page. */
 export interface ContextText {
   label: string;
@@ -434,7 +384,7 @@ export interface RoutineProposal {
   text: string;
 }
 export interface StyleProposal {
-  agent: "both" | "Sharee" | "Nexa";
+  agent: "Core";
   formality?: "casual" | "balanced" | "formal";
   humour?: "none" | "little" | "lots";
   length?: "shorter" | "normal" | "longer";
@@ -468,12 +418,12 @@ export const ipc = {
   memoriesRecent: (limit = 20) => call<MemoryView[]>("memories_recent", { limit }),
   rememberNote: (
     text: string,
-    domain: "sharee" | "nexa" | "collective" = "collective",
+    domain: "core" | "collective" = "collective",
     kind = "semantic",
     neverShareWith: string[] = [],
   ) => call<MemoryView>("remember_note", { text, domain, kind, neverShareWith }),
   forgetMemory: (id: number) => call<void>("forget_memory", { id }),
-  /** Every word of `query` (any part, any case); area "all", "collective", "sharee" or "nexa". */
+  /** Every word of `query` (any part, any case); area "all", "collective", or "core". */
   memorySearch: (query: string, area = "all", limit = 500) => call<MemoryView[]>("memory_search", { query, area, limit }),
   /** The user corrects a memory's text. */
   memoryCorrect: (id: number, text: string) => call<MemoryView>("memory_correct", { id, text }),
@@ -483,7 +433,7 @@ export const ipc = {
   memoryConsent: () => call<boolean>("memory_consent"),
   memorySetConsent: (on: boolean) => call<boolean>("memory_set_consent", { on }),
   /** Keeps "remember that …" facts, and the exchange itself when allowed. */
-  rememberExchange: (userText: string, replies: { agent: "Sharee" | "Nexa"; text: string }[]) =>
+  rememberExchange: (userText: string, replies: { agent: "Core"; text: string }[]) =>
     call<number>("remember_exchange", { userText, replies }),
   /** Folds old conversation notes into a few short notes, on this Mac. */
   memoryConsolidate: () => call<number>("memory_consolidate"),
@@ -536,19 +486,12 @@ export const ipc = {
   learnedForget: (id?: string) => call<Learned[]>("learned_forget", { id: id ?? null }),
   /** M37: Acquired skills and pending skill proposals. */
   skillsState: () => call<SkillsState>("skills_state"),
-  skillsCreate: (agent: "both" | "Sharee" | "Nexa", name: string, triggers: string, steps: string) =>
+  skillsCreate: (agent: "Core", name: string, triggers: string, steps: string) =>
     call<SkillsState>("skills_create", { agent, name, triggers, steps }),
   skillsApprove: (id: string) => call<SkillsState>("skills_approve", { id }),
   skillsDismiss: (id: string) => call<SkillsState>("skills_dismiss", { id }),
   skillsToggle: (id: string, enabled: boolean) => call<SkillsState>("skills_toggle", { id, enabled }),
   skillsDelete: (id: string) => call<SkillsState>("skills_delete", { id }),
-  /** M38: Mutual learning between Sharee and Nexa. */
-  mutualState: () => call<MutualState>("mutual_state"),
-  mutualReflect: () => call<MutualReflectResult>("mutual_reflect"),
-  mutualApprove: (id: string) => call<MutualState>("mutual_approve", { id }),
-  mutualDismiss: (id: string) => call<MutualState>("mutual_dismiss", { id }),
-  mutualToggle: (id: string, enabled: boolean) => call<MutualState>("mutual_toggle", { id, enabled }),
-  mutualDelete: (id: string) => call<MutualState>("mutual_delete", { id }),
   /** M39: Local dataset curation, GGUF tuning, and LoRA adapter loading. */
   finetuneStatus: () => call<FineTuneStatus>("finetune_status"),
   finetuneBuildDataset: () => call<FineTuneStatus>("finetune_build_dataset"),
@@ -589,23 +532,6 @@ export const ipc = {
   contextCamera: () => call<ContextText>("context_camera"),
   /** One web page the user pasted (Website context). */
   contextWebsite: (url: string) => call<ContextText>("context_website", { url }),
-  avatarStatus: () => call<AvatarStatus>("avatar_status"),
-  /** Sends the chosen video's bytes to the app's own data folder. */
-  avatarUpload: async (agent: "sharee" | "nexa", file: File) => {
-    if (!inDesktop()) return null;
-    const ext = file.name.split(".").pop() ?? "";
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    return invoke<void>("avatar_upload", bytes, { headers: { "x-agent": agent, "x-ext": ext } });
-  },
-  /** Checks, cuts out and packs the uploaded clip on the Mac. */
-  avatarPrepare: (agent: "sharee" | "nexa", kind: AvatarKind, onEvent: (e: AvatarEvent) => void) => {
-    const channel = new Channel<AvatarEvent>();
-    channel.onmessage = onEvent;
-    return call<AvatarMeta>("avatar_prepare", { agent, kind, onEvent: channel });
-  },
-  avatarClip: (agent: "sharee" | "nexa", kind: AvatarKind) => call<ArrayBuffer>("avatar_clip", { agent, kind }),
-  /** One clip, or every clip of that character when `kind` is omitted. */
-  avatarRestore: (agent: "sharee" | "nexa", kind?: AvatarKind) => call<void>("avatar_restore", { agent, kind: kind ?? null }),
   voiceStatus: () => call<VoiceStatus>("voice_status"),
   /** Downloads the compact (~404 MB) Supertonic 3 ONNX files into app data. */
   voiceSetupLocal: (onEvent: (e: LocalVoiceProgress) => void) => {
@@ -630,8 +556,8 @@ export const ipc = {
   /** The user finished talking; the final text follows. */
   listenStop: () => call<void>("listen_stop"),
   listenCancel: () => call<void>("listen_cancel"),
-  /** Streams one reply from Sharee or Nexa; resolves with the full text. */
-  agentReply: (agent: "Sharee" | "Nexa", history: ChatTurn[], onEvent: (e: ReplyEvent) => void) => {
+  /** Streams one reply from Core; resolves with the full text. */
+  agentReply: (agent: "Core", history: ChatTurn[], onEvent: (e: ReplyEvent) => void) => {
     const channel = new Channel<ReplyEvent>();
     channel.onmessage = onEvent;
     return call<string>("agent_reply", { agent, history, onEvent: channel });
@@ -650,7 +576,6 @@ export const capabilityLabel: Record<Capability, string> = {
   ProactiveVoice: "Proactive voice",
   AutomaticMemoryLearning: "Memory learning",
   AutomaticSkillAcquisition: "Skill acquisition",
-  InterAgentCommunication: "Agent-to-agent talk",
   CloudContextSharing: "Cloud context sharing",
   RawRecordingRetention: "Keep raw recordings",
 };

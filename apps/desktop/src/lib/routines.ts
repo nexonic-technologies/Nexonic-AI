@@ -1,8 +1,8 @@
 /** Reminders and routines (Activity Center): kept encrypted on this Mac. In
  *  the Mac app they are checked by the app itself (background.rs), also with
  *  the window closed, and arrive here as events; the browser preview checks
- *  them here. A reminder is said by Sharee (or shown, without
- *  a voice); a routine asks Sharee something at its time, e.g. "plan my day". */
+ *  them here. A reminder is said by Core (or shown, without
+ *  a voice); a routine asks Core something at its time, e.g. "plan my day". */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inDesktop, ipc } from "./ipc";
@@ -11,7 +11,7 @@ export type Repeat = "once" | "daily" | "weekdays" | "weekly";
 
 export interface Routine {
   id: string;
-  /** "remind": say the text; "ask": send the text to Sharee as a message. */
+  /** "remind": say the text; "ask": send the text to Core as a message. */
   kind: "remind" | "ask";
   text: string;
   /** Local time, "HH:MM". */
@@ -100,7 +100,7 @@ export function useRoutines() {
 }
 
 /** In the Mac app: due and missed routines come from the app as events; a
- *  routine that cannot run yet (Sharee is busy) is tried again shortly.
+ *  routine that cannot run yet (Core is busy) is tried again shortly.
  *  In the browser preview: checks here every 20 s. */
 export function useRoutineEvents(
   list: Routine[] | null,
@@ -148,7 +148,7 @@ export function useScheduler(
       const now = new Date();
       const { run, missed } = check(list, now);
       if (!run.length && !missed.length) return;
-      // A routine that could not run now (e.g. Sharee is busy) is tried again next tick.
+      // A routine that could not run now (e.g. Core is busy) is tried again next tick.
       const done = new Set<string>();
       for (const r of run) if (cb.current.fire(r)) done.add(r.id);
       for (const r of missed) { cb.current.onMissed(r); done.add(r.id); }

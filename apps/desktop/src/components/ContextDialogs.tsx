@@ -213,8 +213,8 @@ export function ContextTrigger({
         disabled={reading !== null}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
-        title={reading ? "Reading…" : "Give them something to look at"}
-        aria-label={reading ? "Reading what you chose" : "Give Sharee and Nexa something to look at"}
+        title={reading ? "Reading…" : "Give Core something to look at"}
+        aria-label={reading ? "Reading what you chose" : "Give Core something to look at"}
       >
         <Icon name="crosshair" size={iconSize} />
       </button>

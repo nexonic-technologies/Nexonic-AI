@@ -4,20 +4,19 @@ import type { MotionLevel } from "@nexonic/design-system";
 import { levels } from "../lib/levels";
 
 /**
- * Collective Intelligence core.
+ * Core Intelligence Engine.
  *
  * A slowly tumbling torus woven from thousands of streamlines. Energy pulses
- * flow along every filament. Two bands orbit the rim in opposite phase —
- * Sharee's cyan and Nexa's amber — and push out radial spikes where they pass.
- * The torus leans toward the cursor; hovering a cognitive node steers the
- * bands to that node's sector.
+ * flow along every filament. Two energy bands orbit the rim in opposite phase
+ * and push out radial spikes where they pass. The torus leans toward the
+ * cursor; hovering a cognitive node steers the bands to that node's sector.
  *
  * Cursor interaction (direct response to the user's pointer, never reported
  * as activity): filaments bend toward the cursor like a magnetic field, rim
  * needles turn to point at it, sparks swirl around it, and a click sends a
  * shockwave through the whole weave. Dragging anywhere on the stage spins the
- * torus in 3D with momentum while Sharee's band follows the hand; on release
- * it glides and settles back to its resting pose.
+ * torus in 3D with momentum while Core's energy band follows the hand; on
+ * release it glides and settles back to its resting pose.
  *
  * `activity` (0–1) must come from real events. At 0 only the slow idle drift
  * runs, which is decorative.
@@ -25,7 +24,6 @@ import { levels } from "../lib/levels";
 
 export const NODE_ANGLES: Record<string, number> = {
   Reasoning: 2.35, Perception: 0.8, Memory: 2.95, Planning: 0.2, Learning: 3.75, Action: -0.6,
-  Sharee: Math.PI, Nexa: 0,
 };
 
 /** Each node has its own colour; the core is painted with them around the ring. */
@@ -90,8 +88,8 @@ export function NeuralCore({
       uTime: { value: 0 },
       uActivity: { value: 0 },
       uBand: { value: 0 },
-      uSharee: { value: new THREE.Color("#00dec6") },
-      uNexa: { value: new THREE.Color("#ffb568") },
+      uCore: { value: new THREE.Color("#00dec6") },
+      uCoreGlow: { value: new THREE.Color("#ffb568") },
       uBase: { value: new THREE.Color("#a9c6ff") },
       uPixel: { value: dpr },
       uLight: { value: 0 },
@@ -114,7 +112,7 @@ export function NeuralCore({
 
     const bandGLSL = /* glsl */ `
       uniform float uTime, uActivity, uBand, uLight, uBeat;
-      uniform vec3 uSharee, uNexa, uBase, uVoiceMix;
+      uniform vec3 uCore, uCoreGlow, uBase, uVoiceMix;
       vec3 heartbeat(vec3 p){
         if (uBeat <= 0.001) return vec3(0.0);
         float rLen = length(p);
@@ -174,12 +172,11 @@ export function NeuralCore({
         float near = uPtrK * exp(-pow(wrapd(th, pa) / 0.5, 2.0));
         c = mix(c, palette(pa) * 1.6, near * 0.75);
         c = mix(c, uFocusCol * 1.4, uFocusK * 0.7);
-        // Sharee's and Nexa's bands still orbit through it
-        c = mix(c, uSharee * 1.3, clamp(b.x * 0.5, 0.0, 1.0));
-        c = mix(c, uNexa * 1.3, clamp(b.y * 0.5, 0.0, 1.0));
+        // Core's dual energy bands orbit continuously around the torus
+        c = mix(c, uCore * 1.3, clamp(b.x * 0.5, 0.0, 1.0));
+        c = mix(c, uCoreGlow * 1.3, clamp(b.y * 0.5, 0.0, 1.0));
         // Real-time voice speaker glow on live speech only
-        c = mix(c, uSharee * 1.45, clamp(uVoiceMix.x * 0.55, 0.0, 0.7));
-        c = mix(c, uNexa * 1.45, clamp(uVoiceMix.y * 0.55, 0.0, 0.7));
+        c = mix(c, uCore * 1.45, clamp(uVoiceMix.x * 0.6, 0.0, 0.75));
         c = mix(c, vec3(0.68, 0.45, 1.0) * 1.45, clamp(uVoiceMix.z * 0.6, 0.0, 0.75));
         return c;
       }
@@ -520,16 +517,15 @@ export function NeuralCore({
       shared.uActivity.value += (activityRef.current - shared.uActivity.value) * Math.min(dt * 2.5, 1);
 
       // Real-time speech heartbeat envelope strictly coupled to live voice levels (0 in rest/text mode).
-      const rawS = levels.sharee;
-      const rawN = levels.nexa;
+      const rawC = levels.core;
       const rawU = levels.user;
-      const rawVoice = Math.min(1, Math.max(rawS, rawN, rawU));
+      const rawVoice = Math.min(1, Math.max(rawC, rawU));
       const voiceRate = rawVoice > voiceEnv ? Math.min(1, dt * 28) : Math.min(1, dt * 9.5);
       voiceEnv += (rawVoice - voiceEnv) * voiceRate;
       if (voiceEnv < 0.002 && rawVoice === 0) voiceEnv = 0;
       const beat = voiceEnv > 0 ? Math.pow(voiceEnv, 0.72) : 0;
       shared.uBeat.value = reduced ? beat * 0.35 : beat;
-      shared.uVoiceMix.value.lerp(voiceTarget.set(rawS, rawN, rawU), Math.min(1, dt * 16));
+      shared.uVoiceMix.value.lerp(voiceTarget.set(rawC, 0, rawU), Math.min(1, dt * 16));
       if (rawVoice === 0 && shared.uVoiceMix.value.lengthSq() < 1e-4) shared.uVoiceMix.value.set(0, 0, 0);
 
       const want = bandFollow ?? (focusRef.current ? NODE_ANGLES[focusRef.current] : undefined);
