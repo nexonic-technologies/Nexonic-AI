@@ -3,10 +3,11 @@
  *  nothing pretends to work. */
 
 import { Fragment, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import type { PresenceState } from "@nexonic/design-system";
 import type { MotionLevel } from "@nexonic/design-system";
 import { Icon, type IconName } from "../components/Icon";
 import { describeStep } from "../components/ActionChip";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccountProfile, type BackgroundSettings, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MemorySummary, type MemoryView, type MutualState, type PermissionsView, type Personalization, type ProactiveState, type SkillsState, type SystemInfo, type VoiceStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccountProfile, type BackgroundSettings, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MemorySummary, type MemoryView, type PermissionsView, type Personalization, type ProactiveState, type SkillsState, type SystemInfo, type VoiceStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
 import type { Turn } from "../lib/conversation";
 import type { VoicePrefs } from "../lib/voice";
 import { describe as describeRoutine, type Repeat, type Routine } from "../lib/routines";
@@ -14,7 +15,7 @@ import { SCREENS, screenInfo, type Mode, type Screen } from "./meta";
 import "./screens.css";
 
 export { SCREENS, screenInfo, type Mode, type Screen };
-type Agent = "Sharee" | "Nexa";
+type Agent = "Core";
 
 export interface ScreenCtx {
   go: (s: Screen) => void;
@@ -33,7 +34,7 @@ export interface ScreenCtx {
   goLive: () => void;
   setMode: (m: Mode) => void;
   modes: { id: Mode; label: string; icon: IconName; panels: string[] }[];
-  talkTo: (agent: Agent | "both", topic?: string) => void;
+  talkTo: (agent: Agent, topic?: string) => void;
   context: (k: "look" | "selection" | "camera" | "search" | "website") => void;
   openFile: () => void;
   activity: ActivityItem[];
@@ -44,15 +45,13 @@ export interface ScreenCtx {
   profile: Personalization;
   onSaveProfile: (next: Personalization) => Promise<Personalization>;
   onResetProfile: () => Promise<Personalization>;
-  avatarsReady: boolean;
+  coreState: PresenceState;
   // Pieces that live in App (rendered inline on their screen).
-  face: (agent: Agent) => ReactNode;
   focusPanel: ReactNode;
   voicePage: ReactNode;
   intelPage: ReactNode;
   memoryReview: ReactNode;
   aboutPage: ReactNode;
-  openAvatars: () => void;
   routines: Routine[] | null;
   updateRoutines: (fn: (l: Routine[]) => Routine[]) => void;
   runRoutine: (r: Routine) => void;
@@ -130,62 +129,61 @@ function useAllMemories(limit = 500) {
   return all;
 }
 
-const PERSONA: Record<Agent, { role: string; traits: string[]; speaks: string; colour: string }> = {
-  Sharee: {
-    role: "Leads the conversation: you talk to him first.",
-    traits: ["Calm", "Composed", "Precise", "Analytical", "Technical", "Creative"],
-    speaks: "Short, clear spoken sentences; plain about what he is unsure of; everyday English or Pakistani Urdu.",
-    colour: "sharee",
-  },
-  Nexa: {
-    role: "Listens to every conversation and joins in with her own view.",
-    traits: ["Warm", "Loving", "Charming", "Expressive", "Creative", "Sharp"],
-    speaks: "One to four warm sentences, a smile in her voice; may gently disagree with Sharee.",
-    colour: "nexa",
-  },
+const PERSONA = {
+  role: "Autonomous intelligence agent built around encrypted memory, reasoning, perception, planning, and computer control.",
+  traits: ["Autonomous", "Calm", "Precise", "Context-Aware", "Private-First", "Adaptive"],
+  speaks: "Clear, direct spoken sentences tailored to your settings; supports everyday English and Pakistani Urdu.",
+  colour: "core",
 };
+
+function CoreEmblem({ size = 84 }: { size?: number }) {
+  return (
+    <div className="core-emblem" style={{ width: size, height: size }} aria-hidden="true">
+      <span className="core-emblem-ring" />
+      <span className="core-emblem-orbit" />
+      <Icon name="spark" size={Math.round(size * 0.42)} />
+    </div>
+  );
+}
 
 /* ------------------------------------------------------------- screens */
 
-function AgentScreen({ ctx, agent }: { ctx: ScreenCtx; agent: Agent }) {
-  const p = PERSONA[agent];
-  const key = agent.toLowerCase() as "sharee" | "nexa";
+function CoreScreen({ ctx }: { ctx: ScreenCtx }) {
   const all = useAllMemories();
-  const own = (all ?? []).filter((m) => m.domain === key);
+  const own = (all ?? []).filter((m) => m.domain === "core");
   const shared = (all ?? []).filter((m) => m.domain === "collective");
-  const said = ctx.turns.filter((t) => t.who === agent && t.text.trim());
+  const said = ctx.turns.filter((t) => t.who === "Core" && t.text.trim());
   const engine = ctx.voicePrefs.engine;
   const voiceReady = !!ctx.voiceStatus?.[engine].available;
-  const { granted } = usePerm(ctx);
   return (
-    <Page id={key} actions={<button className="primary-btn" onClick={() => ctx.talkTo(agent)}><Icon name="mic" size={14} />Talk to {agent}</button>}>
-      <div className={`agent-hero ${p.colour}`}>
-        <div className="agent-face">{ctx.face(agent)}</div>
+    <Page id="core" actions={<button className="primary-btn" onClick={() => ctx.talkTo("Core")}><Icon name="mic" size={14} />Talk to Core</button>}>
+      <div className={`agent-hero ${PERSONA.colour}`}>
+        <div className="agent-face agent-face-core"><CoreEmblem size={148} /></div>
         <div className="agent-info">
-          <h3>{agent.toUpperCase()}</h3>
-          <p className="lead">{p.role}</p>
-          <div className="chips">{p.traits.map((t) => <span key={t} className="chip-tag">{t}</span>)}</div>
-          <p className="muted">{p.speaks}</p>
+          <h3>CORE</h3>
+          <p className="lead">{PERSONA.role}</p>
+          <div className="chips">{PERSONA.traits.map((t) => <span key={t} className="chip-tag">{t}</span>)}</div>
+          <p className="muted">{PERSONA.speaks}</p>
           <dl className="facts">
+            <dt>Status</dt><dd>{ctx.coreState}</dd>
             <dt>Brain</dt><dd>{ctx.brain?.ready ? ctx.brainName : "No brain chosen yet"}</dd>
             <dt>Voice</dt><dd>{voiceReady ? (engine === "local" ? "On-device human voice" : engine === "openai" ? "OpenAI voice" : "ElevenLabs voice") : "Text only · set up voice in Voice Studio"}</dd>
-            {agent === "Nexa" && <><dt>Joins in</dt><dd>{granted("InterAgentCommunication") ? "Yes, when she has her own view" : "Off · turn on in Personality Studio"}</dd></>}
           </dl>
         </div>
       </div>
       <div className="page-grid">
-        <Card title={`${agent}'s private memory`} icon="memory" meta={all === null ? "…" : `${own.length} notes`}>
+        <Card title="Core's private memory" icon="memory" meta={all === null ? "…" : `${own.length} notes`}>
           {own.length === 0
-            ? <p className="muted">{inDesktop() ? `Nothing yet. ${agent === "Nexa" ? "She keeps notes of what she hears" : "He keeps notes of his replies"} when "Remember conversations" is on.` : "Memories live in the Mac app."}</p>
+            ? <p className="muted">{inDesktop() ? "Nothing yet. Core keeps private notes of replies when \"Remember conversations\" is on." : "Memories live in the Mac app."}</p>
             : <ul className="list">{own.slice(0, 6).map((m) => <li key={m.id}><span>{m.text}</span><small>{ago(m.createdAt)}</small></li>)}</ul>}
           <button className="link" onClick={() => ctx.go("memory")}>Open Memory Studio</button>
         </Card>
-        <Card title="Shared with both" icon="layers" meta={all === null ? "…" : `${shared.length} notes`}>
-          <p className="muted">What you told them goes to shared memory; each keeps their own replies private. Neither can read the other's private notes.</p>
+        <Card title="Shared memory" icon="layers" meta={all === null ? "…" : `${shared.length} notes`}>
+          <p className="muted">What you share goes into collective encrypted memory, while Core's own replies stay separated under Core's private domain.</p>
         </Card>
-        <Card title="In this session" icon="users" meta={`${said.length} ${said.length === 1 ? "reply" : "replies"}`}>
+        <Card title="In this session" icon="chat" meta={`${said.length} ${said.length === 1 ? "reply" : "replies"}`}>
           {said.length === 0
-            ? <p className="muted">{agent} hasn't said anything yet this session.</p>
+            ? <p className="muted">Core hasn't replied yet this session.</p>
             : <blockquote>{said[said.length - 1]!.text}</blockquote>}
         </Card>
       </div>
@@ -232,8 +230,7 @@ function MemoryScreen({ ctx }: { ctx: ScreenCtx }) {
       <div className="stats">
         <Stat label="Stored" value={ctx.memoryInfo?.userVisible ?? "—"} />
         <Stat label="Shared" value={all ? count("collective") : "—"} />
-        <Stat label="Sharee's" value={all ? count("sharee") : "—"} />
-        <Stat label="Nexa's" value={all ? count("nexa") : "—"} />
+        <Stat label="Core" value={all ? count("core") : "—"} />
         <Stat label="Storage" value={ctx.memoryInfo ? (ctx.memoryInfo.encrypted ? "Encrypted" : "Temporary") : "—"} note={ctx.memoryInfo?.persistent ? "SQLite, key in Keychain" : undefined} />
       </div>
       <div className="embed">{ctx.memoryReview}</div>
@@ -242,29 +239,26 @@ function MemoryScreen({ ctx }: { ctx: ScreenCtx }) {
 }
 
 function CollectiveScreen({ ctx }: { ctx: ScreenCtx }) {
-  const { granted, set } = usePerm(ctx);
+  const { granted } = usePerm(ctx);
   const senses = (["Camera", "Microphone", "Screen", "FilesAndFolders", "WebsiteContext"] as Capability[]).filter(granted);
   const nodes: { name: string; icon: IconName; state: "live" | "partial" | "planned" | "off"; text: string }[] = [
     { name: "Reasoning", icon: "spark", state: ctx.brain?.ready ? "live" : "off", text: ctx.brain?.ready ? `Thinks with ${ctx.brainName}.` : "No brain chosen yet." },
     { name: "Perception", icon: "camera", state: senses.length ? "live" : "off", text: senses.length ? `Can use: ${senses.map((c) => capabilityLabel[c]).join(", ")} (only when you ask).` : "Every sense is off." },
     { name: "Memory", icon: "memory", state: ctx.memoryInfo?.encrypted ? "live" : "partial", text: `${ctx.memoryInfo?.userVisible ?? 0} notes, encrypted on this Mac; recall by meaning.` },
-    { name: "Planning", icon: "target", state: "partial", text: "Today's Focus holds your tasks; they don't plan on their own yet." },
-    { name: "Learning", icon: "evolution", state: "partial", text: "Old notes are folded into short ones by the brain on this Mac. Skill learning comes later." },
-    { name: "Action", icon: "play", state: granted("ComputerAutomation") ? "live" : "off", text: granted("ComputerAutomation") ? "Opens apps, websites, files and folders, types text, presses keys and clicks buttons or menu items when you ask; Sharee asks you first, every time." : "Computer automation is off. Turn it on in Computer Control to let them open things for you." },
+    { name: "Planning", icon: "target", state: "partial", text: "Today's Focus and scheduled routines guide proactive check-ins when allowed." },
+    { name: "Learning", icon: "evolution", state: granted("AutomaticMemoryLearning") || granted("AutomaticSkillAcquisition") ? "live" : "partial", text: "Notes lasting facts, proposes skills & styles, and folds older memories locally." },
+    { name: "Action", icon: "play", state: granted("ComputerAutomation") ? "live" : "off", text: granted("ComputerAutomation") ? "Opens apps, websites, files and folders, types text, presses keys and clicks when asked; Core confirms every step first." : "Computer automation is off. Turn it on in Computer Control to let Core act with your confirmation." },
   ];
   return (
     <Page id="collective">
       <div className="page-grid">
-        <Card title="How they talk to you" icon="users" wide>
+        <Card title="How Core operates" icon="spark" wide>
           <ol className="steps">
-            <li><b>Sharee answers first.</b> Every message goes to him unless you name Nexa.</li>
-            <li><b>Nexa listens to everything.</b> She keeps her own notes of what she hears (with "Remember conversations" on).</li>
-            <li><b>Nexa joins in</b> when she has her own point of view, a caring thought or something Sharee missed; otherwise she stays quiet.</li>
-            <li><b>Ask both</b> by saying "both" or "dono", or naming them both.</li>
+            <li><b>Unified autonomous reasoning.</b> Every message, context snapshot, and routine runs through Core directly.</li>
+            <li><b>Encrypted private &amp; shared memory.</b> Shared facts and Core's private working notes stay stored cleanly on your Mac.</li>
+            <li><b>Semantic recall &amp; skills.</b> Core retrieves relevant context by meaning and follows any custom skills you approve.</li>
+            <li><b>Confirmed desktop actions.</b> Computer Control workflows pause for your explicit confirmation on every step.</li>
           </ol>
-          <label className="inline-switch">Let Nexa join in (Agent-to-agent talk)
-            <Toggle on={granted("InterAgentCommunication")} disabled={!ctx.perms || ctx.perms.stopped} onChange={(v) => set("InterAgentCommunication", v)} label="Let Nexa join in" />
-          </label>
         </Card>
         {nodes.map((n) => (
           <Card key={n.name} title={n.name} icon={n.icon} meta={<Tag kind={n.state}>{n.state === "live" ? "Active" : n.state === "partial" ? "Partly" : n.state === "planned" ? "Planned" : "Off"}</Tag>}>
@@ -300,7 +294,7 @@ function LearnedCard({ ctx }: { ctx: ScreenCtx }) {
     setItems(l ?? []);
     if (!id) setSugs([]);
     setSugNote("");
-  }).then(() => ctx.log("evolution", id ? "Forgot one thing they learned" : "Forgot everything they learned"));
+  }).then(() => ctx.log("evolution", id ? "Forgot one thing Core learned" : "Forgot everything Core learned"));
   const accept = (s: LearnedSuggestion) => {
     setSugNote("");
     void ipc.learnedAcceptSuggestion(s.id).then((rest) => {
@@ -319,19 +313,19 @@ function LearnedCard({ ctx }: { ctx: ScreenCtx }) {
   };
   return (
     <>
-      <Card title="What they learned about you" icon="evolution" meta={<Tag kind={on ? "live" : "off"}>{on ? "Learning" : "Off"}</Tag>} wide>
+      <Card title="What Core learned about you" icon="evolution" meta={<Tag kind={on ? "live" : "off"}>{on ? "Learning" : "Off"}</Tag>} wide>
         <label className="inline-switch">Learn from our conversations (on this Mac)
           <Toggle on={on} disabled={!ctx.perms || ctx.perms.stopped} onChange={(v) => set("AutomaticMemoryLearning", v)} label="Learn from our conversations" />
         </label>
-        <p className="muted small">Every few messages, the brain on this Mac notes lasting things you said about yourself: preferences, routines, goals, people and places. Nothing leaves your Mac for this. Sharee and Nexa use what is listed here; delete anything you don't want them to know.</p>
+        <p className="muted small">Every few messages, the brain on this Mac notes lasting things you said about yourself: preferences, routines, goals, people and places. Nothing leaves your Mac for this. Core uses what is listed here; delete anything you don't want Core to know.</p>
         {items === null ? null : items.length === 0
-          ? <p className="muted">{inDesktop() ? (on ? "Nothing yet. Talk with them for a while." : "Nothing learned. Turn learning on to start.") : "This list lives in the Mac app."}</p>
+          ? <p className="muted">{inDesktop() ? (on ? "Nothing yet. Talk with Core for a while." : "Nothing learned. Turn learning on to start.") : "This list lives in the Mac app."}</p>
           : <>
               <ul className="list learned-list">{[...items].reverse().map((l) => (
                 <li key={l.id}><span>{l.text}</span><small>{ago(l.at)}</small>
                   <button className="icon-btn" aria-label={`Forget: ${l.text}`} onClick={() => forget(l.id)}><Icon name="x" size={12} /></button></li>
               ))}</ul>
-              <button className="link" onClick={() => forget()}>Forget everything they learned</button>
+              <button className="link" onClick={() => forget()}>Forget everything Core learned</button>
             </>}
       </Card>
       <Card title="Suggested routines & style" icon="target" meta={<Tag kind={sugs && sugs.length > 0 ? "live" : "off"}>{sugs ? `${sugs.length} pending` : "—"}</Tag>} wide>
@@ -357,7 +351,6 @@ function SkillsCard({ ctx }: { ctx: ScreenCtx }) {
   const on = granted("AutomaticSkillAcquisition");
   const [skills, setSkills] = useState<SkillsState | null>(null);
   const [adding, setAdding] = useState(false);
-  const [agent, setAgent] = useState<"both" | "Sharee" | "Nexa">("both");
   const [name, setName] = useState("");
   const [triggers, setTriggers] = useState("");
   const [steps, setSteps] = useState("");
@@ -430,7 +423,7 @@ function SkillsCard({ ctx }: { ctx: ScreenCtx }) {
       setErr("Custom skills save to your encrypted Mac vault in the desktop app.");
       return;
     }
-    void ipc.skillsCreate(agent, name, triggers, steps).then((s) => {
+    void ipc.skillsCreate("Core", name, triggers, steps).then((s) => {
       if (s) setSkills(s);
       const msg = `Saved skill "${name.trim()}".`;
       setName("");
@@ -450,7 +443,7 @@ function SkillsCard({ ctx }: { ctx: ScreenCtx }) {
       <label className="inline-switch">Suggest reusable skills automatically (on this Mac)
         <Toggle on={on} disabled={!ctx.perms || ctx.perms.stopped} onChange={(v) => set("AutomaticSkillAcquisition", v)} label="Suggest reusable skills automatically" />
       </label>
-      <p className="muted small">Every few messages, the brain on this Mac can propose a repeatable workflow or domain skill you taught them. Proposals wait here until you approve them, or you can teach a skill manually.</p>
+      <p className="muted small">Every few messages, the brain on this Mac can propose a repeatable workflow or domain skill you taught Core. Proposals wait here until you approve them, or you can teach a skill manually.</p>
 
       {pending.length > 0 && (
         <>
@@ -458,7 +451,7 @@ function SkillsCard({ ctx }: { ctx: ScreenCtx }) {
           <ul className="list suggestion-list">
             {[...pending].reverse().map((p) => (
               <li key={p.id}>
-                <Tag kind="partial">{p.agent === "both" ? "Both" : p.agent}</Tag>
+                <Tag kind="partial">Core</Tag>
                 <div className="sug-copy">
                   <b>{p.name}</b>
                   <small>{p.steps}{p.triggers.length > 0 ? ` · triggers: ${p.triggers.join(", ")}` : " · general"}</small>
@@ -480,17 +473,12 @@ function SkillsCard({ ctx }: { ctx: ScreenCtx }) {
 
       {adding && (
         <form className="routine-form skill-form" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-          <div className="seg" role="radiogroup" aria-label="Skill applies to">
-            <button type="button" role="radio" aria-checked={agent === "both"} className={agent === "both" ? "on" : ""} onClick={() => setAgent("both")}>Sharee &amp; Nexa</button>
-            <button type="button" role="radio" aria-checked={agent === "Sharee"} className={agent === "Sharee" ? "on" : ""} onClick={() => setAgent("Sharee")}>Sharee</button>
-            <button type="button" role="radio" aria-checked={agent === "Nexa"} className={agent === "Nexa" ? "on" : ""} onClick={() => setAgent("Nexa")}>Nexa</button>
-          </div>
           <input className="field" value={name} onChange={(e) => setName(e.target.value)} maxLength={60}
             placeholder="Skill name (e.g. Rust PR Checklist)" aria-label="Skill name" />
           <input className="field" value={triggers} onChange={(e) => setTriggers(e.target.value)} maxLength={120}
             placeholder="Trigger keywords, comma-separated (leave blank for general)" aria-label="Trigger keywords" />
           <textarea className="field skill-steps" value={steps} onChange={(e) => setSteps(e.target.value)} maxLength={320}
-            placeholder="Concise steps Sharee or Nexa should follow when this skill applies…" aria-label="Skill steps" />
+            placeholder="Concise steps Core should follow when this skill applies…" aria-label="Skill steps" />
           <div className="row-actions">
             <button className="primary-btn" type="submit" disabled={name.trim().length < 3 || steps.trim().length < 10}>Save skill</button>
           </div>
@@ -498,7 +486,7 @@ function SkillsCard({ ctx }: { ctx: ScreenCtx }) {
       )}
 
       {skills === null ? null : active.length === 0
-        ? <p className="muted">{inDesktop() ? (on ? "No active skills yet. Talk with them or click Teach a skill." : "No active skills yet. Turn Skill acquisition on above or teach one manually.") : "Acquired skills live in your Mac vault in the desktop app."}</p>
+        ? <p className="muted">{inDesktop() ? (on ? "No active skills yet. Talk with Core or click Teach a skill." : "No active skills yet. Turn Skill acquisition on above or teach one manually.") : "Acquired skills live in your Mac vault in the desktop app."}</p>
         : (
           <ul className="routine-list skill-list">
             {[...active].reverse().map((s) => (
@@ -506,149 +494,11 @@ function SkillsCard({ ctx }: { ctx: ScreenCtx }) {
                 <Icon name="spark" size={15} />
                 <div>
                   <b>{s.name}</b>
-                  <small>{s.agent === "both" ? "Sharee & Nexa" : s.agent} · {s.triggers.length > 0 ? `triggers: ${s.triggers.join(", ")}` : "general"} · {s.steps}</small>
+                  <small>Core · {s.triggers.length > 0 ? `triggers: ${s.triggers.join(", ")}` : "general"} · {s.steps}</small>
                 </div>
                 <Tag kind={s.source === "learned" ? "live" : "partial"}>{s.source === "learned" ? "Learned" : "Custom"}</Tag>
                 <Toggle on={s.enabled} onChange={(v) => toggle(s.id, v)} label={`${s.name} enabled`} />
                 <button className="icon-btn" aria-label={`Delete skill: ${s.name}`} onClick={() => remove(s.id, s.name)}><Icon name="x" size={12} /></button>
-              </li>
-            ))}
-          </ul>
-        )}
-      {err && <p className="small skill-err" role="alert">{err}</p>}
-      {note && <p className="small sug-note" role="status">{note}</p>}
-    </Card>
-  );
-}
-
-function MutualCard({ ctx }: { ctx: ScreenCtx }) {
-  const { granted, set } = usePerm(ctx);
-  const on = granted("InterAgentCommunication");
-  const [mutual, setMutual] = useState<MutualState | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState("");
-  const [err, setErr] = useState("");
-
-  useEffect(() => {
-    let gone = false;
-    const refresh = () => {
-      void ipc.mutualState().then((s) => {
-        if (!gone) setMutual(s ?? { active: [], pending: [] });
-      });
-    };
-    refresh();
-    if (!inDesktop()) return () => { gone = true; };
-    let stop: (() => void) | undefined;
-    void import("@tauri-apps/api/event").then(({ listen }) =>
-      listen("mutual-changed", refresh).then((u) => { if (gone) u(); else stop = u; }),
-    );
-    return () => { gone = true; stop?.(); };
-  }, []);
-
-  const reflect = () => {
-    setNote("");
-    setErr("");
-    if (!inDesktop()) {
-      setNote("Mutual reflection runs on your Mac over shared exchanges in the desktop app.");
-      return;
-    }
-    if (!on) {
-      setErr("Turn on Sharee & Nexa mutual learning above first.");
-      return;
-    }
-    setBusy(true);
-    void ipc.mutualReflect().then((res) => {
-      if (!res) return;
-      setMutual(res.state);
-      if (res.status === "added") {
-        setNote("New mutual insight proposed below for your approval.");
-        ctx.log("evolution", "Sharee & Nexa proposed a mutual learning insight");
-      } else if (res.status === "none") {
-        setNote("Reflected together — no distinct new takeaway right now.");
-      } else if (res.status === "no_context") {
-        setNote("Have a shared conversation with both Sharee and Nexa first.");
-      } else if (res.status === "no_brain") {
-        setNote("The brain on this Mac is busy or not installed right now.");
-      }
-    }).catch((e) => setErr(String(e))).finally(() => setBusy(false));
-  };
-
-  const approve = (id: string, insight: string) => {
-    setErr("");
-    setNote("");
-    void ipc.mutualApprove(id).then((s) => {
-      if (s) setMutual(s);
-      setNote("Approved mutual lesson.");
-      ctx.log("evolution", `Approved mutual lesson: ${insight}`);
-    }).catch((e) => setErr(String(e)));
-  };
-
-  const dismiss = (id: string) => {
-    setErr("");
-    void ipc.mutualDismiss(id).then((s) => {
-      if (s) setMutual(s);
-    }).catch((e) => setErr(String(e)));
-  };
-
-  const toggle = (id: string, enabled: boolean) => {
-    setErr("");
-    void ipc.mutualToggle(id, enabled).then((s) => {
-      if (s) setMutual(s);
-    }).catch((e) => setErr(String(e)));
-  };
-
-  const remove = (id: string) => {
-    setErr("");
-    void ipc.mutualDelete(id).then((s) => {
-      if (s) setMutual(s);
-    }).catch((e) => setErr(String(e)));
-  };
-
-  const pending = mutual?.pending ?? [];
-  const active = mutual?.active ?? [];
-
-  return (
-    <Card title="Mutual learning" icon="users" meta={<Tag kind={on ? "live" : "off"}>{on ? `${active.length} lessons` : "Off"}</Tag>} wide>
-      <div className="proactive-bar">
-        <label className="inline-switch">Sharee &amp; Nexa learn from each other (Agent-to-agent talk)
-          <Toggle on={on} disabled={!ctx.perms || ctx.perms.stopped} onChange={(v) => set("InterAgentCommunication", v)} label="Mutual learning" />
-        </label>
-        <button type="button" className="secondary" disabled={busy} onClick={reflect}>
-          <Icon name="refresh" size={13} />{busy ? "Reflecting…" : "Reflect together"}
-        </button>
-      </div>
-      <p className="muted small">After shared turns, Sharee and Nexa can propose lessons from each other&apos;s strengths strictly on this Mac without ever touching private or confidential memories. Proposals activate only after your approval.</p>
-
-      {pending.length > 0 && (
-        <>
-          <h4 className="section-h">Pending approval</h4>
-          <ul className="list suggestion-list">
-            {[...pending].reverse().map((p) => (
-              <li key={p.id}>
-                <Tag kind="partial">{p.fromAgent} → {p.toAgent === "both" ? "Both" : p.toAgent}</Tag>
-                <div className="sug-copy"><b>{p.insight}</b></div>
-                <button className="primary-btn" onClick={() => approve(p.id, p.insight)}>Approve</button>
-                <button className="icon-btn" aria-label={`Dismiss: ${p.insight}`} onClick={() => dismiss(p.id)}><Icon name="x" size={12} /></button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-
-      {mutual === null ? null : active.length === 0
-        ? <p className="muted">{inDesktop() ? (on ? "No active mutual lessons yet. Talk with both Sharee & Nexa or click Reflect together." : "Turn Agent-to-agent talk on above so Sharee and Nexa can reflect together.") : "Shared lessons between Sharee and Nexa live in your Mac vault."}</p>
-        : (
-          <ul className="routine-list skill-list">
-            {[...active].reverse().map((l) => (
-              <li key={l.id} className={l.enabled ? undefined : "off"}>
-                <Icon name="users" size={15} />
-                <div>
-                  <b>{l.insight}</b>
-                  <small>Learned from {l.fromAgent} → {l.toAgent === "both" ? "Sharee & Nexa" : l.toAgent}</small>
-                </div>
-                <Tag kind="live">Active</Tag>
-                <Toggle on={l.enabled} onChange={(v) => toggle(l.id, v)} label={`Toggle ${l.insight}`} />
-                <button className="icon-btn" aria-label={`Delete mutual lesson: ${l.insight}`} onClick={() => remove(l.id)}><Icon name="x" size={12} /></button>
               </li>
             ))}
           </ul>
@@ -747,9 +597,9 @@ function FineTuneCard({ ctx }: { ctx: ScreenCtx }) {
 
   return (
     <Card title="Local fine-tuning" icon="memory" meta={<Tag kind={st?.adapterEnabled ? "live" : st?.trainerAvailable ? "partial" : "off"}>{st?.adapterEnabled ? "Adapted" : st?.trainerAvailable ? "Trainer ready" : inDesktop() ? "Dataset mode" : "Mac app"}</Tag>} wide>
-      <p className="muted small">Adapt the on-device Qwen3.5 brain privately to your Personality, learned facts, approved skills, and mutual lessons — strictly excluding private and confidential secrets.</p>
+      <p className="muted small">Adapt the on-device Qwen3.5 brain privately to your Personality, learned facts, approved skills, and shared memories — strictly excluding private and confidential secrets.</p>
       <div className="stats">
-        <Stat label="Curated samples" value={inDesktop() ? total : "—"} note={bd ? `${bd.styles} style · ${bd.facts} facts · ${bd.skills} skills · ${bd.mutual} mutual · ${bd.memories} shared` : "Requires Mac vault"} />
+        <Stat label="Curated samples" value={inDesktop() ? total : "—"} note={bd ? `${bd.styles} style · ${bd.facts} facts · ${bd.skills} skills · ${bd.memories} shared` : "Requires Mac vault"} />
         <Stat label="Trainer" value={st?.trainerAvailable ? "Ready" : "Optional"} note={st?.trainerAvailable ? "llama-finetune detected" : "Dataset JSONL / ChatML ready"} />
         <Stat label="Base model" value={st?.baseModelInstalled ? "Installed" : "—"} note={st?.baseModelInstalled ? "Qwen3.5 on this Mac" : "Local GGUF in Mac app"} />
         <Stat label="Adapted brain" value={st?.adapterEnabled ? "Active" : st?.adapterExists ? "Standby" : "Off"} note={st?.adapterExists ? `${st.activeModelLabel ?? "LoRA"} · ${formatBytes(st.adapterSizeBytes)}` : "No adapter loaded"} />
@@ -815,7 +665,6 @@ function EvolutionScreen({ ctx }: { ctx: ScreenCtx }) {
     ["M35", "Personality evolution", "Started: gentle style proposals from how you talk (approved above or edited in Personality Studio)."],
     ["M36", "Behavioural learning", "Started: notes lasting facts and proposes recurring routines for Activity Center. Next: unspoken pattern detection."],
     ["M37", "Skill acquisition", "Started: on-device skill proposals & manual skills applied quietly once approved. Next: multi-step tool skills."],
-    ["M38", "Mutual learning", "Started: Sharee & Nexa reflect on shared exchanges with strict memory isolation and approve-before-use lessons."],
     ["M39", "Local fine-tuning", "Started: curated private dataset (ChatML & JSONL), local llama-finetune orchestration, and GGUF LoRA loading."],
   ];
   return (
@@ -823,18 +672,15 @@ function EvolutionScreen({ ctx }: { ctx: ScreenCtx }) {
       <div className="page-grid">
         <LearnedCard ctx={ctx} />
         <SkillsCard ctx={ctx} />
-        <MutualCard ctx={ctx} />
         <FineTuneCard ctx={ctx} />
         <Card title="Learning today" icon="evolution" meta={<Tag kind="live">Active</Tag>} wide>
           <ul className="checks">
-            <li><Icon name="check" size={14} />Remember what you ask them to ("remember that …"), always.</li>
+            <li><Icon name="check" size={14} />Remember what you ask Core to ("remember that …"), always.</li>
             <li><Icon name="check" size={14} />Remember conversations when you turn it on ({ctx.memConsent ? "on" : "off now"}).</li>
             <li><Icon name="check" size={14} />Recall by meaning, not just matching words (on this Mac).</li>
             <li><Icon name="check" size={14} />Fold old notes into a few short ones once an area passes 60 notes (brain on this Mac only).</li>
-            <li><Icon name="check" size={14} />Nexa keeps her own notes of conversations she listens to.</li>
             <li><Icon name="check" size={14} />Note lasting things about you and propose routines or style tweaks when learning is on ({granted("AutomaticMemoryLearning") ? "on" : "off now"}).</li>
             <li><Icon name="check" size={14} />Propose reusable workflow skills on this Mac when Skill acquisition is on ({granted("AutomaticSkillAcquisition") ? "on" : "off now"}), and apply approved skills automatically.</li>
-            <li><Icon name="check" size={14} />Synthesize approved mutual lessons between Sharee and Nexa when Agent-to-agent talk is on ({granted("InterAgentCommunication") ? "on" : "off now"}), respecting confidentiality.</li>
             <li><Icon name="check" size={14} />Curate non-confidential training datasets and apply local GGUF / LoRA fine-tuning privately on this Mac.</li>
           </ul>
         </Card>
@@ -868,10 +714,10 @@ function RoutineForm({ onAdd }: { onAdd: (r: Routine) => void }) {
     <form className="routine-form" onSubmit={(e) => { e.preventDefault(); add(); }}>
       <div className="seg" role="radiogroup" aria-label="Kind">
         <button type="button" role="radio" aria-checked={kind === "remind"} className={kind === "remind" ? "on" : ""} onClick={() => setKind("remind")}>Remind me</button>
-        <button type="button" role="radio" aria-checked={kind === "ask"} className={kind === "ask" ? "on" : ""} onClick={() => setKind("ask")}>Ask Sharee</button>
+        <button type="button" role="radio" aria-checked={kind === "ask"} className={kind === "ask" ? "on" : ""} onClick={() => setKind("ask")}>Ask Core</button>
       </div>
       <input className="field" value={text} onChange={(e) => setText(e.target.value)} maxLength={300}
-        placeholder={kind === "remind" ? "e.g. Drink water and stretch" : "e.g. Plan my day from Today's Focus"} aria-label={kind === "remind" ? "Reminder" : "Message to Sharee"} />
+        placeholder={kind === "remind" ? "e.g. Drink water and stretch" : "e.g. Plan my day from Today's Focus"} aria-label={kind === "remind" ? "Reminder" : "Message to Core"} />
       <div className="routine-when">
         <input className="field" type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Time" />
         <select className="field" value={repeat} onChange={(e) => setRepeat(e.target.value as Repeat)} aria-label="Repeat">
@@ -919,7 +765,7 @@ function ProactiveCard({ ctx }: { ctx: ScreenCtx }) {
       return;
     }
     if (!on) {
-      setErr("Turn on Background reasoning above first so Sharee and Nexa can check in.");
+      setErr("Turn on Background reasoning above first so Core can check in.");
       return;
     }
     setChecking(true);
@@ -968,13 +814,13 @@ function ProactiveCard({ ctx }: { ctx: ScreenCtx }) {
         </button>
       </div>
       {state === null ? null : items.length === 0
-        ? <p className="muted">{inDesktop() ? (on ? "No proactive notes yet. Sharee and Nexa check in quietly on your Mac every 30 minutes when Focus items or routines exist." : "Turn on Background reasoning above to receive occasional helpful nudges about Today's Focus and routines.") : "Proactive check-ins and background notes run on your Mac in the desktop app."}</p>
+        ? <p className="muted">{inDesktop() ? (on ? "No proactive notes yet. Core checks in quietly on your Mac every 30 minutes when Focus items or routines exist." : "Turn on Background reasoning above to receive occasional helpful nudges about Today's Focus and routines.") : "Proactive check-ins and background notes run on your Mac in the desktop app."}</p>
         : (
           <>
             <ul className="list suggestion-list">
               {[...items].reverse().map((a) => (
                 <li key={a.id}>
-                  <Tag kind="partial">{a.agent}</Tag>
+                  <Tag kind="partial">Core</Tag>
                   <div className="sug-copy">
                     <b>{a.title}</b>
                     <small>{a.body}</small>
@@ -982,8 +828,8 @@ function ProactiveCard({ ctx }: { ctx: ScreenCtx }) {
                   </div>
                   <button className="primary-btn" onClick={() => {
                     void ipc.proactiveMarkSeen(a.id);
-                    ctx.talkTo(a.agent === "Nexa" ? "Nexa" : "Sharee", `"${a.title}"`);
-                  }}>Ask {a.agent}</button>
+                    ctx.talkTo("Core", `"${a.title}"`);
+                  }}>Ask Core</button>
                   <button className="icon-btn" aria-label={`Dismiss: ${a.title}`} onClick={() => dismiss(a.id, a.title)}><Icon name="x" size={12} /></button>
                 </li>
               ))}
@@ -1008,11 +854,11 @@ function ActivityScreen({ ctx }: { ctx: ScreenCtx }) {
         <Card title="Reminders & routines" icon="bell" meta={list === null ? "…" : <Tag kind="live">{list.filter((r) => r.enabled).length} on</Tag>} wide>
           <RoutineForm onAdd={(r) => ctx.updateRoutines((l) => [...l, r])} />
           {sorted.length === 0
-            ? <p className="muted">No reminders yet. A reminder is said by Sharee at its time (or shown, without a voice); a routine sends your message to Sharee, e.g. "Plan my day".</p>
+            ? <p className="muted">No reminders yet. A reminder is said by Core at its time (or shown, without a voice); a routine sends your message to Core, e.g. "Plan my day".</p>
             : <ul className="routine-list">{sorted.map((r) => (
                 <li key={r.id} className={r.enabled ? "" : "off"}>
-                  <Icon name={r.kind === "remind" ? "bell" : "users"} size={15} />
-                  <div><b>{r.text}</b><small>{r.kind === "remind" ? "Reminder" : "Ask Sharee"} · {describeRoutine(r)}{r.lastRun ? ` · last ${r.lastRun}` : ""}</small></div>
+                  <Icon name={r.kind === "remind" ? "bell" : "chat"} size={15} />
+                  <div><b>{r.text}</b><small>{r.kind === "remind" ? "Reminder" : "Ask Core"} · {describeRoutine(r)}{r.lastRun ? ` · last ${r.lastRun}` : ""}</small></div>
                   <button className="secondary" onClick={() => ctx.runRoutine(r)} title="Run it now">Run now</button>
                   <Toggle on={r.enabled} onChange={(v) => ctx.updateRoutines((l) => l.map((x) => (x.id === r.id ? { ...x, enabled: v, lastRun: v ? undefined : x.lastRun } : x)))} label={`${r.text} on`} />
                   <button className="icon-btn" aria-label={`Delete ${r.text}`} onClick={() => ctx.updateRoutines((l) => l.filter((x) => x.id !== r.id))}><Icon name="x" size={13} /></button>
@@ -1166,7 +1012,7 @@ function WorkflowsCard({ ctx, on }: { ctx: ScreenCtx; on: boolean }) {
       )}
 
       {presets === null ? null : presets.length === 0
-        ? (!open && <p className="muted" style={{ marginTop: 10 }}>{inDesktop() ? "No saved workflows yet. Click New workflow or ask Sharee in chat for a multi-step action." : "Saved workflows live in your Mac vault; click New workflow to try the builder."}</p>)
+        ? (!open && <p className="muted" style={{ marginTop: 10 }}>{inDesktop() ? "No saved workflows yet. Click New workflow or ask Core in chat for a multi-step action." : "Saved workflows live in your Mac vault; click New workflow to try the builder."}</p>)
         : (
           <ul className="list suggestion-list" style={{ marginTop: 10 }}>
             {[...presets].reverse().map((w) => (
@@ -1232,8 +1078,8 @@ function ComputerScreen({ ctx }: { ctx: ScreenCtx }) {
       <div className="page-grid">
         <Card title="Open on your Mac" icon="computer" meta={<Tag kind={on ? "live" : "off"}>{on ? "Active" : "Off"}</Tag>} wide>
           <p className="muted">{on
-            ? "Open apps, websites and folders from here, or just ask Sharee: \"open Safari\", \"type my address\", \"press cmd+s\", \"click Send\". He asks you first, every time, and nothing happens until you press the button. Typing, keys and clicks go to the app you were using (macOS asks once to allow Accessibility)."
-            : "Turn on Computer automation to open apps, websites, files and folders from here or by asking Sharee. Only installed apps, http(s) links and places inside your home folder can be opened."}</p>
+            ? "Open apps, websites and folders from here, or just ask Core: \"open Safari\", \"type my address\", \"press cmd+s\", \"click Send\". Core asks you first, every time, and nothing happens until you press the button. Typing, keys and clicks go to the app you were using (macOS asks once to allow Accessibility)."
+            : "Turn on Computer automation to open apps, websites, files and folders from here or by asking Core. Only installed apps, http(s) links and places inside your home folder can be opened."}</p>
           <div className="open-grid">
             <div>
               <h4 className="section-h">Apps</h4>
@@ -1306,8 +1152,7 @@ function StopButton({ ctx }: { ctx: ScreenCtx }) {
 }
 
 const PRIVACY_GROUPS: { title: string; caps: Capability[] }[] = [
-  { title: "Senses", caps: ["Microphone", "Camera", "Screen", "Applications", "FilesAndFolders", "WebsiteContext"] },
-  { title: "Between Sharee and Nexa", caps: ["InterAgentCommunication"] },
+  { title: "Senses", caps: ["Camera", "Microphone", "Screen", "Applications", "FilesAndFolders", "WebsiteContext"] },
   { title: "Acting for you", caps: ["ComputerAutomation", "BackgroundReasoning", "ProactiveVoice"] },
   { title: "Learning", caps: ["AutomaticMemoryLearning", "AutomaticSkillAcquisition"] },
   { title: "Not used yet (later milestones)", caps: ["CloudContextSharing", "RawRecordingRetention"] },
@@ -1355,7 +1200,7 @@ function PrivacyScreen({ ctx }: { ctx: ScreenCtx }) {
         <Card title="Your data" icon="memory" wide>
           <ul className="checks">
             <li><Icon name="check" size={14} />Memories are encrypted on this Mac (XChaCha20-Poly1305); the key is in your Keychain.</li>
-            <li><Icon name="check" size={14} />Sharee's and Nexa's private notes are kept apart; shared memory holds what you said.</li>
+            <li><Icon name="check" size={14} />Core's private working notes stay separated from shared memory.</li>
             <li><Icon name="check" size={14} />Conversations are remembered only with "Remember conversations" on ({ctx.memConsent ? "on" : "off"}).</li>
             <li><Icon name="check" size={14} />API keys live in the macOS Keychain, never in files.</li>
             <li><Icon name="check" size={14} />Screen, file and camera text is sent only after you see it, and never saved to memory.</li>
@@ -1375,8 +1220,8 @@ function AmbientScreen({ ctx }: { ctx: ScreenCtx }) {
   return (
     <Page id="ambient" actions={<button className="primary-btn" disabled={!inDesktop()} onClick={() => void ipc.ambientToggle()}><Icon name="layers" size={14} />Show ambient window</button>}>
       <div className="page-grid">
-        <Card title="Sharee & Nexa beside your work" icon="layers" meta={<Tag kind={inDesktop() ? "live" : "partial"}>{inDesktop() ? "Active" : "Mac app"}</Tag>} wide>
-          <p>A small floating window that stays above your other apps. Type or talk to Sharee without leaving what you're doing; Nexa still listens and joins in.</p>
+        <Card title="Core beside your work" icon="layers" meta={<Tag kind={inDesktop() ? "live" : "partial"}>{inDesktop() ? "Active" : "Mac app"}</Tag>} wide>
+          <p>A small floating window that stays above your other apps. Type or talk to Core without leaving what you're doing.</p>
           <div className="kbd-row">{keys.map((k) => <kbd key={k}>{k}</kbd>)}<span className="muted">shows or hides it from any app · Esc hides it</span></div>
           {shortcut === false && inDesktop() && <p className="chat-error">The shortcut is taken by another app (often Spotlight or an input-source switch). Use the button above, or change that app's shortcut in System Settings → Keyboard → Keyboard Shortcuts.</p>}
           <ul className="checks">
@@ -1412,17 +1257,16 @@ function Seg<T extends string>({ label, value, options, onChange }: { label: str
 }
 
 function PersonalityScreen({ ctx }: { ctx: ScreenCtx }) {
-  const { granted, set } = usePerm(ctx);
-  const [styles, setStyles] = useState<Record<Agent, Style> | null>(null);
-  const [saved, setSaved] = useState<Record<Agent, Style> | null>(null);
+  const [styles, setStyles] = useState<{ Core: Style } | null>(null);
+  const [saved, setSaved] = useState<{ Core: Style } | null>(null);
   const [state, setState] = useState<"idle" | "saved" | "error">("idle");
   useEffect(() => {
-    const blank = { Sharee: { ...STYLE_DEFAULT }, Nexa: { ...STYLE_DEFAULT } };
+    const blank = { Core: { ...STYLE_DEFAULT } };
     const load = () => {
       if (!inDesktop()) { setStyles(blank); setSaved(blank); return; }
       void ipc.kvGet(STYLE_KEY).then((raw) => {
         let v = blank;
-        try { if (raw) { const p = JSON.parse(raw) as Partial<Record<Agent, Partial<Style>>>; v = { Sharee: { ...STYLE_DEFAULT, ...p.Sharee }, Nexa: { ...STYLE_DEFAULT, ...p.Nexa } }; } } catch { /* start fresh */ }
+        try { if (raw) { const p = JSON.parse(raw) as Partial<Record<Agent, Partial<Style>>>; v = { Core: { ...STYLE_DEFAULT, ...p.Core } }; } } catch { /* start fresh */ }
         setStyles(v); setSaved(v);
       });
     };
@@ -1436,46 +1280,39 @@ function PersonalityScreen({ ctx }: { ctx: ScreenCtx }) {
     return () => { gone = true; stop?.(); };
   }, []);
   const dirty = !!styles && JSON.stringify(styles) !== JSON.stringify(saved);
-  const edit = (a: Agent, p: Partial<Style>) => { setState("idle"); setStyles((s) => (s ? { ...s, [a]: { ...s[a], ...p } } : s)); };
+  const edit = (p: Partial<Style>) => { setState("idle"); setStyles((s) => (s ? { Core: { ...s.Core, ...p } } : s)); };
   const save = () => {
     if (!styles) return;
     if (!inDesktop()) { setSaved(styles); setState("saved"); return; }
-    ipc.kvSet(STYLE_KEY, JSON.stringify(styles)).then(() => { setSaved(styles); setState("saved"); ctx.log("target", "Changed how Sharee and Nexa speak"); }).catch(() => setState("error"));
+    ipc.kvSet(STYLE_KEY, JSON.stringify(styles)).then(() => { setSaved(styles); setState("saved"); ctx.log("target", "Changed how Core speaks"); }).catch(() => setState("error"));
   };
+  const st = styles?.Core ?? STYLE_DEFAULT;
   return (
     <Page id="personality" actions={<>
       {state === "saved" && !dirty && <span className="ok small">Saved · used from the next reply</span>}
       {state === "error" && <span className="chat-error">Could not save</span>}
-      <button className="secondary" disabled={!styles} onClick={() => { setStyles({ Sharee: { ...STYLE_DEFAULT }, Nexa: { ...STYLE_DEFAULT } }); setState("idle"); }}>Reset</button>
+      <button className="secondary" disabled={!styles} onClick={() => { setStyles({ Core: { ...STYLE_DEFAULT } }); setState("idle"); }}>Reset</button>
       <button className="primary-btn" disabled={!dirty} onClick={save}><Icon name="check" size={13} />Save</button>
     </>}>
-      <div className="page-grid two">
-        {(["Sharee", "Nexa"] as Agent[]).map((a) => {
-          const st = styles?.[a] ?? STYLE_DEFAULT;
-          return (
-            <Card key={a} title={a} icon="user" className={`persona ${PERSONA[a].colour}`}>
-              <div className="persona-top"><div className="persona-face">{ctx.face(a)}</div><p className="lead">{PERSONA[a].role}</p></div>
-              <div className="chips">{PERSONA[a].traits.map((t) => <span key={t} className="chip-tag">{t}</span>)}</div>
-              <div className="style-grid" aria-disabled={!styles}>
-                <Seg label="Tone" value={st.formality} onChange={(v) => edit(a, { formality: v })} options={[["casual", "Casual"], ["balanced", "Balanced"], ["formal", "Formal"]]} />
-                <Seg label="Humour" value={st.humour} onChange={(v) => edit(a, { humour: v })} options={[["none", "None"], ["little", "A little"], ["lots", "Playful"]]} />
-                <Seg label="Replies" value={st.length} onChange={(v) => edit(a, { length: v })} options={[["shorter", "Short"], ["normal", "Normal"], ["longer", "Fuller"]]} />
-                <Seg label="Language" value={st.language} onChange={(v) => edit(a, { language: v })} options={[["auto", "Like me"], ["english", "English"], ["urdu", "اردو"], ["roman", "Roman Urdu"]]} />
-                <label className="style-notes"><span>In your words</span>
-                  <textarea className="field" rows={3} maxLength={400} value={st.notes} onChange={(e) => edit(a, { notes: e.target.value })}
-                    placeholder={a === "Sharee" ? "e.g. Call me Shah. Get to the point, then one tip." : "e.g. Cheer me on when I'm tired. Tease Sharee a little."} />
-                  <small className="muted">{st.notes.length}/400</small>
-                </label>
-              </div>
-              <button className="link" onClick={() => ctx.go(a === "Sharee" ? "sharee" : "nexa")}>Open {a}'s page</button>
-            </Card>
-          );
-        })}
-        <Card title="Who answers" icon="users" wide>
-          <label className="inline-switch">Let Nexa join in after Sharee
-            <Toggle on={granted("InterAgentCommunication")} disabled={!ctx.perms || ctx.perms.stopped} onChange={(v) => set("InterAgentCommunication", v)} label="Let Nexa join in" />
-          </label>
-          <p className="muted small">These choices are added to their character and kept encrypted on this Mac. Their core character and safety rules stay as they are. Personalities that grow on their own come later (M35).</p>
+      <div className="page-grid">
+        <Card title="Core" icon="spark" className={`persona ${PERSONA.colour}`} wide>
+          <div className="persona-top"><div className="persona-face persona-face-core"><CoreEmblem size={64} /></div><p className="lead">{PERSONA.role}</p></div>
+          <div className="chips">{PERSONA.traits.map((t) => <span key={t} className="chip-tag">{t}</span>)}</div>
+          <div className="style-grid" aria-disabled={!styles}>
+            <Seg label="Tone" value={st.formality} onChange={(v) => edit({ formality: v })} options={[["casual", "Casual"], ["balanced", "Balanced"], ["formal", "Formal"]]} />
+            <Seg label="Humour" value={st.humour} onChange={(v) => edit({ humour: v })} options={[["none", "None"], ["little", "A little"], ["lots", "Playful"]]} />
+            <Seg label="Replies" value={st.length} onChange={(v) => edit({ length: v })} options={[["shorter", "Short"], ["normal", "Normal"], ["longer", "Fuller"]]} />
+            <Seg label="Language" value={st.language} onChange={(v) => edit({ language: v })} options={[["auto", "Like me"], ["english", "English"], ["urdu", "اردو"], ["roman", "Roman Urdu"]]} />
+            <label className="style-notes"><span>In your words</span>
+              <textarea className="field" rows={3} maxLength={400} value={st.notes} onChange={(e) => edit({ notes: e.target.value })}
+                placeholder="e.g. Call me Shah. Get to the point, then suggest one actionable next step." />
+              <small className="muted">{st.notes.length}/400</small>
+            </label>
+          </div>
+          <button className="link" onClick={() => ctx.go("core")}>Open Core Studio</button>
+        </Card>
+        <Card title="Style storage" icon="shield" wide>
+          <p className="muted small">These choices are added to Core's instructions and kept encrypted on this Mac. Core's core safety guardrails always remain active.</p>
         </Card>
       </div>
     </Page>
@@ -1597,7 +1434,7 @@ function SettingsScreen({ ctx }: { ctx: ScreenCtx }) {
                   maxLength={40}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="How Sharee & Nexa address you"
+                  placeholder="How Core addresses you"
                 />
               </label>
               <label className="profile-field">
@@ -1630,7 +1467,7 @@ function SettingsScreen({ ctx }: { ctx: ScreenCtx }) {
             </div>
             {error && <p className="skill-err">{error}</p>}
           </form>
-          <p className="muted small">Stored encrypted on this Mac. Sharee and Nexa address you by name when set.</p>
+          <p className="muted small">Stored encrypted on this Mac. Core addresses you by name when set.</p>
         </Card>
         <Card title="Appearance & motion" icon={ctx.theme === "dark" ? "moon" : "sun"}>
           <label className="inline-switch">Dark theme<Toggle on={ctx.theme === "dark"} onChange={ctx.onTheme} label="Dark theme" /></label>
@@ -1677,10 +1514,6 @@ function SettingsScreen({ ctx }: { ctx: ScreenCtx }) {
           <p className="muted small">Reduced motion follows your Mac (System Settings → Accessibility → Display).</p>
         </Card>
         <BackgroundCard />
-        <Card title="Avatars" icon="user">
-          <p className="muted">Use your own video for Sharee or Nexa (resting, chat and talking clips).</p>
-          <button className="secondary" onClick={ctx.openAvatars}>Open Avatars</button>
-        </Card>
         <Card title="More settings" icon="settings">
           <ul className="link-list">{links.map((l) => <li key={l.s}><button className="link" onClick={() => ctx.go(l.s)}>{l.text}</button></li>)}</ul>
         </Card>
@@ -1694,18 +1527,17 @@ function OnboardingScreen({ ctx }: { ctx: ScreenCtx }) {
   const { granted } = usePerm(ctx);
   const steps: { title: string; text: string; done: boolean; go: () => void; action: string }[] = [
     { title: "Choose a brain", text: "The free brain on this Mac works offline; OpenRouter free models or your own keys add cloud brains.", done: !!ctx.brain?.ready, go: () => ctx.go("intelligence"), action: "Intelligence" },
-    { title: "Give them voices", text: "Download the compact offline human voice pack (~404 MB) or add an ElevenLabs key in Voice Studio.", done: !!ctx.voiceStatus?.[ctx.voicePrefs.engine].available, go: () => ctx.go("voice"), action: "Voice Studio" },
-    { title: "Let them hear you", text: "Turn on the microphone; speech is recognised on this Mac only.", done: granted("Microphone"), go: () => ctx.go("awareness"), action: "Awareness" },
-    { title: "Remember conversations", text: "Optional: they keep what you talk about, encrypted on this Mac.", done: !!ctx.memConsent, go: () => ctx.go("memory"), action: "Memory Studio" },
-    { title: "Let Nexa join in", text: "Optional: Nexa adds her own view after Sharee.", done: granted("InterAgentCommunication"), go: () => ctx.go("personality"), action: "Personality" },
-    { title: "Your own avatars", text: "Optional: your own videos for Sharee and Nexa.", done: ctx.avatarsReady, go: ctx.openAvatars, action: "Avatars" },
+    { title: "Give Core a voice", text: "Download the compact offline human voice pack (~404 MB) or add an ElevenLabs or OpenAI key in Voice Studio.", done: !!ctx.voiceStatus?.[ctx.voicePrefs.engine].available, go: () => ctx.go("voice"), action: "Voice Studio" },
+    { title: "Let Core hear you", text: "Turn on the microphone; speech is recognised on this Mac only.", done: granted("Microphone"), go: () => ctx.go("awareness"), action: "Awareness" },
+    { title: "Remember conversations", text: "Optional: Core keeps what you talk about, encrypted on this Mac.", done: !!ctx.memConsent, go: () => ctx.go("memory"), action: "Memory Studio" },
+    { title: "Customise Core's style", text: "Optional: tune tone, humour, reply length, and English/Urdu phrasing.", done: granted("AutomaticMemoryLearning"), go: () => ctx.go("personality"), action: "Personality" },
   ];
   const done = steps.filter((s) => s.done).length;
   return (
     <Page id="onboarding" actions={<button className="primary-btn" onClick={ctx.goLive}><Icon name="play" size={13} />Start Nexonic AI</button>}>
       <div className="welcome">
         <div className="welcome-ring" style={{ ["--p" as string]: done / steps.length }}><b>{done}/{steps.length}</b><small>set up</small></div>
-        <div><h3>Welcome to Nexonic AI</h3><p className="muted">Two minds, one collective intelligence, built around you. A few steps and they're ready.</p></div>
+        <div><h3>Welcome to Nexonic AI</h3><p className="muted">Core — autonomous on-device intelligence built around you. A few steps and everything is ready.</p></div>
       </div>
       <ol className="onboard">
         {steps.map((s) => (
@@ -1729,7 +1561,7 @@ const DEFAULT_LICENSING: LicensingStatus = {
   account: { organization: "", email: "" },
   seats: 1,
   features: [
-    { id: "local-core", label: "Dual companions, Qwen3.5 2B & E5 semantic recall (local)", unlocked: true },
+    { id: "local-core", label: "Core agent, Qwen3.5 2B & E5 semantic recall (local)", unlocked: true },
     { id: "privacy-vault", label: "Encrypted SQLite memory & macOS Keychain storage", unlocked: true },
     { id: "multimodal-tools", label: "Voice, awareness, Ambient & Computer Control workflows", unlocked: true },
     { id: "commercial-rights", label: "Commercial deployment licence (non-AGPL exemption)", unlocked: false },
@@ -1863,7 +1695,6 @@ function LicensingScreen({ ctx }: { ctx: ScreenCtx }) {
 
   const parts: [string, string][] = [
     ["Nexonic AI", "AGPL-3.0-only · source on GitHub"],
-    ["Character art (Sharee, Nexa)", "© Nexonic Technologies, not covered by the AGPL"],
     ["Qwen3.5 2B (brain on this Mac)", "Apache-2.0 · Alibaba Cloud Qwen team"],
     ["multilingual-E5-small (recall by meaning)", "MIT"],
     ["llama.cpp (runs the brains)", "MIT"],
@@ -1985,8 +1816,7 @@ function LicensingScreen({ ctx }: { ctx: ScreenCtx }) {
 export function ScreenView({ screen, ctx }: { screen: Screen; ctx: ScreenCtx }) {
   const body = useMemo(() => screen, [screen]);
   switch (body) {
-    case "sharee": return <AgentScreen ctx={ctx} agent="Sharee" />;
-    case "nexa": return <AgentScreen ctx={ctx} agent="Nexa" />;
+    case "core": return <CoreScreen ctx={ctx} />;
     case "hub": return <HubScreen ctx={ctx} />;
     case "memory": return <MemoryScreen ctx={ctx} />;
     case "collective": return <CollectiveScreen ctx={ctx} />;

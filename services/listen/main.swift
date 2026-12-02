@@ -1,5 +1,5 @@
 // Nexonic AI listening helper: on-device speech recognition with Apple's
-// Speech framework. The app starts it while the user talks to Sharee and Nexa
+// Speech framework. The app starts it while the user talks to Core
 // and reads one JSON object per line from its output.
 //
 //   nexonic-listen status              languages, permissions, on-device support

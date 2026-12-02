@@ -1,4 +1,4 @@
-//! Model routing for Sharee and Nexa.
+//! Model routing for Core.
 //!
 //! Two kinds of brain:
 //! - **On this Mac**: a small open model shipped inside the app and run by
@@ -349,10 +349,10 @@ mod tests {
     #[test]
     fn chatml_switches_thinking_off() {
         let p = chatml_prompt(&[
-            Message::new(Role::System, "You are Nexa."),
+            Message::new(Role::System, "You are Core."),
             Message::new(Role::User, " hi "),
         ]);
-        assert!(p.starts_with("<|im_start|>system\nYou are Nexa.<|im_end|>\n"));
+        assert!(p.starts_with("<|im_start|>system\nYou are Core.<|im_end|>\n"));
         assert!(p.contains("<|im_start|>user\nhi<|im_end|>\n"));
         assert!(p.ends_with("<|im_start|>assistant\n<think>\n\n</think>\n\n"));
     }

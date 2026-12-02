@@ -1,11 +1,6 @@
 # Design system
 
-Source: the owner's two reference designs (main dashboard, UI template sheet), received
-26 Nov 2026. The references are kept locally and are not published in this repository.
-Product branding is **Nexonic AI** everywhere (the references still say "Personal AI").
-
-These are starting tokens. Contrast and real rendering on the target display decide the
-final values; every change is recorded here.
+Product branding is **Nexonic AI** across all surfaces, centered around **Core** as the single autonomous intelligence agent.
 
 ## Color — dark theme
 
@@ -15,12 +10,12 @@ final values; every change is recorded here.
 | `surface` | `#111827` | Sidebar, panels |
 | `surface.elevated` | `#1E293B` | Raised panels, popovers |
 | `surface.card` | `#2A3342` | Cards, list rows |
-| `accent.sharee` | `#00DEC6` | Sharee: cyan / turquoise light, selection, waveform |
-| `accent.nexa` | `#FFB568` | Nexa: amber / copper light, waveform |
+| `core` (`--core`) | `#00DEC6` | Primary Core cyan / turquoise accent, selection, waveform |
+| `coreGlow` (`--core-glow`) | `#FFB568` | Secondary Core amber / copper orbital harmonic & focus glow |
 | `info` | `#3B82F6` | Informational |
 | `error` | `#EF4444` | Errors |
 | `success` | `#10B981` | Active / online / completed |
-| `intelligence` | `#A78BFA` | Collective Intelligence, learning, AI brand |
+| `intelligence` | `#A78BFA` | Core intelligence, learning, AI brand |
 
 ## Color — light theme (designed separately, not an inversion)
 
@@ -30,8 +25,8 @@ final values; every change is recorded here.
 | `surface` | `#FFFFFF` |
 | `surface.card` | `#EEF2F7` |
 | `border` | `#E2E8F0` |
-| `accent.sharee` | `#0EA5E9` |
-| `accent.nexa` | `#F59E0B` |
+| `core` (`--core`) | `#0EA5E9` |
+| `coreGlow` (`--core-glow`) | `#F59E0B` |
 | `info` | `#3B82F6` |
 | `error` | `#EF4444` |
 | `success` | `#22C55E` |
@@ -43,86 +38,49 @@ Three OFL families, one system:
 
 | Role | Family | Used for |
 |---|---|---|
-| Display | **Sora** | brand wordmark, agent names, headings, panel titles, core label |
-| Text | **Geist** | navigation, body copy, buttons, inputs |
-| System | **Geist Mono** | statuses, counts, timestamps, keys, pills (tabular figures) |
+| Display | **Sora** | Brand wordmark, Core heading, panel titles, hero labels |
+| Text | **Geist** | Navigation, body copy, buttons, inputs |
+| System | **Geist Mono** | Statuses, counts, timestamps, keys, pills (tabular figures) |
 
 | Style | Spec |
 |---|---|
-| Brand | Sora 700 25px, +0.06em; subline Geist Mono 9.5px, +0.32em |
-| Agent name | Sora 600 34px (30px on short screens), +0.16em, uppercase |
+| Brand | Sora 700 24px, +0.06em; subline Geist Mono 9.5px, +0.32em |
+| Agent title | Sora 600 34px, +0.16em, uppercase |
 | Window title | Sora 500 18px |
-| Panel title | Sora 500 16px, −0.012em |
-| Core label | Sora 500 14px, +0.22em, uppercase |
+| Panel title | Sora 500 15.5px, −0.012em |
+| Core pill label | Sora 600 13.5px, +0.14em, uppercase |
 | Body / nav | Geist 14–15px; supporting 12px muted |
 | Meta / status | Geist Mono 10–11px, uppercase, +0.06–0.14em |
 
-**Motion typography:** letter reveals (rise from blur, staggered), a light wave across the agent
-names every few seconds, decoding text for system labels, rolling transitions for statuses and
-dock hints, animated counters. All disabled by `prefers-reduced-motion`.
-
-**Layout check:** verified at 1280×800, 1512×945, 1728×1080 and 1920×1080 — no overlaps, clipped
-text or page overflow (automated check in the review script).
+**Motion typography:** letter reveals (rise from blur, staggered), subtle sweep across headings, rolling transitions for statuses and dock hints, animated counters. All disabled by `prefers-reduced-motion`.
 
 ## Spacing, grid, radius
 
 - 8-point system: 4, 8, 12, 16, 24, 32, 48, 64.
-- 12-column layout grid, max content width 1920 px.
 - Radii: 8 (controls), 12 (cards), 16 (panels), 24 (dock, hero surfaces).
 
-## Components (from the template sheet)
+## Components
 
-- Buttons: primary (accent outline + glow on focus), secondary, ghost, icon (mic, play).
-- Inputs: search with ⌘K hint, conversation input with mic, model selector.
+- Buttons: primary (accent gradient), secondary, ghost, icon (mic, play).
+- Inputs: search with `⌘K` hint, conversation input with voice console/mic, model selector.
 - Controls: toggle, checkbox, radio, slider, waveform.
-- Status tags: Active, Analyzing, Learning, Online, Offline, Beta.
-- Cards and panels: card with title/description, progress card, stat tiles (Tasks, Memory).
-- Lists: file item with menu, agent item with presence.
-- Visual/data: AI core orb, voice waveform, thinking indicator, loading ring, line/bar charts,
-  radial progress, radar chart, memory knowledge graph, task-flow diagram.
-- Avatars with presence: Online, Thinking, Speaking, Idle, Offline.
+- Cards and panels: Today's Focus progress card, stat tiles, timeline lists, workflow builder.
+- Visual/data: 3D `NeuralCore` orb, orbital `DataLinks`, `StageBackdrop` silk shader, `StageAura` sound nebula, real-time voice waveform.
 
 ## Interaction states
 
-Listening · Speaking · Thinking · Executing · Learning · Completed · Attention · Error —
-each driven by a real application event (see the state machine planned for M31), never
-by a timer.
+Listening · Speaking · Thinking · Executing · Learning · Completed · Attention · Error · Offline — each driven by real application events, never fabricated timers.
 
-## Main dashboard composition (reference 1)
+## Main dashboard composition
 
-- **Header:** window controls, Nexonic AI wordmark, "My Intelligence Environment" with the
-  tagline, global search (⌘K), notifications, profile.
-- **Left navigation:** Presence, Visual Hub, Memory, Evolution, Activity, Computer Control,
-  Intelligence, Settings; local-system card (chip, core version, running state —
-  **detected at runtime, never hardcoded**); agent availability switcher ("Both Online").
-- **Centre stage:** Sharee left (cyan light), Nexa right (amber light), Collective
-  Intelligence core in the middle with six nodes: Reasoning, Memory, Learning, Perception,
-  Planning, Action. Each agent shows name, presence state, mic control and live waveform.
-- **Mode bar:** Your World, Collaborate, Analyze, Create, Automate.
-- **Panels:** Today's Focus, Agent Collaboration, Recent Memory Events, Awareness & System.
-- **Dock:** "Talk to Sharee, Nexa, or both…" input with voice, plus Open File, Search,
-  Create, Automate.
+- **Header:** window controls, Nexonic AI wordmark, customizable workspace title & tagline, Start/Stop session button, global search (`⌘K`), theme toggle, notifications, profile avatar.
+- **Left navigation:** Presence, Visual Hub, Memory, Evolution, Activity, Computer Control, Intelligence, Settings; detected Local System hardware card; live Core availability chip.
+- **Centre stage:** Centered 3D `NeuralCore` orb with six interactive, draggable cognitive nodes (`Reasoning`, `Perception`, `Memory`, `Planning`, `Learning`, `Action`) connected via optical `DataLinks`.
+- **Stage controls:** Sleek `CORE` status & live audio waveform pill, collapsible Workspace mode switcher (`Your World`, `Collaborate`, `Analyze`, `Create`, `Automate`), and `Overview` popover drawer (`Today's Focus`, `Conversation`, `Memories`, `Awareness & System`).
+- **Dock:** Voice-first console in idle view and full text/voice composer with context crosshair menu in live mode.
 
-## Key workflow (blueprint)
+## Motion & Accessibility
 
-User Interaction → Perception → Reasoning → Collaboration → Action → Learning →
-Personalized Outcome.
-
-## Motion
-
-Reference: the owner's motion clip (torus of flowing filaments with a sweeping rim band), adapted
-into an original two-band design. Rules:
-
-- **Core:** tumbling torus of streamlines; energy pulses travel along filaments; a cyan (Sharee)
-  and an amber (Nexa) band orbit in opposite phase and raise rim spikes; the torus leans toward
-  the cursor; hovering a node steers the bands to its sector. `activity` from real events speeds
-  flow and widens the bands. Budgets per motion level (Off / Minimal / Balanced / Cinematic).
-- **Entrance:** header → navigation → core scales in → portraits slide in → nodes → mode bar →
-  panels → dock (≈1 s total).
-- **Cursor:** portrait and aura parallax, core-label drift, light that follows the cursor on panels,
-  navigation and quick actions.
-- **Feedback:** sliding mode indicator (spring), connector glow on node hover, dock focus glow and
-  mic halo.
-- **Accessibility:** `prefers-reduced-motion` disables all CSS motion and drops the core to a slow
-  Minimal budget. Rendering pauses when the window is hidden.
-- **Themes & Stage (M45):** both Dark and Light themes style the Presence stage harmoniously (`#0B0F14` dark obsidian and `#EDF2F8 -> #FFFFFF` rounded card in light), driven by active `--sharee-rgb`, `--nexa-rgb`, and `--intelligence` tokens across the Three.js fluid silk wave `StageBackdrop`, compact `SHAREE`/`NEXA` nameplate pills, and the `Overview` drawer. `--text-faint` is calibrated (`#7B8CA4` dark / `#64748B` light) for legible secondary contrast across cards, panels, and settings screens.
+- **Core:** tumbling torus of streamlines with counter-orbiting energy bands (`--core` and `--core-glow`), radial spikes, cursor magnetic pull, click ripples, drag-to-spin physics, and audio-coupled heartbeat. Budgets scale across `off`, `minimal`, `balanced`, and `cinematic`.
+- **Themes & Accent Palettes:** Four selectable accent palettes (`classic`, `aurora`, `cobalt`, `violet`) across both Dark obsidian and Light themes, driving `--core-rgb`, `--core-glow-rgb`, and `--intelligence`.
+- **Accessibility:** `prefers-reduced-motion` disables CSS motion and limits 3D motion cleanly; rendering pauses automatically when hidden.

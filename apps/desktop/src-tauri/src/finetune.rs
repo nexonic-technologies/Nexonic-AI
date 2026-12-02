@@ -2,7 +2,7 @@
 //!
 //! Keeps personalization strictly on the user's Mac:
 //! 1. Curates training pairs from user-approved Styles, Learned facts, enabled
-//!    Skills, enabled Mutual lessons, and non-confidential memories (records with
+//!    Skills, and non-confidential memories (records with
 //!    `never_share_with` are strictly excluded and counted as skipped).
 //! 2. Exports `dataset.txt` (ChatML) and `dataset.jsonl` inside app data.
 //! 3. Detects local `llama-finetune` support to train an adapted `.gguf` on Mac,
@@ -20,7 +20,6 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::custom::{style_note, PERSONALITY_KEY};
 use crate::learn::{load_kv, store_kv, Learned, LEARNED_KEY};
-use crate::mutual::{MutualLesson, MUTUAL_ACTIVE_KEY};
 use crate::skills::{Skill, SKILLS_ACTIVE_KEY};
 use crate::AppState;
 
@@ -47,7 +46,6 @@ pub struct DatasetBreakdown {
     pub styles: usize,
     pub facts: usize,
     pub skills: usize,
-    pub mutual: usize,
     pub memories: usize,
     pub total: usize,
     pub skipped_confidential: usize,
@@ -143,20 +141,18 @@ pub fn curate_examples(mem: &PersistentMemory) -> (Vec<TrainingExample>, Dataset
     let mut examples = Vec::new();
     let mut bd = DatasetBreakdown::default();
 
-    // 1. Personality Studio settings per agent.
+    // 1. Personality Studio settings for Core.
     if let Some(raw_style) = mem.get_value(PERSONALITY_KEY).ok().flatten() {
-        for agent in ["Sharee", "Nexa"] {
-            if let Some(note) = style_note(&raw_style, agent) {
-                bd.styles += 1;
-                examples.push(TrainingExample {
-                    source: "personality".into(),
-                    system: format!(
-                        "You are {agent}, adapting cleanly to the user's preferred communication style."
-                    ),
-                    user: format!("How should you respond to me right now, {agent}?"),
-                    assistant: clean_text(&note),
-                });
-            }
+        if let Some(note) = style_note(&raw_style, "Core") {
+            bd.styles += 1;
+            examples.push(TrainingExample {
+                source: "personality".into(),
+                system:
+                    "You are Core, adapting cleanly to the user's preferred communication style."
+                        .into(),
+                user: "How should you respond to me right now?".into(),
+                assistant: clean_text(&note),
+            });
         }
     }
 
@@ -196,22 +192,7 @@ pub fn curate_examples(mem: &PersistentMemory) -> (Vec<TrainingExample>, Dataset
         });
     }
 
-    // 4. Enabled mutual lessons between Sharee and Nexa (M38).
-    let mutual: Vec<MutualLesson> = load_kv(mem, MUTUAL_ACTIVE_KEY);
-    for m in mutual.iter().rev().filter(|l| l.enabled).take(8) {
-        bd.mutual += 1;
-        examples.push(TrainingExample {
-            source: "mutual".into(),
-            system: format!(
-                "Carry forward this strength learned between Sharee and Nexa (target: {}).",
-                m.to_agent
-            ),
-            user: "Coordinate Sharee and Nexa's strengths in your reply.".into(),
-            assistant: clean_text(&m.insight),
-        });
-    }
-
-    // 5. Shared / reflective non-confidential memories only.
+    // 4. Shared / reflective non-confidential memories only.
     for mem_item in mem.recent(Reader::User, 120) {
         if !mem_item.never_share_with.is_empty() {
             bd.skipped_confidential += 1;
@@ -659,20 +640,10 @@ mod tests {
         }];
         store_kv(&mut m, SKILLS_ACTIVE_KEY, &skills).unwrap();
 
-        let mutual = vec![MutualLesson {
-            id: "m1".into(),
-            from_agent: "Sharee".into(),
-            to_agent: "Nexa".into(),
-            insight: "Open answers concisely before warm follow-up.".into(),
-            enabled: true,
-            created_at: 30,
-        }];
-        store_kv(&mut m, MUTUAL_ACTIVE_KEY, &mutual).unwrap();
-
         let mut never = BTreeSet::new();
-        never.insert(AgentId::Sharee);
+        never.insert(AgentId::Core);
         m.remember(NewMemory {
-            domain: Domain::Private(AgentId::Nexa),
+            domain: Domain::Private(AgentId::Core),
             kind: Kind::Semantic,
             text: "Confidential API key reminder".into(),
             source: "explicit".into(),
@@ -693,10 +664,9 @@ mod tests {
         let (ex, bd) = curate_examples(&m);
         assert_eq!(bd.facts, 1);
         assert_eq!(bd.skills, 1);
-        assert_eq!(bd.mutual, 1);
         assert_eq!(bd.memories, 1);
         assert_eq!(bd.skipped_confidential, 1);
-        assert_eq!(bd.total, 4);
+        assert_eq!(bd.total, 3);
         assert!(!ex.iter().any(|e| e.assistant.contains("API key")));
     }
 

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Icon, type IconName } from "./Icon";
 import type { FoundFile } from "../lib/ipc";
 
-/** Something the user is about to hand to Sharee and Nexa. */
+/** Something the user is about to hand to Core. */
 export interface PendingContext {
   icon: IconName;
   /** Sheet title, e.g. "Look at my screen". */
@@ -78,14 +78,14 @@ export function ContextSheet({
         )}
         <p className={cloud ? "screen-note warn" : "screen-note"}>
           {cloud
-            ? `Sharee and Nexa use ${brain}: the text above${sendPicture ? " and the picture" : ""} will be sent to ${brain}.${ctx.preview && !sendPicture ? " The picture is not sent." : ""}`
-            : `Sharee and Nexa use ${brain}: the text stays on this Mac.${ctx.preview ? " The picture is not sent anywhere." : ""}`}
+            ? `Core uses ${brain}: the text above${sendPicture ? " and the picture" : ""} will be sent to ${brain}.${ctx.preview && !sendPicture ? " The picture is not sent." : ""}`
+            : `Core uses ${brain}: the text stays on this Mac.${ctx.preview ? " The picture is not sent anywhere." : ""}`}
           {ctx.preview && !pictures && cloud ? ` ${brain} reads text only; choose a brain that sees pictures (e.g. GPT-4o, Claude, or a free OpenRouter vision model) to send pictures.` : ""}
         </p>
         <div className="screen-actions">
           <button className="ghost" onClick={onClose}>Cancel</button>
           <button className="secondary" onClick={ask} disabled={!text.trim() && !sendPicture}>
-            {cloud ? `Send to ${brain}` : "Ask Sharee and Nexa"}
+            {cloud ? `Send to ${brain}` : "Ask Core"}
           </button>
         </div>
       </div>

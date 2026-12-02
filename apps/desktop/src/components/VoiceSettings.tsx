@@ -34,16 +34,13 @@ const PERMISSION: Record<string, string> = {
   notDetermined: "macOS asks the first time you talk",
 };
 
-/** Voice: how Sharee and Nexa sound, and how they hear you. */
+/** Voice: how Core sounds, and how it hears you. */
 export function VoiceSettings({
   prefs,
   onPrefs,
   listen,
   onRefreshListen,
   micGranted,
-  banter,
-  banterLocked,
-  onBanter,
   onPreview,
   status,
   onStatus,
@@ -54,10 +51,6 @@ export function VoiceSettings({
   listen: ListenStatus | null;
   onRefreshListen: () => void;
   micGranted: boolean;
-  /** Agent-to-agent talk is granted: Sharee may react to Nexa once per message. */
-  banter: boolean;
-  banterLocked: boolean;
-  onBanter: (on: boolean) => void;
   onPreview: (agent: Agent, engine: VoiceEngine, voice: string) => void;
   status: VoiceStatus | null;
   onStatus: (s: VoiceStatus) => void;
@@ -73,15 +66,14 @@ export function VoiceSettings({
     void ipc.voiceElevenlabsVoices().then((v) => {
       if (!v) return;
       setElevenVoices(v);
-      // Voices designed for them ("Sharee (Nexonic AI)", "Nexa (Nexonic AI)") are picked automatically.
       const chosen = { ...prefs.engineVoice.elevenlabs };
-      let changed = false;
-      for (const agent of ["Sharee", "Nexa"] as const) {
-        if (chosen[agent]) continue;
-        const own = v.find((o) => o.label.toLowerCase().startsWith(agent.toLowerCase()));
-        if (own) { chosen[agent] = own.id; changed = true; }
+      if (!chosen.Core) {
+        const own = v.find((o) => o.label.toLowerCase().startsWith("core")) ?? v[0];
+        if (own) {
+          chosen.Core = own.id;
+          set({ engineVoice: { ...prefs.engineVoice, elevenlabs: chosen } });
+        }
       }
-      if (changed) set({ engineVoice: { ...prefs.engineVoice, elevenlabs: chosen } });
     }).catch((e) => setError(String(e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefs.engine, status?.elevenlabs.available]);
@@ -98,7 +90,7 @@ export function VoiceSettings({
           <Icon name="wave" size={22} />
           <div>
             <h3>Voice</h3>
-            <small>How Sharee and Nexa sound, and how they hear you</small>
+            <small>How Core sounds, and how it hears you</small>
           </div>
           <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
         </header>
@@ -174,8 +166,8 @@ export function VoiceSettings({
                   {prefs.engine === id && !st?.available && !downloading && (
                     <small className="warn">
                       {isLocal
-                        ? "Download the compact voice pack once (~404 MB) to hear Sharee and Nexa offline."
-                        : "Until a key is saved, Sharee and Nexa answer in text only."}
+                        ? "Download the compact voice pack once (~404 MB) to hear Core offline."
+                        : "Until a key is saved, Core answers in text only."}
                     </small>
                   )}
                 </div>
@@ -184,7 +176,7 @@ export function VoiceSettings({
           })}
         </div>
         {error && <p className="chat-error" role="alert">{error}</p>}
-        {(["Sharee", "Nexa"] as Agent[]).map((agent) => {
+        {(["Core"] as Agent[]).map((agent) => {
           const engine = prefs.engine;
           const list =
             engine === "elevenlabs"
@@ -218,17 +210,8 @@ export function VoiceSettings({
         <small className="muted">
           {prefs.engine === "local"
             ? "Everything runs offline on your CPU across Windows and macOS (~560 MB peak RAM). Zero reply text leaves your device."
-            : `Only the text of each reply is sent to ${prefs.engine === "openai" ? "OpenAI" : "ElevenLabs"}, which charges for it on your account. The key stays in your Keychain. Without internet, a key or credits, they answer in text only.`}
+            : `Only the text of each reply is sent to ${prefs.engine === "openai" ? "OpenAI" : "ElevenLabs"}, which charges for it on your account. The key stays in your Keychain. Without internet, a key or credits, Core answers in text only.`}
         </small>
-
-        <h4 className="intel-h">Conversation</h4>
-        <label className="brain-card fallback">
-          <input type="checkbox" checked={banter} disabled={banterLocked} onChange={(e) => onBanter(e.target.checked)} />
-          <div>
-            <b>Let Nexa join in</b>
-            <small>Sharee answers you; Nexa listens and adds her own view when she has one (one extra brain request per message). This is the Agent-to-agent talk permission; the emergency stop turns it off.</small>
-          </div>
-        </label>
 
         <h4 className="intel-h">Listening</h4>
         {!listen ? (
@@ -269,7 +252,7 @@ export function VoiceSettings({
             </small>
           </>
         )}
-        <p className="muted intel-foot">Lip sync on the video faces comes with the real-time presence engine; while they talk, the waveform follows their words.</p>
+        <p className="muted intel-foot">While Core speaks, the orb and stage waveform pulse in real time with each word.</p>
       </div>
     </div>
   );

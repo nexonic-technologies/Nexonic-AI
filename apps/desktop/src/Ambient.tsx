@@ -12,8 +12,6 @@ import { useConversation } from "./lib/conversation";
 import { useListening } from "./lib/listen";
 import { usePersisted } from "./lib/store";
 import { DEFAULT_VOICE_PREFS, useSpeaker, withDefaults, type VoicePrefs } from "./lib/voice";
-import shareeNeutral from "./assets/characters/sharee.webp";
-import nexaNeutral from "./assets/characters/nexa.webp";
 import "./styles/ambient.css";
 
 const QUICK_TOOLS: { id: "look" | "selection" | "file" | "website"; icon: "screen" | "apps" | "file" | "world"; label: string }[] = [
@@ -76,8 +74,7 @@ export function Ambient() {
     (m) => setNotice({ text: `The voice could not speak: ${m}` }),
     (engine) => !voice || voice[engine].available,
   );
-  const banter = () => !!permsRef.current && !permsRef.current.stopped && permsRef.current.items.some((i) => i.capability === "InterAgentCommunication" && i.granted);
-  const convo = useConversation(undefined, speaker.feed, banter);
+  const convo = useConversation(undefined, speaker.feed);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [convo.turns]);
   // The message box grows with what is typed or heard (up to its max height).
   useEffect(() => {
@@ -156,13 +153,13 @@ export function Ambient() {
       }}
     >
       <header className="amb-head" data-tauri-drag-region>
-        <div className="amb-faces" data-tauri-drag-region>
-          <img src={shareeNeutral} alt="Sharee" className={who === "Sharee" ? "on" : ""} />
-          <img src={nexaNeutral} alt="Nexa" className={who === "Nexa" ? "on" : ""} />
+        <div className={`amb-core-badge ${who ? "on" : ""}`} data-tauri-drag-region aria-hidden="true">
+          <span className="amb-core-ring" />
+          <Icon name="spark" size={16} />
         </div>
         <div className="amb-title" data-tauri-drag-region>
-          <b>Sharee & Nexa</b>
-          <small>{who ? `${who} is ${convo.speaking ? "answering" : "thinking"}…` : brain?.ready ? "Ask anything · Esc hides" : "No brain chosen yet"}</small>
+          <b>Core</b>
+          <small>{who ? (convo.speaking ? "Core is answering…" : "Core is thinking…") : brain?.ready ? "Ask Core anything · Esc hides" : "No brain chosen yet"}</small>
         </div>
         {!convo.busy && convo.turns.length > 0 && (
           <button type="button" className="ghost amb-clear" onClick={convo.clear}>Clear</button>
@@ -174,8 +171,8 @@ export function Ambient() {
       <ul className="amb-chat" aria-live="polite">
         {convo.turns.length === 0 && (
           <li className="amb-empty">
-            <p>Hi, we're right here while you work.</p>
-            <small>{inDesktop() ? "Ask Sharee, share what you're looking at, or name Nexa to talk to her." : "Full desktop tools activate in the Mac app."}</small>
+            <p>Hi, I'm Core — right here while you work.</p>
+            <small>{inDesktop() ? "Ask Core anything, or share your screen, selection, file, or website." : "Full desktop tools activate in the Mac app."}</small>
             <div className="amb-quick" role="group" aria-label="Quick context tools">
               {QUICK_TOOLS.map((tool) => (
                 <button key={tool.id} type="button" className="amb-pill" onClick={() => context.pickMenu(tool.id)}>
@@ -218,7 +215,7 @@ export function Ambient() {
         <button type="button" className={`icon-btn mic ${hearing ? "on" : ""}`} aria-pressed={hearing}
           aria-label={hearing ? "Stop listening" : "Talk"} title={hearing ? "Stop listening" : "Talk"} onClick={talk}
           style={{ ["--lvl" as string]: level.toFixed(2) }}><Icon name="mic" size={14} /></button>
-        <textarea ref={input} rows={1} value={draft} placeholder={hearing ? "Listening…" : "Ask Sharee…"} aria-label="Message"
+        <textarea ref={input} rows={1} value={draft} placeholder={hearing ? "Listening…" : "Ask Core…"} aria-label="Message"
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
         {convo.busy || speaker.talking

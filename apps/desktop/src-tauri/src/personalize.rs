@@ -1,6 +1,6 @@
 //! M41: Workspace and companion personalization.
 //!
-//! Stores the user's preferred name (how Sharee and Nexa address them), custom
+//! Stores the user's preferred name (how Core addresses them), custom
 //! workspace title, colour palette preset (`classic`, `aurora`, `cobalt`, `violet`),
 //! and default mode in encrypted SQLite (`personalization`). Preferred name is
 //! subtly added to system instructions; everything stays strictly on this Mac.
@@ -80,7 +80,7 @@ pub fn validate(input: Personalization) -> Result<Personalization, String> {
     })
 }
 
-/// Subtle prompt instruction so Sharee and Nexa address the user cleanly by name.
+/// Subtle prompt instruction so Core addresses the user cleanly by name.
 pub fn prompt_section_for(p: &Personalization) -> Option<String> {
     let name = clean_inline(&p.user_name);
     (!name.is_empty()).then(|| {

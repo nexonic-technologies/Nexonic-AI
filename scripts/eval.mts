@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { historyFor, interjectionHistory, responders, splitAction, type Turn } from "../apps/desktop/src/lib/conversation.ts";
+import { historyFor, responders, splitAction, type Turn } from "../apps/desktop/src/lib/conversation.ts";
 import { check, settled, type Routine } from "../apps/desktop/src/lib/routines.ts";
 import { speakable, takeSentences, withDefaults } from "../apps/desktop/src/lib/voice.ts";
 
@@ -17,15 +17,12 @@ type EvalRow = {
 
 const results: EvalRow[] = [];
 
-// 1. Golden routing & workflow quality dataset (12 cases)
+// 1. Golden routing & workflow quality dataset
 {
-  const routingCases: { input: string; expected: ("Sharee" | "Nexa")[] }[] = [
-    { input: "Review the architecture diff", expected: ["Sharee"] },
-    { input: "Nexa, write a warmer greeting", expected: ["Nexa"] },
-    { input: "Sharee and Nexa debate both options", expected: ["Sharee", "Nexa"] },
-    { input: "Dono mil kar plan banao", expected: ["Sharee", "Nexa"] },
-    { input: "Ask donon how this should feel", expected: ["Sharee", "Nexa"] },
-    { input: "Can you two summarize?", expected: ["Sharee", "Nexa"] },
+  const routingCases: { input: string; expected: "Core"[] }[] = [
+    { input: "Review the architecture diff", expected: ["Core"] },
+    { input: "Write a warm morning briefing", expected: ["Core"] },
+    { input: "Plan my day and summarize tasks", expected: ["Core"] },
   ];
   let routingPass = 0;
   for (const c of routingCases) {
@@ -33,8 +30,8 @@ const results: EvalRow[] = [];
     if (JSON.stringify(got) === JSON.stringify(c.expected)) routingPass += 1;
   }
   results.push({
-    pillar: "Companion Routing",
-    metric: "EN + Roman Urdu target resolution",
+    pillar: "Agent Routing",
+    metric: "Unified Core target resolution",
     measured: `${routingPass}/${routingCases.length}`,
     target: `${routingCases.length}/${routingCases.length}`,
     pass: routingPass === routingCases.length,
@@ -42,20 +39,19 @@ const results: EvalRow[] = [];
 
   const turns: Turn[] = [
     { id: 1, who: "You", text: "Help me prepare the keynote" },
-    { id: 2, who: "Sharee", text: "Lead with privacy and offline performance." },
+    { id: 2, who: "Core", text: "Lead with privacy and offline performance." },
   ];
-  const interj = interjectionHistory(turns);
-  const isolated = historyFor("Nexa", turns);
+  const history = historyFor("Core", turns);
   const actionWf = splitAction("Steps:\nACTION: open app Terminal\nACTION: wait 1\nACTION: open url https://nexonictechnologies.com", true);
   const workflowOk =
-    interj.length === 2 &&
-    isolated[1]?.content.startsWith("[Sharee]:") &&
+    history.length === 2 &&
+    history[1]?.role === "assistant" &&
     actionWf.action?.kind === "workflow" &&
     actionWf.action.steps?.length === 3;
 
   results.push({
     pillar: "Multimodal Workflows",
-    metric: "History isolation + multi-step ACTION parsing",
+    metric: "Core history + multi-step ACTION parsing",
     measured: workflowOk ? "pass" : "fail",
     target: "pass",
     pass: Boolean(workflowOk),
@@ -64,10 +60,10 @@ const results: EvalRow[] = [];
 
 // 2. Bilingual Voice Speech Prep & Sentence Streaming (EN + Urdu)
 {
-  const raw = "First **point** `npm test` [docs](https://example.com). دوسری بات شیری کے لیے؟ ثالث نقطہ شیری کے ساتھ۔ Tail";
+  const raw = "First **point** `npm test` [docs](https://example.com). دوسری بات کور کے لیے؟ ثالث نقطہ نظام کے ساتھ۔ Tail";
   const cleaned = speakable(raw);
   const [sents, rest] = takeSentences(cleaned);
-  const expectedSents = ["First point npm test docs.", "دوسری بات شیری کے لیے؟", "ثالث نقطہ شیری کے ساتھ۔"];
+  const expectedSents = ["First point npm test docs.", "دوسری بات کور کے لیے؟", "ثالث نقطہ نظام کے ساتھ۔"];
   const sanitized = !cleaned.includes("https://") && !cleaned.includes("`") && !cleaned.includes("**") && !cleaned.includes("[docs]");
   const exactSegments = JSON.stringify(sents) === JSON.stringify(expectedSents);
   const ok = exactSegments && sanitized && rest === "Tail" && withDefaults({ engine: "system" as unknown as "local" }).engine === "local";

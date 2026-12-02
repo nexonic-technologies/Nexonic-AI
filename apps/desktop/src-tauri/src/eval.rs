@@ -10,7 +10,7 @@ mod tests {
     #[test]
     fn eval_speech_prep_english_and_urdu_accuracy() {
         let (en_text, en_lang) = prepare_for_supertonic(
-            "Hello Sharee! Check **this** link: https://nexonictechnologies.com",
+            "Hello Core! Check **this** link: https://nexonictechnologies.com",
         );
         assert!(
             !en_text.contains("https://") && !en_text.contains("**"),
@@ -18,7 +18,7 @@ mod tests {
         );
         assert_eq!(en_lang, "en");
 
-        let (ur_text, ur_lang) = prepare_for_supertonic("السلام علیکم شیری، آج موسم کیسا ہے؟");
+        let (ur_text, ur_lang) = prepare_for_supertonic("السلام علیکم دوست، آج موسم کیسا ہے؟");
         assert!(!ur_text.trim().is_empty());
         assert_eq!(ur_lang, "hi");
 

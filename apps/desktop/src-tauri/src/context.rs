@@ -1,4 +1,4 @@
-//! Things the user hands to Sharee and Nexa (Phase D, M26/M27): the text
+//! Things the user hands to Core (Phase D, M26/M27): the text
 //! selected in another app, a document they choose, or a file they find with
 //! Search. Each needs its own switch in Awareness & System: Applications for
 //! the selection, Files & Folders for documents. Text is read on the Mac by

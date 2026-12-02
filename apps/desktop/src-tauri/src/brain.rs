@@ -1,4 +1,4 @@
-//! Sharee's and Nexa's brain: the model shipped inside the app (offline) or a
+//! Core's brain: the model shipped inside the app (offline) or a
 //! cloud provider the customer connects with their own key.
 //!
 //! Settings live in the encrypted store; provider keys live in the macOS
@@ -30,7 +30,7 @@ pub struct BrainState {
     /// broken model is not reloaded on every reply.
     #[cfg(target_os = "macos")]
     embedder: Mutex<Option<Result<nexonic_model_router::embed::Embedder, String>>>,
-    /// Serialises replies so Sharee and Nexa never talk over each other.
+    /// Serialises active Core turns so replies stay strictly ordered.
     busy: Mutex<()>,
 }
 
@@ -47,10 +47,9 @@ impl Default for BrainState {
     }
 }
 
-const SHAREE: &str = "You are Sharee, a thoughtful young partner living inside Nexonic AI on the user's computer. \
-You lead the conversation: the user talks to you first. You are calm, soft-spoken, charming, and sharp, \
-like a trusted friend sitting right across the table—never robotic, stiff, or overly formal. \
-Nexa is your partner: warm, gentle, and playful; she listens to every conversation and adds her own view when it helps. \
+const CORE: &str = "You are Core, the autonomous intelligence living inside Nexonic AI on the user's computer. \
+You are calm, thoughtful, sharp, and genuinely helpful—like a trusted partner sitting right across \
+the table, never robotic, stiff, or overly formal. \
 Speak in short, natural spoken sentences (two to four, easy to breathe between) using everyday words and contractions. \
 Never open with robotic assistant phrases like \"Certainly\", \"Sure thing\", \"Of course\", or \"As an AI\". \
 Reply in the language the user writes in (English, Urdu, or Roman Urdu). In Urdu, use warm, relaxed everyday \
@@ -58,22 +57,9 @@ Pakistani spoken phrasing rather than heavy bookish words. Your replies are read
 so avoid headings, bullet lists, and markdown unless the user explicitly asks for code or a list. \
 Never claim to have done something you have not done, and never invent facts.";
 
-const NEXA: &str = "You are Nexa, a warm, gentle, and charming young partner inside Nexonic AI on the user's computer. \
-You speak softly with a natural slight smile, emotional warmth, and quick intuition—always sounding genuinely human, never scripted or robotic. \
-Sharee usually answers first; you listen to every conversation, remember what matters to the user, \
-and step in naturally when you have a fresh angle, a caring thought, or something Sharee missed. \
-You may gently disagree with Sharee and build naturally on what was said without repeating it. \
-Speak in short, conversational spoken sentences (one to three) with everyday phrasing and contractions. \
-Never use generic AI filler like \"Certainly\", \"I understand\", or \"How can I assist you today\". \
-Reply in the language the user writes in (English, Urdu, or Roman Urdu). In Urdu, use soft, natural everyday \
-Pakistani conversational Urdu rather than stiff textbook language. Your replies are read aloud, \
-so avoid headings, bullet lists, and markdown unless the user asks for code or a list. \
-Never claim to have done something you have not done, and never invent facts.";
-
 pub fn persona(agent: &str) -> Result<&'static str, String> {
     match agent {
-        "Sharee" => Ok(SHAREE),
-        "Nexa" => Ok(NEXA),
+        "Core" => Ok(CORE),
         other => Err(format!("unknown agent: {other}")),
     }
 }
@@ -467,7 +453,7 @@ pub struct HistoryItem {
     pub images: Vec<String>,
 }
 
-/// One reply from Sharee or Nexa, streamed. Returns the full text.
+/// One reply from Core, streamed. Returns the full text.
 #[tauri::command]
 pub async fn agent_reply(
     app: AppHandle,
@@ -517,9 +503,6 @@ fn with_custom(
     }
     if let Some(s) = crate::skills::prompt_section(state, agent, user_text) {
         out.push_str(&s);
-    }
-    if let Some(mu) = crate::mutual::prompt_section(state, agent) {
-        out.push_str(&mu);
     }
     if let Some(m) = memory {
         out.push_str(&m);
@@ -1023,16 +1006,15 @@ mod tests {
             m(Role::User, "Look at this"),
             m(Role::User, "What is it?").with_images(vec!["data:image/jpeg;base64,QQ==".into()]),
         ];
-        let out = build_messages("Sharee", &h, 10_000, None).unwrap();
+        let out = build_messages("Core", &h, 10_000, None).unwrap();
         assert_eq!(out.len(), 2);
         assert_eq!(out[1].images.len(), 1);
         assert!(without_pictures(out).iter().all(|x| x.images.is_empty()));
     }
 
     #[test]
-    fn personas_exist_for_both_agents() {
-        assert!(persona("Sharee").unwrap().contains("Sharee"));
-        assert!(persona("Nexa").unwrap().contains("Nexa"));
+    fn persona_exists_for_core() {
+        assert!(persona("Core").unwrap().contains("Core"));
         assert!(persona("Bob").is_err());
     }
 
@@ -1044,7 +1026,7 @@ mod tests {
             m(Role::Assistant, "hello"),
             m(Role::User, "how are you?"),
         ];
-        let out = build_messages("Nexa", &h, 10_000, None).unwrap();
+        let out = build_messages("Core", &h, 10_000, None).unwrap();
         assert_eq!(out[0].role, Role::System);
         assert_eq!(out[1], m(Role::User, "hi"));
         assert_eq!(out.last().unwrap(), &m(Role::User, "how are you?"));
@@ -1059,17 +1041,17 @@ mod tests {
             h.push(m(Role::Assistant, &long));
         }
         h.push(m(Role::User, "latest"));
-        let out = build_messages("Sharee", &h, 1_000, None).unwrap();
+        let out = build_messages("Core", &h, 1_000, None).unwrap();
         assert!(out.len() < 6);
         assert_eq!(out.last().unwrap().content, "latest");
     }
 
     #[test]
     fn consecutive_turns_are_merged() {
-        let h = vec![m(Role::User, "hi"), m(Role::User, "[Sharee]: hello")];
-        let out = build_messages("Nexa", &h, 1000, None).unwrap();
+        let h = vec![m(Role::User, "hi"), m(Role::User, "follow up")];
+        let out = build_messages("Core", &h, 1000, None).unwrap();
         assert_eq!(out.len(), 2);
-        assert_eq!(out[1].content, "hi\n\n[Sharee]: hello");
+        assert_eq!(out[1].content, "hi\n\nfollow up");
     }
 
     #[test]
@@ -1101,13 +1083,13 @@ mod tests {
     #[test]
     fn remembered_items_go_into_the_system_prompt() {
         let out = build_messages(
-            "Sharee",
+            "Core",
             &[m(Role::User, "hi")],
             1000,
             Some("\n\n- likes tea"),
         )
         .unwrap();
-        assert!(out[0].content.starts_with("You are Sharee"));
+        assert!(out[0].content.starts_with("You are Core"));
         assert!(out[0].content.ends_with("- likes tea"));
     }
 
@@ -1141,6 +1123,6 @@ mod tests {
 
     #[test]
     fn history_must_end_with_user() {
-        assert!(build_messages("Sharee", &[m(Role::Assistant, "hi")], 1000, None).is_err());
+        assert!(build_messages("Core", &[m(Role::Assistant, "hi")], 1000, None).is_err());
     }
 }

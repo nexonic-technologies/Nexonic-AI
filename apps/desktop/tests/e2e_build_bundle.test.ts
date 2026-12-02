@@ -27,5 +27,5 @@ test("production web build emits chunk-split bundles, assets, and stays within m
   assert.ok(mainBytes < 250_000, `Main index chunk too large (${mainBytes} bytes >= 250 kB)`);
 
   assert.ok(assets.some((f) => f.endsWith(".woff2")), "Expected bundled font .woff2 assets");
-  assert.ok(assets.some((f) => /^idle-.*\.mp4$/.test(f)), "Expected companion idle video assets");
+  assert.ok(!assets.some((f) => f.endsWith(".mp4")), "Legacy character video assets should not be emitted");
 });

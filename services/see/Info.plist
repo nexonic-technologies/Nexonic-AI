@@ -7,6 +7,6 @@
 	<key>CFBundleName</key>
 	<string>Nexonic AI Screen</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Sharee and Nexa take one photo only when you click "Show something to the camera". It is not saved.</string>
+	<string>Core takes one photo only when you click "Show something to the camera". It is not saved.</string>
 </dict>
 </plist>

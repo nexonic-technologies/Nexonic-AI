@@ -4,13 +4,9 @@ import { presenceLabel, type MotionLevel, type PresenceState, type Theme } from 
 import { Icon, type IconName } from "./components/Icon";
 import { NeuralCore, NODE_COLORS } from "./components/NeuralCore";
 import { DataLinks } from "./components/DataLinks";
-import { LiveFace, type FaceAtlas, type Gaze, type Mood } from "./components/LiveFace";
 import { ContextDialogs, ContextTrigger, useContextCapture } from "./components/ContextDialogs";
 import { ActionChip } from "./components/ActionChip";
 import { useRoutineEvents, useRoutines, type Routine } from "./lib/routines";
-import { useCustomAvatars } from "./lib/avatars";
-import { VideoFace, type ClipFaces, type ClipName, type ClipSet, type FaceBox } from "./components/VideoFace";
-import { MOOD_LABEL, TEMPERAMENT, usePresenceMood } from "./lib/presenceMood";
 import { CountUp, RollText, SplitText, useCycle } from "./components/MotionText";
 import { capabilityLabel, formatBytes, inDesktop, ipc, type Personalization, type ProactiveAdvice, type VoiceStatus, type BrainStatus, type Capability, type CompletionResult, type MemorySummary, type MemoryView, type PermissionsView, type ProviderStatus, type SystemInfo, type UpdateStatus } from "./lib/ipc";
 import { contextBrainSummary, type ContextKind, type ContextMenuChoice, type ContextNotice } from "./lib/contextTools";
@@ -24,59 +20,18 @@ import { StageBackdrop } from "./components/StageBackdrop";
 import { activeTelemetryNode, resolveNodeTelemetry, type CognitiveNodeId } from "./lib/telemetry";
 import { SCREENS, type Screen } from "./screens/meta";
 import type { ActivityItem, ScreenCtx } from "./screens/Screens";
-import shareeNeutral from "./assets/characters/sharee.webp";
-import nexaNeutral from "./assets/characters/nexa.webp";
 
 const MemoryReview = lazy(() => import("./components/MemoryReview").then((m) => ({ default: m.MemoryReview })));
 const VoiceSettings = lazy(() => import("./components/VoiceSettings").then((m) => ({ default: m.VoiceSettings })));
-const AvatarsModal = lazy(() => import("./components/AvatarsModal").then((m) => ({ default: m.AvatarsModal })));
 const ScreenView = lazy(() => import("./screens/Screens").then((m) => ({ default: m.ScreenView })));
 
 type Section = Screen;
 type Mode = "world" | "collaborate" | "analyze" | "create" | "automate";
 type Node = "Reasoning" | "Memory" | "Learning" | "Perception" | "Planning" | "Action";
-type Agent = "Sharee" | "Nexa";
-
-const FALLBACK: Record<Agent, string> = { Sharee: shareeNeutral, Nexa: nexaNeutral };
-
-// Live-portrait atlas rendered on Apple Silicon by services/presence/render_atlas.py.
-const ATLAS_FILES = import.meta.glob<string>("./assets/live/*/*.webp", { eager: true, query: "?url", import: "default" });
-type Manifest = { yaws: number[]; pitches: number[]; exprYaws: number[]; faces?: Record<string, { cx: number; cy: number; w: number }> };
-const ATLAS_MANIFEST = import.meta.glob<Manifest>("./assets/live/manifest.json", { eager: true, import: "default" });
-function loadAtlas(who: Agent): FaceAtlas | null {
-  const manifest = Object.values(ATLAS_MANIFEST)[0];
-  if (!manifest) return null;
-  const frames: Record<string, string> = {};
-  const dir = `/live/${who.toLowerCase()}/`;
-  for (const [path, url] of Object.entries(ATLAS_FILES)) {
-    const at = path.indexOf(dir);
-    if (at >= 0) frames[path.slice(at + dir.length, -".webp".length)] = url;
-  }
-  if (!frames["g_0_0_o"]) return null;
-  return { yaws: manifest.yaws, pitches: manifest.pitches, exprYaws: manifest.exprYaws, frames, face: manifest.faces?.[who.toLowerCase()] };
-}
-const ATLAS: Record<Agent, FaceAtlas | null> = { Sharee: loadAtlas("Sharee"), Nexa: loadAtlas("Nexa") };
-
-// Real video clips (services/presence/process_clip.py): colour and alpha packed side by side.
-const CLIP_FILES = import.meta.glob<string>("./assets/clips/*/*.mp4", { eager: true, query: "?url", import: "default" });
-const CLIP_MANIFEST = import.meta.glob<{ faces: Record<string, FaceBox>; clips?: Record<string, ClipFaces> }>("./assets/clips/manifest.json", { eager: true, import: "default" });
-type VideoSet = { clips: ClipSet; face?: FaceBox; clipFaces?: ClipFaces };
-function loadClips(who: Agent): VideoSet | null {
-  const clips: ClipSet = {};
-  const dir = `/clips/${who.toLowerCase()}/`;
-  for (const [path, url] of Object.entries(CLIP_FILES)) {
-    const at = path.indexOf(dir);
-    if (at >= 0) clips[path.slice(at + dir.length, -".mp4".length) as ClipName] = url;
-  }
-  if (!clips.idle) return null;
-  const m = Object.values(CLIP_MANIFEST)[0];
-  return { clips, face: m?.faces[who.toLowerCase()], clipFaces: m?.clips?.[who.toLowerCase()] };
-}
-const CLIPS: Record<Agent, VideoSet | null> = { Sharee: loadClips("Sharee"), Nexa: loadClips("Nexa") };
-
+type Agent = "Core";
 
 const NAV: { id: Section; icon: IconName; title: string; sub: string }[] = [
-  { id: "presence", icon: "presence", title: "Presence", sub: "Sharee, Nexa & You" },
+  { id: "presence", icon: "presence", title: "Presence", sub: "Core & You" },
   { id: "hub", icon: "hub", title: "Visual Hub", sub: "Adaptive Workspaces" },
   { id: "memory", icon: "memory", title: "Memory", sub: "Your Cognitive Memory" },
   { id: "evolution", icon: "evolution", title: "Evolution", sub: "Learning & Self-Training" },
@@ -88,7 +43,7 @@ const NAV: { id: Section; icon: IconName; title: string; sub: string }[] = [
 
 const MODES: { id: Mode; icon: IconName; label: string; panels: PanelId[] }[] = [
   { id: "world", icon: "world", label: "Your World", panels: ["focus", "collab", "memory", "awareness"] },
-  { id: "collaborate", icon: "users", label: "Collaborate", panels: ["collab", "focus", "memory"] },
+  { id: "collaborate", icon: "chat", label: "Collaborate", panels: ["collab", "focus", "memory"] },
   { id: "analyze", icon: "chart", label: "Analyze", panels: ["memory", "awareness", "collab"] },
   { id: "create", icon: "pen", label: "Create", panels: ["focus", "collab"] },
   { id: "automate", icon: "layers", label: "Automate", panels: ["awareness", "focus"] },
@@ -96,7 +51,7 @@ const MODES: { id: Mode; icon: IconName; label: string; panels: PanelId[] }[] = 
 type PanelId = "focus" | "collab" | "memory" | "awareness";
 const PANEL_META: Record<PanelId, { icon: IconName; label: string; short: string }> = {
   focus: { icon: "target", label: "Today's Focus", short: "Focus" },
-  collab: { icon: "users", label: "Conversation", short: "Chat" },
+  collab: { icon: "chat", label: "Conversation", short: "Chat" },
   memory: { icon: "memory", label: "Memories", short: "Memories" },
   awareness: { icon: "radar", label: "Awareness & System", short: "Awareness" },
 };
@@ -151,8 +106,8 @@ export function App() {
     modeManual.current = true;
     setModeState(m);
   }, []);
-  // A live session: Sharee, the core and Nexa stack on the left and the
-  // conversation opens on the right. Starts with Start or the first message.
+  // A live session: Core centres on the left and the conversation opens on the
+  // right. Starts with Start or the first message.
   const [live, setLive] = useState(false);
   // The mode bar rests as one chip (the current mode) and pops open on click.
   const [modesOpen, setModesOpen] = useState(false);
@@ -205,8 +160,7 @@ export function App() {
   const [hoverNode, setHoverNode] = useState<Node | null>(null);
   const [burst, setBurst] = useState<{ id: string; at: number } | null>(null);
   const [draft, setDraft] = useState("");
-  const [sentAt, setSentAt] = useState(0);
-  const [greetAt, setGreetAt] = useState<Record<Agent, number>>({ Sharee: 0, Nexa: 0 });
+  const [, setSentAt] = useState(0);
   const [palette, setPalette] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [providersOpen, setProvidersOpen] = useState(false);
@@ -230,42 +184,23 @@ export function App() {
   const voicePrefs = useMemo(() => withDefaults(storedVoicePrefs), [storedVoicePrefs]);
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus | null>(null);
   useEffect(() => { void ipc.voiceStatus().then(setVoiceStatus).catch(() => undefined); }, []);
-  const avatars = useCustomAvatars();
-  const [avatarsOpen, setAvatarsOpen] = useState(false);
-  /** The user's own clips replace the bundled ones. With their own idle clip,
-   *  the bundled chat clip (a different face) is dropped unless they added
-   *  their own chat clip too. Undefined until the app knows (no flash). */
-  const videoFor = (who: Agent): VideoSet | null | undefined => {
-    if (!avatars.ready) return undefined;
-    const own = avatars.clips[who === "Sharee" ? "sharee" : "nexa"] ?? {};
-    const base = CLIPS[who];
-    if (!own.idle && !own.chat && !own.talk) return base;
-    const clips: ClipSet = own.idle ? { idle: own.idle.url } : { ...(base?.clips ?? {}) };
-    const clipFaces: ClipFaces = own.idle ? { idle: own.idle.face } : { ...(base?.clipFaces ?? {}), ...(base?.face && !base?.clipFaces?.idle ? { idle: base.face } : {}) };
-    for (const kind of ["chat", "talk"] as const) {
-      const c = own[kind];
-      if (c) { clips[kind] = c.url; clipFaces[kind] = c.face; }
-    }
-    if (!clips.idle) return base;
-    return { clips, face: own.idle?.face ?? base?.face, clipFaces };
-  };
   // One note above the message bar, with an optional action (turn a permission on, open a setting).
   const [notice, setNotice] = useState<Notice | null>(null);
   const missingSaid = useRef(new Set<string>());
-  // The waveform under each of them follows real sound only: their spoken words, or your voice while you talk.
-  const level = useCallback((who: Agent, v: number) => {
-    setLevel(who === "Sharee" ? "sharee" : "nexa", v);
-    document.querySelector<HTMLElement>(`.presence.${who.toLowerCase()} .wave`)?.style.setProperty("--lvl", v.toFixed(2));
+  // The waveform follows real sound only: Core's spoken words, or your voice while you talk.
+  const level = useCallback((_who: Agent, v: number) => {
+    setLevel("core", v);
+    document.querySelector<HTMLElement>(".core-pill .wave")?.style.setProperty("--lvl", v.toFixed(2));
   }, []);
   const micLevel = useCallback((v: number) => {
     setLevel("user", v);
-    for (const el of document.querySelectorAll<HTMLElement>(".presence .wave, .dock .mic, .dock .voice-hero-btn")) el.style.setProperty("--lvl", v.toFixed(2));
+    for (const el of document.querySelectorAll<HTMLElement>(".core-pill .wave, .dock .mic, .dock .voice-hero-btn")) el.style.setProperty("--lvl", v.toFixed(2));
   }, []);
   const speaker = useSpeaker(voicePrefs, level, (reason) => {
-    // Said once per session: without a voice they simply answer in text.
+    // Said once per session: without a voice Core simply answers in text.
     if (missingSaid.current.has(reason)) return;
     missingSaid.current.add(reason);
-    setNotice({ text: `Sharee and Nexa are answering in text. ${reason}`, action: { label: "Open Voice", run: () => setVoiceOpen(true) } });
+    setNotice({ text: `Core is answering in text. ${reason}`, action: { label: "Open Voice", run: () => setVoiceOpen(true) } });
   }, (message) => setNotice({ text: `The voice could not speak, so the reply stays as text: ${message}`, action: { label: "Open Voice", run: () => setVoiceOpen(true) } }),
   (engine) => !voiceStatus || voiceStatus[engine].available);
 
@@ -274,7 +209,7 @@ export function App() {
   const permsRef = useRef(perms);
   permsRef.current = perms;
   const granted = (c: Capability, p = perms) => !!p && !p.stopped && p.items.some((i) => i.capability === c && i.granted);
-  const convo = useConversation(refreshMemory, speaker.feed, () => granted("InterAgentCommunication", permsRef.current));
+  const convo = useConversation(refreshMemory, speaker.feed);
   const [heard, setHeard] = useState<{ text: string; at: number }>({ text: "", at: 0 });
   const listening = useListening({
     locale: voicePrefs.listenLocale,
@@ -297,13 +232,13 @@ export function App() {
   const fireRoutine = (r: Routine): boolean => {
     if (r.kind === "ask") {
       if (!brain?.ready || convo.busy) return false; // tried again on the next check
-      log("bell", `Routine: asked Sharee "${r.text}"`);
+      log("bell", `Routine: asked Core "${r.text}"`);
       setSentAt(performance.now());
       void convo.send(r.text);
     } else {
       log("bell", `Reminder: ${r.text}`);
       setNotice({ text: `Reminder: ${r.text}`, action: { label: "Done", run: () => setNotice(null) } });
-      if (granted("ProactiveVoice", permsRef.current)) speaker.feed("Sharee", reminderId.current--, `Reminder: ${r.text}`, true);
+      if (granted("ProactiveVoice", permsRef.current)) speaker.feed("Core", reminderId.current--, `Reminder: ${r.text}`, true);
     }
     void import("@tauri-apps/api/window").then(({ getCurrentWindow, UserAttentionType }) =>
       getCurrentWindow().requestUserAttention(UserAttentionType.Informational)).catch(() => undefined);
@@ -331,22 +266,21 @@ export function App() {
       listen<ProactiveAdvice>("proactive-advice", (ev) => {
         if (gone) return;
         const a = ev.payload;
-        log("spark", `${a.agent} advice: ${a.title}`);
-        const who: Agent = a.agent === "Nexa" ? "Nexa" : "Sharee";
+        log("spark", `Core advice: ${a.title}`);
         setNotice({
-          text: `${who}: ${a.title} — ${a.body}`,
+          text: `Core: ${a.title} — ${a.body}`,
           action: {
-            label: `Ask ${who}`,
+            label: "Ask Core",
             run: () => {
               setNotice(null);
               go("group");
-              setPrefill({ text: `${who}, let's talk about "${a.title}": `, at: performance.now() });
+              setPrefill({ text: `Let's talk about "${a.title}": `, at: performance.now() });
               void ipc.proactiveMarkSeen(a.id);
             },
           },
         });
         if (granted("ProactiveVoice", permsRef.current)) {
-          speakerRef.current.feed(who, reminderId.current--, `${a.title}. ${a.body}`, true);
+          speakerRef.current.feed("Core", reminderId.current--, `${a.title}. ${a.body}`, true);
         }
       }).then((u) => { if (gone) u(); else stop = u; }),
     );
@@ -530,13 +464,12 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((p) => !p); }
-      if (e.key === "Escape") { setPalette(false); setNode(null); setAboutOpen(false); setProvidersOpen(false); setIntelOpen(false); setMemOpen(false); setVoiceOpen(false); setAvatarsOpen(false); }
+      if (e.key === "Escape") { setPalette(false); setNode(null); setAboutOpen(false); setProvidersOpen(false); setIntelOpen(false); setMemOpen(false); setVoiceOpen(false); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Agents have no model provider yet (M17), so both are honestly offline.
   // Real states only: offline until a brain is ready, then driven by actual replies.
   const stateOf = (who: Agent): PresenceState =>
     !brain?.ready ? "offline"
@@ -546,32 +479,19 @@ export function App() {
     : convo.waiting === who ? "thinking"
     : convo.busy ? "listening"
     : "idle";
+  const coreState = stateOf("Core");
   const activeMode = MODES.find((m) => m.id === mode) ?? MODES[0]!;
   const coreFocus = hoverNode ?? node ?? liveTelemetryFocus;
   // Active voice only (real speech spoken or heard) wakes the core heartbeat;
   // silent text chat leaves the core in calm resting mode.
   const coreActivity = speaker.talking || hearing ? 1 : 0;
-  const presence = usePresenceMood({
-    draft,
-    sentAt,
-    greetAt,
-    reduced,
-    agentEl: (who) => document.querySelector<HTMLElement>(`.presence.${who.toLowerCase()} .portrait-stage`),
-    inputEl: () => document.querySelector<HTMLElement>(".talk-field"),
-  });
-  const shareeVideo = videoFor("Sharee");
-  const nexaVideo = videoFor("Nexa");
-  // Owner, 29 Nov: when nobody is talking they stay in listening/watching mode
-  // (the calm resting clip); the talking clip loops only while that one speaks.
-  const clipFor = (who: Agent, video: VideoSet | null | undefined): ClipName =>
-    speaker.talking === who && video?.clips.talk ? "talk" : "idle";
 
   // A new message (typed, spoken or with context) opens the live layout.
   const seenTurns = useRef(convo.turns.length);
   useEffect(() => {
     if (convo.turns.length > seenTurns.current) {
       for (const t of convo.turns.slice(seenTurns.current)) {
-        log(t.who === "You" ? "user" : "users", t.who === "You" ? `You: ${t.text.slice(0, 80)}${t.context ? ` (with ${t.context.label.toLowerCase()})` : ""}` : `${t.who} ${t.who === "Nexa" ? "spoke" : "answered"}`);
+        log(t.who === "You" ? "user" : "spark", t.who === "You" ? `You: ${t.text.slice(0, 80)}${t.context ? ` (with ${t.context.label.toLowerCase()})` : ""}` : `Core answered`);
       }
       setSection("presence");
       if (!live) goLive(true);
@@ -653,7 +573,7 @@ export function App() {
     goLive: () => { log("play", "Session started"); go("group"); },
     setMode,
     modes: MODES,
-    talkTo: (agent, topic) => { go("group"); setPrefill({ text: topic ? `${agent === "both" ? "Both of you" : agent}, let's talk about ${topic}: ` : agent === "both" ? "Both of you, " : `${agent}, `, at: performance.now() }); },
+    talkTo: (_agent, topic) => { go("group"); setPrefill({ text: topic ? `Let's talk about ${topic}: ` : "", at: performance.now() }); },
     context: (k) => { setSection("presence"); context.trigger(k); },
     openFile: () => { setSection("presence"); context.pickMenu("file"); },
     activity,
@@ -665,19 +585,11 @@ export function App() {
     profile,
     onSaveProfile: saveProfile,
     onResetProfile: resetProfile,
-    avatarsReady: Boolean(avatars.status && (avatars.status.sharee.idle || avatars.status.nexa.idle)),
-    face: (who) => {
-      const v = videoFor(who);
-      return v
-        ? <VideoFace clips={v.clips} face={v.face} clipFaces={v.clipFaces} fallback={FALLBACK[who]} want={speaker.talking === who && v.clips.talk ? "talk" : "idle"} reduced={reduced} label={`${who} portrait`} />
-        : <img src={FALLBACK[who]} alt={`${who} portrait`} />;
-    },
+    coreState,
     focusPanel: <FocusPanel />,
     voicePage: (
       <Suspense fallback={null}>
         <VoiceSettings prefs={voicePrefs} onPrefs={setVoicePrefs} listen={listening.status} onRefreshListen={listening.refresh} micGranted={micGranted}
-          banter={granted("InterAgentCommunication")} banterLocked={!perms || perms.stopped}
-          onBanter={(on) => void ipc.setPermission("InterAgentCommunication", on).then(setPerms)}
           onPreview={speaker.preview} status={voiceStatus} onStatus={setVoiceStatus} onClose={home} />
       </Suspense>
     ),
@@ -687,11 +599,10 @@ export function App() {
         <MemoryReview onChanged={refreshMemory} onClose={home} />
       </Suspense>
     ),
-    aboutPage: <AboutModal sys={sys} autoUpdate={autoUpdate} onAutoUpdate={setAutoUpdate} updateInfo={updateInfo} onCheckUpdates={checkUpdates} onClose={home} onAvatars={() => setAvatarsOpen(true)} />,
-    openAvatars: () => setAvatarsOpen(true),
+    aboutPage: <AboutModal sys={sys} autoUpdate={autoUpdate} onAutoUpdate={setAutoUpdate} updateInfo={updateInfo} onCheckUpdates={checkUpdates} onClose={home} />,
     routines: routines.list,
     updateRoutines: routines.update,
-    runRoutine: (r) => { if (!fireRoutine(r)) setNotice({ text: r.kind === "ask" ? "Sharee needs a brain and a free moment to run that." : "Could not run it now." }); },
+    runRoutine: (r) => { if (!fireRoutine(r)) setNotice({ text: r.kind === "ask" ? "Core needs a brain and a free moment to run that." : "Could not run it now." }); },
     log,
   };
 
@@ -713,25 +624,13 @@ export function App() {
         onStart={() => goLive(true)}
         onStop={endSession}
       />
-      <Sidebar section={section} onSection={go} sys={sys} live={live} />
+      <Sidebar section={section} onSection={go} sys={sys} live={live} ready={!!brain?.ready} />
       <main className="main" data-page={section !== "presence"}>
         {section !== "presence" ? <Suspense fallback={null}><ScreenView screen={section} ctx={screenCtx} /></Suspense> : <>
-        <section className="stage" aria-label="Presence" data-theme={theme}>
+        <section className="stage" aria-label="Core Presence" data-theme={theme}>
           <StageBackdrop motion={motion} reduced={reduced} activity={coreActivity} focus={coreFocus} theme={theme} />
           <StageAura reduced={reduced} />
-          <Presence
-            name="Sharee"
-            side="left"
-            state={stateOf("Sharee")}
-            mood={presence.Sharee.mood}
-            gaze={presence.Sharee.gaze}
-            clip={clipFor("Sharee", shareeVideo)}
-            reduced={reduced}
-            onGreet={() => setGreetAt((g) => ({ ...g, Sharee: performance.now() }))}
-            onVoice={() => setVoiceOpen(true)}
-            video={shareeVideo}
-          />
-          <div className="core" data-active={coreActivity > 0}>
+          <div className="core" data-active={coreActivity > 0} data-state={coreState}>
             <NeuralCore motion={motion} reduced={reduced} activity={coreActivity} focus={coreFocus} />
             <svg className="links" viewBox="0 0 600 400" preserveAspectRatio="none" aria-hidden="true">
               <circle className="hud-ring" cx="300" cy="200" r="108" />
@@ -748,7 +647,7 @@ export function App() {
               })}
             </svg>
             <DataLinks colors={NODE_COLORS} focus={coreFocus} burst={burst} activity={coreActivity} reduced={reduced} layoutKey={`${live}-${JSON.stringify(nodePos)}`} />
-            <span className="sr-only" role="status">Collective Intelligence core · {coreActivity > 0 ? "voice heartbeat active" : "resting"}</span>
+            <span className="sr-only" role="status">Autonomous Core · {coreActivity > 0 ? "voice heartbeat active" : "resting"}</span>
             {nodes.map((n) => {
               const rawPos = nodePos[n.id];
               const effPos = live ? undefined : rawPos;
@@ -784,18 +683,6 @@ export function App() {
               );
             })}
           </div>
-          <Presence
-            name="Nexa"
-            side="right"
-            state={stateOf("Nexa")}
-            mood={presence.Nexa.mood}
-            gaze={presence.Nexa.gaze}
-            clip={clipFor("Nexa", nexaVideo)}
-            reduced={reduced}
-            onGreet={() => setGreetAt((g) => ({ ...g, Nexa: performance.now() }))}
-            onVoice={() => setVoiceOpen(true)}
-            video={nexaVideo}
-          />
           {!live && renderedPanel && (
             <div className="panel-popover" data-closing={panelClosing} ref={popoverRef} role="region" aria-label={PANEL_META[renderedPanel].label}>
               <div className="popover-bar">
@@ -827,6 +714,12 @@ export function App() {
             </div>
           )}
           <div className="stage-controls">
+            <CorePill
+              state={coreState}
+              brainReady={!!brain?.ready}
+              onCore={() => go("core")}
+              onVoice={() => setVoiceOpen(true)}
+            />
             <nav className="modes" aria-label="Workspace mode" ref={modesRef} data-open={modesOpen}>
               <span className="mode-ink" aria-hidden="true" />
               {MODES.map((m) => (
@@ -912,7 +805,6 @@ export function App() {
           onMode={(m) => { setMode(m); setPalette(false); }}
           onAbout={() => { setPalette(false); setAboutOpen(true); }}
           onVoice={() => { setPalette(false); setVoiceOpen(true); }}
-          onAvatars={() => { setPalette(false); setAvatarsOpen(true); }}
         />
       )}
       {providersOpen && (
@@ -928,11 +820,6 @@ export function App() {
             onChanged={refreshMemory}
             onClose={() => { setMemOpen(false); setSection("presence"); }}
           />
-        </Suspense>
-      )}
-      {avatarsOpen && (
-        <Suspense fallback={null}>
-          <AvatarsModal status={avatars.status} onChanged={() => void avatars.refresh()} onClose={() => setAvatarsOpen(false)} />
         </Suspense>
       )}
       <ContextDialogs
@@ -954,7 +841,7 @@ export function App() {
           const label = context.ctx?.label;
           if (!label) return;
           context.setCtx(null);
-          if (!brain?.ready) { setNotice({ text: "Choose a brain in Intelligence to talk to Sharee and Nexa.", action: { label: "Open Intelligence", run: () => setIntelOpen(true) } }); return; }
+          if (!brain?.ready) { setNotice({ text: "Choose a brain in Intelligence to talk to Core.", action: { label: "Open Intelligence", run: () => setIntelOpen(true) } }); return; }
           speaker.stop();
           setHeard({ text: "", at: performance.now() });
           setSentAt(performance.now());
@@ -969,9 +856,6 @@ export function App() {
             listen={listening.status}
             onRefreshListen={listening.refresh}
             micGranted={micGranted}
-            banter={granted("InterAgentCommunication")}
-            banterLocked={!perms || perms.stopped}
-            onBanter={(on) => void ipc.setPermission("InterAgentCommunication", on).then(setPerms)}
             onPreview={speaker.preview}
             status={voiceStatus}
             onStatus={setVoiceStatus}
@@ -996,7 +880,6 @@ export function App() {
           updateInfo={updateInfo}
           onCheckUpdates={checkUpdates}
           onClose={() => setAboutOpen(false)}
-          onAvatars={() => { setAboutOpen(false); setAvatarsOpen(true); }}
         />
       )}
     </div>
@@ -1029,7 +912,7 @@ function usePointerLight(reduced: boolean) {
   }, [reduced]);
 }
 
-function Sidebar({ section, onSection, sys, live }: { section: Section; onSection: (s: Section) => void; sys: SystemInfo | null; live: boolean }) {
+function Sidebar({ section, onSection, sys, live, ready }: { section: Section; onSection: (s: Section) => void; sys: SystemInfo | null; live: boolean; ready: boolean }) {
   return (
     <aside className="sidebar">
       <nav aria-label="Main">
@@ -1050,9 +933,9 @@ function Sidebar({ section, onSection, sys, live }: { section: Section; onSectio
         </div>
         <Icon name="chart" size={16} className="bars" />
       </div>
-      <button className="agents-chip" aria-label="Agent availability">
-        <span className="duo-av"><img src={shareeNeutral} alt="" /><img src={nexaNeutral} alt="" /></span>
-        <span><span className={`dot ${live ? "" : "off"}`} />{live ? "Session live" : "Both on standby"}</span>
+      <button className="agents-chip" aria-label="Open Core Studio" onClick={() => onSection("core")}>
+        <span className={`core-av ${live ? "live" : ""}`} aria-hidden="true"><Icon name="spark" size={15} /></span>
+        <span><span className={`dot ${live || ready ? "" : "off"}`} />{live ? "Core live" : ready ? "Core ready" : "Core on standby"}</span>
         <Icon name="chev" size={14} />
       </button>
     </aside>
@@ -1120,13 +1003,13 @@ function Header({
       </button>
       <div className="title">
         <SplitText key={workspaceTitle} as="h1" text={workspaceTitle} delay={180} stagger={14} />
-        <p>{["Two Minds", "One Collective Intelligence", "Built Around You"].map((w, i) => (
+        <p>{["Autonomous Intelligence", "Encrypted Local Memory", "Built Around You"].map((w, i) => (
           <span key={w} className={`tag-word${i === 2 ? " tag-ext" : ""}`} style={{ animationDelay: `${520 + i * 140}ms` }}>{i > 0 && <i>·</i>}{w}</span>
         ))}</p>
       </div>
       <button className={`session-btn ${live ? "on" : ""}`} onClick={live ? onStop : onStart}
         aria-label={live ? "Stop Nexonic AI: end this session" : "Start Nexonic AI"}
-        title={live ? "End the session: stops their voices and the microphone" : "Start a session with Sharee and Nexa"}>
+        title={live ? "End the session: stops Core's voice and the microphone" : "Start a session with Core"}>
         <span className="session-dot" aria-hidden="true" />
         <Icon name={live ? "stop" : "play"} size={13} />
         <span>{live ? "Stop" : "Start"}<em className="header-ext"> Nexonic AI</em></span>
@@ -1164,96 +1047,39 @@ function Header({
 
 const WAVE = [3, 5, 4, 7, 5, 9, 6, 11, 8, 14, 10, 17, 12, 20, 14, 18, 11, 15, 9, 12, 7, 10, 6, 8, 5, 6, 4, 5, 3, 4, 3, 2];
 
-function Presence({
-  name,
-  side,
+function CorePill({
   state,
-  mood,
-  gaze,
-  clip,
-  reduced,
-  onGreet,
+  brainReady,
+  onCore,
   onVoice,
-  video,
 }: {
-  name: Agent;
-  side: "left" | "right";
   state: PresenceState;
-  mood: Mood;
-  gaze: () => Gaze;
-  clip: ClipName;
-  reduced: boolean;
-  onGreet: () => void;
+  brainReady: boolean;
+  onCore: () => void;
   onVoice: () => void;
-  /** Undefined while the app checks for the user's own clips: nothing is shown yet. */
-  video: VideoSet | null | undefined;
 }) {
-  const live = video !== null || ATLAS[name] !== null;
-  // The waveform only moves for real audio; hover and moods never fake it.
   const liveMotion = state === "speaking" || state === "listening";
   const activeState = state === "listening" || state === "thinking" || state === "speaking";
-  // With real video the face shows what it shows; the tag only names real states.
-  const moodLabel = video
-    ? clip === "chat"
-      ? "Chatting"
-      : activeState
-        ? presenceLabel[state]
-        : "Present"
-    : MOOD_LABEL[mood];
-  const stateTitle = state === "offline"
-    ? `${name} · offline until a local or cloud model is chosen`
-    : `${name} · ${presenceLabel[state]}`;
+  const statusText = activeState ? presenceLabel[state] : brainReady ? "Ready" : "Standby";
+  const stateTitle = !brainReady
+    ? "Core · offline until a local or cloud model is chosen"
+    : `Core · ${presenceLabel[state]}`;
 
   return (
-    <div
-      className={`presence ${side} ${name.toLowerCase()} ${live ? "is-live" : ""}`}
-      data-mood={mood}
-      data-state={state}
-    >
-      <div className="aura" />
-      <button
-        type="button"
-        className="portrait-stage"
-        onClick={onGreet}
-        aria-label={`${name}, ${moodLabel.toLowerCase()}. Click to say hello.`}
-      >
-        <span className="holo-spot" aria-hidden="true" />
-        <span className="holo-ring" aria-hidden="true" />
-        {video === undefined ? (
-          <span className="portrait-pending" aria-hidden="true" />
-        ) : video ? (
-          <VideoFace clips={video.clips} face={video.face} clipFaces={video.clipFaces} fallback={FALLBACK[name]} want={clip} reduced={reduced} label={`${name} portrait`} />
-        ) : (
-        <LiveFace
-          atlas={ATLAS[name]}
-          fallback={FALLBACK[name]}
-          mood={mood}
-          gaze={gaze}
-          temperament={TEMPERAMENT[name]}
-          reduced={reduced}
-          label={`${name} portrait`}
-        />
-        )}
-        <span className="holo-hud" aria-hidden="true">
-          <b><RollText value={moodLabel} /></b>
+    <div className="who core-pill" data-state={state} title={stateTitle}>
+      <button type="button" className="who-id" onClick={onCore} title="Open Core Studio">
+        <span className={`dot ${state === "offline" ? "off" : "on"}`} aria-hidden="true" />
+        <SplitText as="h2" className="agent-name" text="CORE" delay={520} stagger={45} />
+        <span className="agent-status">
+          <RollText value={statusText} />
         </span>
       </button>
-      <div className="who" title={stateTitle}>
-        <div className="who-id">
-          <span className={`dot ${state === "offline" ? "off" : "on"}`} aria-hidden="true" />
-          <SplitText as="h2" className="agent-name" text={name.toUpperCase()} delay={side === "left" ? 620 : 720} stagger={55} />
-          {activeState && (
-            <span className="agent-status">
-              <RollText value={presenceLabel[state]} />
-            </span>
-          )}
-        </div>
-        <div className="voice">
-          {side === "left" && <button className="mic-sm" onClick={onVoice} title={`${name}'s voice`} aria-label={`${name}'s voice settings`}><Icon name="wave" size={16} /></button>}
-          <div className="wave" data-live={liveMotion} aria-hidden="true">
-            {WAVE.map((h, i) => <i key={i} style={{ height: `${h + 2}px`, ["--wi" as string]: i }} />)}
-          </div>
-          {side === "right" && <button className="mic-sm" onClick={onVoice} title={`${name}'s voice`} aria-label={`${name}'s voice settings`}><Icon name="wave" size={16} /></button>}
+      <div className="voice">
+        <button type="button" className="mic-sm" onClick={onVoice} title="Core's voice" aria-label="Core's voice settings">
+          <Icon name="wave" size={16} />
+        </button>
+        <div className="wave" data-live={liveMotion} aria-hidden="true">
+          {WAVE.map((h, i) => <i key={i} style={{ height: `${h + 2}px`, ["--wi" as string]: i }} />)}
         </div>
       </div>
     </div>
@@ -1392,18 +1218,18 @@ function CollabPanel({
       ? <button className="ghost chat-clear" onClick={onClear}>Clear</button>
       : <><span className={`dot ${ready ? "" : "off"}`} />{ready ? "Ready" : "No model"}</>;
   return (
-    <Panel icon="users" title="Conversation" meta={meta}>
+    <Panel icon="chat" title="Conversation" meta={meta}>
       {turns.length === 0 ? (
         <div className="empty-state">
-          <div className="duo"><span className="c-sharee">S</span><span className="c-nexa">N</span></div>
+          <div className="duo"><span className="c-core">C</span></div>
           {ready ? (
             <>
-              <p>Say something below. Sharee answers; Nexa listens and joins in when she has something to say. Name Nexa to talk to her, or ask "both".</p>
+              <p>Say something below. Core answers with unified reasoning, encrypted memory, and on-device voice.</p>
               <small>Replies come from the brain chosen in Intelligence, streamed as they are written.</small>
             </>
           ) : (
             <>
-              <p>Choose a brain in <button className="link" onClick={onIntel}>Intelligence</button> to talk to Sharee and Nexa.</p>
+              <p>Choose a brain in <button className="link" onClick={onIntel}>Intelligence</button> to talk to Core.</p>
               <small>On this Mac (offline) or a cloud provider with your own key.</small>
             </>
           )}
@@ -1466,7 +1292,7 @@ function IntelligenceModal({
           <Icon name="intelligence" size={22} />
           <div>
             <h3>Intelligence</h3>
-            <small>Choose the brain Sharee and Nexa think with</small>
+            <small>Choose the brain Core thinks with</small>
           </div>
           <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
         </header>
@@ -1566,7 +1392,7 @@ function MemoryPanel({
       ) : (
         <div className="empty-state">
           <p>{count === null ? "Memory engine not reachable in this preview." : info?.storage_error ? "Encrypted storage could not open, so nothing is saved after you quit. Your existing data was not touched." : info?.persistent ? "No memories yet · encrypted SQLite active." : "No memories yet."}</p>
-          <small>Private memories for Sharee and Nexa stay separate from shared memory. You can review, correct or delete anything.</small>
+          <small>Private memories for Core stay separate from shared memory. You can review, correct or delete anything.</small>
         </div>
       )}
     </Panel>
@@ -1621,7 +1447,7 @@ function Dock({
   onPickContext,
 }: {
   live: boolean;
-  /** Text put into the message box from elsewhere (e.g. "Talk to Nexa"). */
+  /** Text put into the message box from elsewhere (e.g. proactive suggestion). */
   prefill: { text: string; at: number };
   onDraft: (text: string) => void;
   onSend: (text: string) => void;
@@ -1654,17 +1480,17 @@ function Dock({
   const micLabel = mic === "listening" ? "Listening · click when you are done"
     : mic === "starting" ? "Starting the microphone…"
     : mic === "finishing" ? "Finishing what you said…"
-    : "Talk to Sharee and Nexa";
-  const hint = useCycle(["Talk to Sharee, Nexa, or both…", "Ask Nexa to plan your morning…", "Ask Sharee to review your project…", "Ask both to debate an idea…"], 4200);
+    : "Talk to Core";
+  const hint = useCycle(["Ask Core anything…", "Ask Core to plan your morning…", "Ask Core to review your project…", "Ask Core to automate a workflow…"], 4200);
   const voicePrompt = heard.text
     ? heard.text
     : mic === "listening"
-      ? "Listening… speak naturally to Sharee & Nexa"
+      ? "Listening… speak naturally to Core"
       : mic === "starting"
         ? "Starting microphone…"
         : mic === "finishing"
           ? "Finishing what you said…"
-          : "Tap the mic to speak with Sharee & Nexa";
+          : "Tap the mic to speak with Core";
 
   const focusControl = (
     <ContextTrigger
@@ -1713,14 +1539,14 @@ function Dock({
         <form className="talk" onSubmit={(e) => {
           e.preventDefault();
           if (!text.trim() || busy) return;
-          if (!ready) { setNote("Choose a brain in Intelligence to talk to Sharee and Nexa."); return; }
+          if (!ready) { setNote("Choose a brain in Intelligence to talk to Core."); return; }
           onSend(text);
           setText("");
           onDraft("");
         }}>
           <Icon name="wave" size={24} />
           <span className="talk-field">
-            <input value={text} onChange={(e) => { setText(e.target.value); onDraft(e.target.value); setNote(null); }} aria-label="Message to Sharee and Nexa" />
+            <input value={text} onChange={(e) => { setText(e.target.value); onDraft(e.target.value); setNote(null); }} aria-label="Message to Core" />
             {!text && <span className="talk-hint" aria-hidden="true"><RollText value={hint} /></span>}
           </span>
           <button type="button" className="mic" data-state={mic} aria-pressed={mic !== "idle"} aria-label={micLabel} title={micLabel} onClick={onMic}><Icon name="mic" size={22} /></button>
@@ -1757,7 +1583,6 @@ function AboutModal({
   updateInfo,
   onCheckUpdates,
   onClose,
-  onAvatars,
 }: {
   sys: SystemInfo | null;
   autoUpdate: boolean;
@@ -1765,7 +1590,6 @@ function AboutModal({
   updateInfo: UpdateStatus | null;
   onCheckUpdates: () => void;
   onClose: () => void;
-  onAvatars: () => void;
 }) {
   return (
     <div className="scrim" onClick={onClose}>
@@ -1779,24 +1603,15 @@ function AboutModal({
           <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
         </header>
         <p className="about-lead">
-          Two independent digital minds — <b>Sharee</b> and <b>Nexa</b> — built around privacy-by-default engineering,
-          encrypted local memory, and on-device Apple Silicon intelligence.
+          <b>Core</b> — an autonomous intelligence engine built around privacy-by-default engineering,
+          encrypted local memory, and on-device Apple Silicon execution.
         </p>
         <dl className="about-meta">
           <dt>Company</dt><dd>Nexonic Technologies (founded by Shahrukh Khalid)</dd>
           <dt>Website</dt><dd><a href="https://nexonictechnologies.com/" target="_blank" rel="noreferrer">nexonictechnologies.com <Icon name="external" size={12} /></a></dd>
           <dt>Open Source</dt><dd><a href="https://github.com/nexonic-technologies/Nexonic-AI" target="_blank" rel="noreferrer">github.com/nexonic-technologies/Nexonic-AI <Icon name="external" size={12} /></a></dd>
-          <dt>Licence</dt><dd>AGPL-3.0-only (character artwork © Nexonic Technologies)</dd>
+          <dt>Licence</dt><dd>AGPL-3.0-only</dd>
         </dl>
-        <div className="about-updates">
-          <div>
-            <b>Avatars</b>
-            <small>Use your own video for Sharee or Nexa, or go back to the original.</small>
-          </div>
-          <div className="about-actions">
-            <button className="secondary" onClick={onAvatars}><Icon name="user" size={14} />Avatars…</button>
-          </div>
-        </div>
         <div className="about-updates">
           <div>
             <b>Software Updates</b>
@@ -1823,21 +1638,18 @@ function CommandPalette({
   onMode,
   onAbout,
   onVoice,
-  onAvatars,
 }: {
   onClose: () => void;
   onSection: (s: Section) => void;
   onMode: (m: Mode) => void;
   onAbout: () => void;
   onVoice: () => void;
-  onAvatars: () => void;
 }) {
   const [q, setQ] = useState("");
   const items = [
     ...SCREENS.map((n) => ({ key: `s-${n.id}`, label: `Go to ${n.title}`, run: () => onSection(n.id) })),
     ...MODES.map((m) => ({ key: `m-${m.id}`, label: `Switch to ${m.label}`, run: () => onMode(m.id) })),
-    { key: "voice", label: "Voice: how Sharee and Nexa sound and listen", run: onVoice },
-    { key: "avatars", label: "Avatars: use your own video for Sharee or Nexa", run: onAvatars },
+    { key: "voice", label: "Voice: how Core sounds and listens", run: onVoice },
     { key: "about-updates", label: "About Nexonic AI & Check Updates", run: onAbout },
   ].filter((i) => i.label.toLowerCase().includes(q.toLowerCase()));
   return (

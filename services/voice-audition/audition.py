@@ -17,12 +17,10 @@ OUT = sys.argv[2] if len(sys.argv) > 2 else "out"
 WHICH = sys.argv[1] if len(sys.argv) > 1 else "all"
 
 EN = {
-    "sharee": "Hey, good morning! I had a look at your notes, and honestly, you're closer than you think. Want me to walk you through it?",
-    "nexa": "Oh, I love that idea. Let's try it together, and if it doesn't feel right, we'll just change it. No pressure at all.",
+    "core": "Hey, good morning! I had a look at your notes, and honestly, you're closer than you think. Want me to walk you through it?",
 }
 UR = {
-    "sharee": "جی بالکل، کوئی مسئلہ نہیں۔ آپ آرام سے بتائیں، میں سن رہا ہوں۔ ہم مل کر اس کا حل نکال لیں گے۔",
-    "nexa": "السلام علیکم! آج آپ کیسے ہیں؟ میں نے آپ کا کام دیکھا، سچ پوچھیں تو بہت اچھا لگا۔ چلیں، مل کر اسے اور بہتر بناتے ہیں۔",
+    "core": "جی بالکل، کوئی مسئلہ نہیں۔ آپ آرام سے بتائیں، میں سن رہا ہوں۔ ہم مل کر اس کا حل نکال لیں گے۔",
 }
 
 
@@ -54,8 +52,7 @@ def parler():
     tok = AutoTokenizer.from_pretrained(repo)
     desc_tok = AutoTokenizer.from_pretrained(model.config.text_encoder._name_or_path)
     who = {
-        "sharee": "A young male speaker in his twenties with a clear, bright, warm and charming voice speaks naturally and casually at a moderate pace, smiling, like chatting with a close friend. The recording is very clear and close-sounding, with no background noise.",
-        "nexa": "A young female speaker in her early twenties with a sweet, soft, warm and charming voice speaks naturally and expressively at a moderate pace, smiling, like chatting with a close friend. The recording is very clear and close-sounding, with no background noise.",
+        "core": "A young speaker in their twenties with a clear, bright, warm and calm voice speaks naturally and casually at a moderate pace, like chatting with a close friend. The recording is very clear and close-sounding, with no background noise.",
     }
     for lang, lines in (("ur", UR), ("en", EN)):
         for agent, text in lines.items():
@@ -83,8 +80,7 @@ def piper():
     from huggingface_hub import snapshot_download
 
     voices = {
-        "sharee": ("IhorShevchuk/piper-voice-ur-fasih", "fasih"),
-        "nexa": ("mahwizzzz/piper-voice-ur-aegis-female", "aegis"),
+        "core": ("IhorShevchuk/piper-voice-ur-fasih", "fasih"),
     }
     for agent, (repo, label) in voices.items():
         def one(agent=agent, repo=repo, label=label):
@@ -111,8 +107,7 @@ def qwen():
     print("generate_audio accepts:", sorted(accepts), flush=True)
     repo = os.environ.get("QWEN_TTS", "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit")
     style = {
-        "sharee": ("Ryan", "Speak like a warm, relaxed friend: natural, easy-going and a little playful, never like an announcer."),
-        "nexa": ("Serena", "Speak softly and warmly with a gentle smile in the voice: natural, charming and conversational, never like an announcer."),
+        "core": ("Ryan", "Speak like a warm, relaxed partner: natural, calm, and clear, never like an announcer."),
     }
     for agent, (voice, instruct) in style.items():
         def one(agent=agent, voice=voice, instruct=instruct):
@@ -134,12 +129,10 @@ def qwen():
 # The same Urdu lines in Devanagari: spoken Urdu and Hindi are one language,
 # and these models read Hindi script.
 HI = {
-    "sharee": "जी बिल्कुल, कोई मसला नहीं। आप आराम से बताइए, मैं सुन रहा हूँ। हम मिल कर इसका हल निकाल लेंगे।",
-    "nexa": "अस्सलामु अलैकुम! आज आप कैसे हैं? मैंने आपका काम देखा, सच पूछें तो बहुत अच्छा लगा। चलिए, मिल कर इसे और बेहतर बनाते हैं।",
+    "core": "जी बिल्कुल, कोई मसला नहीं। आप आराम से बताइए, मैं सुन रहा हूँ। हम मिल कर इसका हल निकाल लेंगे।",
 }
 YOUNG = {
-    "sharee": "A young man in his twenties, warm, bright and friendly voice, relaxed and casual, smiling",
-    "nexa": "A young woman in her early twenties, sweet, soft and charming voice, warm and expressive, smiling",
+    "core": "A young speaker in their twenties, warm, clear and calm voice, relaxed and natural",
 }
 
 

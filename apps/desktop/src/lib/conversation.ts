@@ -1,11 +1,11 @@
-/** The conversation with Sharee and Nexa: real replies from the chosen brain,
+/** The conversation with Core: real replies from the chosen brain,
  *  streamed into the panel. Nothing is generated here. */
 
 import { useCallback, useRef, useState } from "react";
 import { ipc, type ChatTurn } from "./ipc";
 
-export type Speaker = "You" | "Sharee" | "Nexa";
-export type Agent = "Sharee" | "Nexa";
+export type Speaker = "You" | "Core";
+export type Agent = "Core";
 
 export interface Turn {
   id: number;
@@ -13,7 +13,7 @@ export interface Turn {
   text: string;
   /** Which model answered, e.g. "Qwen3.5 2B · on this Mac". */
   brain?: string;
-  /** How many remembered items the agent was given for this reply. */
+  /** How many remembered items Core was given for this reply. */
   remembered?: number;
   /** Something the user attached for this message, e.g. text read from the screen. */
   context?: { label: string; text: string; image?: string };
@@ -21,7 +21,7 @@ export interface Turn {
   note?: string;
   error?: string;
   streaming?: boolean;
-  /** Something Sharee or Nexa offered to open on the Mac; runs only when the user confirms. */
+  /** Something Core offered to open on the Mac; runs only when the user confirms. */
   action?: TurnAction;
 }
 
@@ -35,7 +35,7 @@ export interface WorkflowStepItem {
 }
 
 export interface TurnAction {
-  /** Single action or multi-step `"workflow"` proposed by Sharee or Nexa; runs only when confirmed. */
+  /** Single action or multi-step `"workflow"` proposed by Core; runs only when confirmed. */
   kind: StepKind | "workflow";
   target: string;
   state: "ask" | "done" | "declined" | "failed";
@@ -85,19 +85,13 @@ export function splitAction(text: string, done: boolean): { text: string; action
   return { text: kept.join("\n").trimEnd(), action };
 }
 
-/** Sharee answers by default. Name Nexa to talk to her; name both (or say
- *  "both" / "dono") to hear both, Sharee first. */
-export function responders(text: string): Agent[] {
-  const s = /\bsharee\b/i.test(text);
-  const n = /\bnexa\b/i.test(text);
-  const both = /\b(both|dono|donon|you two)\b/i.test(text);
-  if (both || (s && n)) return ["Sharee", "Nexa"];
-  if (n) return ["Nexa"];
-  return ["Sharee"];
+/** Core handles every user turn directly. */
+export function responders(_text: string): Agent[] {
+  return ["Core"];
 }
 
-/** History from one agent's point of view: its own replies are "assistant",
- *  the user's and the partner's lines are "user" (the partner's are labelled). */
+/** History from Core's point of view: Core's own replies are "assistant",
+ *  the user's messages (and attached context) are "user". */
 export function historyFor(agent: Agent, turns: Turn[]): ChatTurn[] {
   // A picture goes only with the newest message that has one (it is large).
   const lastPic = [...turns].reverse().find((t) => t.who === "You" && t.context?.image)?.id;
@@ -119,34 +113,11 @@ export function withContext(t: Pick<Turn, "text" | "context">): string {
   return `${t.text}\n\n[${t.context.label}]\n${t.context.text.trim()}`;
 }
 
-/** Nexa has been listening while Sharee answered. She speaks only when she has
- *  her own point of view, a caring thought or something Sharee missed;
- *  otherwise she answers PASS and stays quiet. */
-export function interjectionHistory(turns: Turn[]): ChatTurn[] {
-  const h = historyFor("Nexa", turns);
-  const last = h[h.length - 1];
-  if (!last || last.role !== "user" || !last.content.startsWith("[Sharee]:")) return [];
-  return [
-    ...h.slice(0, -1),
-    {
-      role: "user",
-      content: `${last.content}\n\n(You have been listening while Sharee answered. Join in only if you have your own point of view, a warm or caring thought, or something important Sharee missed. If so, speak to the user in one or two short, natural sentences, without repeating Sharee. If not, reply with exactly: PASS)`,
-    },
-  ];
-}
-
-/** True for Nexa's "nothing to add" answer (PASS, with any punctuation). */
-export const isPass = (text: string): boolean => /^\s*\(?pass\)?[.!]?\s*$/i.test(text);
-/** While it streams, a reply that may still turn out to be PASS stays hidden. */
-const maybePass = (text: string): boolean => "pass".startsWith(text.trim().replace(/^\(/, "").toLowerCase());
-
 /** `onSaved` runs after an exchange wrote something to memory; `onText` gets
- *  each reply's text as it streams (`done` once complete), e.g. to speak it;
- *  `banter` says whether Nexa may join in after Sharee (Agent-to-agent talk). */
+ *  each reply's text as it streams (`done` once complete), e.g. to speak it. */
 export function useConversation(
   onSaved?: (written: number) => void,
   onText?: (agent: Agent, id: number, text: string, done: boolean) => void,
-  banter?: () => boolean,
 ) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [speaking, setSpeaking] = useState<Agent | null>(null);
@@ -155,9 +126,6 @@ export function useConversation(
   const busy = useRef(false);
   const textSink = useRef(onText);
   textSink.current = onText;
-  const stopped = useRef(false);
-  const banterOk = useRef(banter);
-  banterOk.current = banter;
   const nextId = useRef(1);
   const log = useRef<Turn[]>([]);
 
@@ -174,37 +142,21 @@ export function useConversation(
     busy.current = true;
     commit([...log.current, { id: nextId.current++, who: "You", text: msg, context }]);
     const replies: { agent: Agent; text: string }[] = [];
-    const order = responders(msg);
-    stopped.current = false;
+    const agent: Agent = "Core";
     try {
-      // Sharee answers (or whoever was named); then, with Agent-to-agent talk
-      // allowed, Nexa (who has been listening) may join in with her own view.
-      const plan: { agent: Agent; interject: boolean }[] = order.map((agent) => ({ agent, interject: false }));
-      for (let step = 0; step < plan.length; step++) {
-        const { agent, interject } = plan[step]!;
-        const history = interject ? interjectionHistory(log.current) : historyFor(agent, log.current);
-        if (!history.length) break;
+      const history = historyFor(agent, log.current);
+      if (history.length) {
         const id = nextId.current++;
-        // An interjection appears only once it is clearly not PASS.
-        let shown = !interject;
-        let meta: Partial<Turn> = {};
-        if (shown) commit([...log.current, { id, who: agent, text: "", streaming: true }]);
-        else setWaiting(agent);
-        if (shown) setWaiting(agent);
+        commit([...log.current, { id, who: agent, text: "", streaming: true }]);
+        setWaiting(agent);
         let acc = "";
         try {
           const full = await ipc.agentReply(agent, history, (e) => {
             if (e.kind === "start") {
               setActiveBrain(e.brain);
-              meta = { brain: e.brain, remembered: e.remembered, note: e.note ?? undefined };
-              if (shown) patch(id, meta);
+              patch(id, { brain: e.brain, remembered: e.remembered, note: e.note ?? undefined });
             } else {
               acc += e.text;
-              if (!shown) {
-                if (maybePass(acc)) return;
-                shown = true;
-                commit([...log.current, { id, who: agent, text: "", streaming: true, ...meta }]);
-              }
               setWaiting(null);
               setSpeaking(agent);
               const shownText = splitAction(acc, false).text;
@@ -213,28 +165,16 @@ export function useConversation(
             }
           });
           if (full === null) {
-            if (shown) patch(id, { streaming: false, error: "Replies need the desktop app." });
-            break;
-          }
-          if (interject && isPass(full)) {
-            // Nexa listened and had nothing to add.
-            if (shown) commit(log.current.filter((t) => t.id !== id));
-            continue;
-          }
-          const { text: said, action } = splitAction(full, true);
-          if (!shown) commit([...log.current, { id, who: agent, text: said, streaming: false, action, ...meta }]);
-          else patch(id, { text: said, streaming: false, action });
-          textSink.current?.(agent, id, said, true);
-          if (said.trim()) replies.push({ agent, text: said });
-          if (step === plan.length - 1 && !interject && order.length === 1 && order[0] === "Sharee" && !stopped.current && banterOk.current?.()) {
-            plan.push({ agent: "Nexa", interject: true });
+            patch(id, { streaming: false, error: "Replies need the desktop app." });
+          } else {
+            const { text: said, action } = splitAction(full, true);
+            patch(id, { text: said, streaming: false, action });
+            textSink.current?.(agent, id, said, true);
+            if (said.trim()) replies.push({ agent, text: said });
           }
         } catch (err) {
-          if (shown) {
-            patch(id, { streaming: false, text: acc, error: String(err) });
-            textSink.current?.(agent, id, acc, true);
-          }
-          break;
+          patch(id, { streaming: false, text: acc, error: String(err) });
+          textSink.current?.(agent, id, acc, true);
         } finally {
           setWaiting(null);
           setSpeaking(null);
@@ -257,7 +197,6 @@ export function useConversation(
   }, [onSaved]);
 
   const stop = useCallback(() => {
-    stopped.current = true;
     void ipc.brainStop();
   }, []);
 

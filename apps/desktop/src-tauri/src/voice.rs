@@ -1,4 +1,4 @@
-//! Lifelike human voices for Sharee and Nexa: on-device Supertonic 3 (cross-platform CPU ONNX)
+//! Lifelike human voices for Core: on-device Supertonic 3 (cross-platform CPU ONNX)
 //! plus optional ElevenLabs (Eleven v4 Turbo) or OpenAI text-to-speech.
 //!
 //! Only the reply's text is sent when a cloud engine is selected; with the
@@ -182,13 +182,9 @@ fn openai_say(key: &str, voice: &str, text: &str, style: &str) -> Result<Vec<u8>
     Ok(bytes.to_vec())
 }
 
-/// How each of them speaks (OpenAI follows spoken-style instructions).
-pub fn style_for(agent: &str) -> &'static str {
-    if agent.eq_ignore_ascii_case("nexa") {
-        "Speak like a real person in a relaxed conversation: warm, natural and expressive, with gentle enthusiasm. Not like an announcer."
-    } else {
-        "Speak like a real person in a relaxed conversation: calm, natural and confident, friendly and clear. Not like an announcer."
-    }
+/// How Core speaks (OpenAI follows spoken-style instructions).
+pub fn style_for(_agent: &str) -> &'static str {
+    "Speak like a real person in a relaxed conversation: calm, warm, natural and confident, friendly and clear. Not like an announcer."
 }
 
 // ---------- Commands ----------
@@ -400,7 +396,7 @@ mod tests {
         assert!(OPENAI_VOICES.iter().any(|(id, _)| *id == "ash"));
         assert!(valid_elevenlabs_voice("21m00Tcm4TlvDq8ikWAM"));
         assert!(!valid_elevenlabs_voice("../voices"));
-        assert!(style_for("Nexa").contains("enthusiasm"));
+        assert!(style_for("Core").contains("calm"));
         let ur = elevenlabs_body("eleven_v4_turbo", "آپ کیسے ہیں؟", 1.5);
         assert_eq!(ur["language_code"], "ur");
         assert_eq!(ur["voice_settings"]["speed"], 1.2f32 as f64);

@@ -5,7 +5,7 @@
 //! Apple's Vision framework on the Mac. It runs only when Screen is granted in
 //! the app's own permissions. The picture comes back only as a small preview
 //! for the user; nothing is written to disk, and only the text the user
-//! chooses to send reaches Sharee and Nexa.
+//! chooses to send reaches Core.
 
 use std::io::Read;
 use std::path::PathBuf;

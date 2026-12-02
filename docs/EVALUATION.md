@@ -6,11 +6,11 @@ Nexonic AI evaluates releases across five deterministic, offline-verifiable qual
 
 | Pillar | What is measured | Suite / Command | Acceptance Target |
 |---|---|---|---|
-| **Companion Routing & Workflows** | English & Roman Urdu companion targeting (`responders`), Sharee/Nexa isolated history (`historyFor`, `interjectionHistory`), and 1–8 step `ACTION:` workflow parsing | `npm run eval` | 100% golden dataset accuracy |
+| **Agent Routing & Workflows** | Single Core routing (`responders`), isolated history (`historyFor`), and 1–8 step `ACTION:` workflow parsing | `npm run eval` | 100% golden dataset accuracy |
 | **Voice Streaming & Hygiene** | URL/markdown stripping (`speakable`), English `. ! ?` & Urdu `۔ ؟` streaming splits (`takeSentences`), Devanagari Urdu prep (`speech_prep.rs`), legacy engine migration (`withDefaults`) | `npm run eval`, `apps/desktop/src-tauri/src/eval.rs` | 0 leaked markdown/URLs, 100% boundary match |
-| **Memory Isolation & Performance** | 60-record encrypted XChaCha20-Poly1305 SQLite write & reload latency, `0600` file permissions, vector precision, and 0 cross-agent/confidential leaks | `cargo test -p nexonic-memory-engine --test eval_suite -- --nocapture` | 0 leaks, write < 5 s, reload < 2 s |
+| **Memory Isolation & Performance** | 60-record encrypted XChaCha20-Poly1305 SQLite write & reload latency, `0600` file permissions, vector precision, and 0 confidential leaks | `cargo test -p nexonic-memory-engine --test eval_suite -- --nocapture` | 0 leaks, write < 5 s, reload < 2 s |
 | **Model Router & KV Budget** | Free-only OpenRouter pool gating (`allow_paid = false`), `429` cooldown rotation, and dynamic KV turn sizing (`turn_context_size`) | `cargo test -p nexonic-model-router --features local --test eval_suite -- --nocapture` | 0 paid leaks, >= 75% short-turn KV savings vs 16K cap |
-| **Frontend Bundle & Contract** | Production main chunk (`index-*.js`) & lazy `Screens-*.js` size budgets plus 100% `ipc.ts` ↔ `tauri::generate_handler!` coverage | `npm run eval`, `npm test` | Main chunk <= 200 kB, 100% IPC coverage |
+| **Frontend Bundle & Contract** | Production main chunk (`index-*.js`) & lazy `Screens-*.js` size budgets plus 100% `ipc.ts` <-> `tauri::generate_handler!` coverage | `npm run eval`, `npm test` | Main chunk <= 200 kB, 100% IPC coverage |
 
 ## 2. Recorded Apple Silicon Hardware Baselines (M44 / M5 16 GB)
 

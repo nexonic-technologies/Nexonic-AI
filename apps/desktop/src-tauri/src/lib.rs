@@ -5,7 +5,6 @@
 //! simulated.
 
 mod ambient;
-mod avatar;
 mod background;
 mod brain;
 mod computer;
@@ -18,7 +17,6 @@ mod keychain;
 mod learn;
 mod licensing;
 mod listen;
-mod mutual;
 mod personalize;
 mod proactive;
 mod recall;
@@ -291,15 +289,13 @@ pub struct MemoryView {
 
 fn agent_label(a: AgentId) -> &'static str {
     match a {
-        AgentId::Sharee => "sharee",
-        AgentId::Nexa => "nexa",
+        AgentId::Core => "core",
     }
 }
 
 fn domain_label(d: Domain) -> &'static str {
     match d {
-        Domain::Private(AgentId::Sharee) => "sharee",
-        Domain::Private(AgentId::Nexa) => "nexa",
+        Domain::Private(AgentId::Core) => "core",
         Domain::Collective => "collective",
     }
 }
@@ -335,8 +331,7 @@ fn memory_to_view(m: &Memory) -> MemoryView {
 fn parse_domain_arg(raw: Option<&str>) -> Result<Domain, String> {
     match raw.unwrap_or("collective") {
         "collective" => Ok(Domain::Collective),
-        "sharee" => Ok(Domain::Private(AgentId::Sharee)),
-        "nexa" => Ok(Domain::Private(AgentId::Nexa)),
+        "core" => Ok(Domain::Private(AgentId::Core)),
         other => Err(format!("unknown memory domain: {other}")),
     }
 }
@@ -355,8 +350,7 @@ fn parse_kind_arg(raw: Option<&str>) -> Result<Kind, String> {
 
 fn parse_agent_arg(raw: &str) -> Result<AgentId, String> {
     match raw {
-        "sharee" => Ok(AgentId::Sharee),
-        "nexa" => Ok(AgentId::Nexa),
+        "core" => Ok(AgentId::Core),
         other => Err(format!("unknown agent: {other}")),
     }
 }
@@ -428,7 +422,7 @@ fn forget_memory(state: State<'_, AppState>, id: u64) -> Result<(), String> {
 }
 
 /// Memories matching every word of `query` (any part of a word, any case),
-/// optionally in one area ("collective", "sharee", "nexa"), newest first.
+/// optionally in one area ("collective", "core"), newest first.
 /// An empty query lists the newest.
 pub fn search_memories(
     store: &PersistentMemory,
@@ -470,7 +464,7 @@ fn memory_search(
     )
 }
 
-/// The user corrects what Sharee or Nexa remember.
+/// The user corrects what Core remembers.
 #[tauri::command]
 fn memory_correct(state: State<'_, AppState>, id: u64, text: String) -> Result<MemoryView, String> {
     let text = text.trim();
@@ -489,7 +483,7 @@ fn memory_correct(state: State<'_, AppState>, id: u64, text: String) -> Result<M
     Ok(memory_to_view(stored))
 }
 
-/// Everything Sharee and Nexa remember, as readable JSON (not encrypted).
+/// Everything Core and the workspace remember, as readable JSON (not encrypted).
 pub fn export_json(store: &PersistentMemory, version: &str, now: u64) -> Result<String, String> {
     let memories: Vec<MemoryView> = store
         .recent(Reader::User, usize::MAX)
@@ -543,32 +537,21 @@ pub struct ReplyNote {
     pub text: String,
 }
 
-/// Called once per exchange, after Sharee and/or Nexa replied. Keeps
+/// Called once per exchange, after Core replied. Keeps
 /// "remember that …" facts always, and the exchange itself only with consent.
 /// Returns how many records were written.
 #[tauri::command]
 fn remember_exchange(
-    app: tauri::AppHandle,
     state: State<'_, AppState>,
     user_text: String,
     replies: Vec<ReplyNote>,
 ) -> Result<usize, String> {
-    let raw_pairs: Vec<(String, String)> = replies
-        .iter()
-        .map(|r| (r.agent.clone(), r.text.clone()))
-        .collect();
     let replies: Vec<(AgentId, String)> = replies
         .into_iter()
         .filter_map(|r| recall::agent_id(&r.agent).map(|a| (a, r.text)))
         .collect();
-    let written = {
-        let mut m = state.memory.lock().map_err(|e| e.to_string())?;
-        recall::store_exchange(&mut m, &user_text, &replies)?
-    };
-    if raw_pairs.len() >= 2 {
-        mutual::spawn_exchange_reflection(app, user_text, raw_pairs);
-    }
-    Ok(written)
+    let mut m = state.memory.lock().map_err(|e| e.to_string())?;
+    recall::store_exchange(&mut m, &user_text, &replies)
 }
 
 #[tauri::command]
@@ -928,11 +911,6 @@ pub fn run() {
             voice::voice_save_key,
             voice::voice_clear_key,
             voice::voice_say,
-            avatar::avatar_status,
-            avatar::avatar_upload,
-            avatar::avatar_prepare,
-            avatar::avatar_clip,
-            avatar::avatar_restore,
             computer::computer_apps,
             computer::computer_open,
             computer::computer_act,
@@ -963,12 +941,6 @@ pub fn run() {
             skills::skills_dismiss,
             skills::skills_toggle,
             skills::skills_delete,
-            mutual::mutual_state,
-            mutual::mutual_reflect,
-            mutual::mutual_approve,
-            mutual::mutual_dismiss,
-            mutual::mutual_toggle,
-            mutual::mutual_delete,
             finetune::finetune_status,
             finetune::finetune_build_dataset,
             finetune::finetune_run,
@@ -1008,12 +980,12 @@ mod tests {
                 "The user said: my sister Ayesha lives in Lahore",
             ),
             (
-                Domain::Private(AgentId::Sharee),
-                "I (Sharee) replied about the Lahore trip",
+                Domain::Private(AgentId::Core),
+                "I (Core) replied about the Lahore trip",
             ),
             (
-                Domain::Private(AgentId::Nexa),
-                "I (Nexa) suggested a teaser video",
+                Domain::Private(AgentId::Core),
+                "I (Core) noted a release timeline reminder",
             ),
         ] {
             m.remember(NewMemory {
@@ -1040,9 +1012,9 @@ mod tests {
                 .len(),
             1
         );
-        let sharee = search_memories(&m, "lahore", Some("sharee"), 10).unwrap();
-        assert_eq!(sharee.len(), 1);
-        assert_eq!(sharee[0].domain, "sharee");
+        let core = search_memories(&m, "lahore", Some("core"), 10).unwrap();
+        assert_eq!(core.len(), 1);
+        assert_eq!(core[0].domain, "core");
         assert_eq!(search_memories(&m, "", Some("all"), 2).unwrap().len(), 2);
         assert!(search_memories(&m, "", Some("bob"), 10).is_err());
     }
@@ -1055,7 +1027,7 @@ mod tests {
         assert_eq!(v["count"], 3);
         assert_eq!(v["version"], "0.1.1");
         assert_eq!(v["memories"].as_array().unwrap().len(), 3);
-        assert!(json.contains("teaser video"));
+        assert!(json.contains("release timeline reminder"));
     }
 
     use super::*;
@@ -1104,12 +1076,12 @@ mod tests {
             m.put("focus", r#"[{"id":"1","text":"Review M20","done":false}]"#)
                 .unwrap();
             m.remember(NewMemory {
-                domain: Domain::Private(AgentId::Nexa),
+                domain: Domain::Private(AgentId::Core),
                 kind: Kind::Preference,
                 text: "Prefer dark workspace".into(),
                 source: "user".into(),
                 confidence: 1.0,
-                never_share_with: [AgentId::Sharee].into_iter().collect(),
+                never_share_with: [AgentId::Core].into_iter().collect(),
             })
             .unwrap()
         };
@@ -1117,7 +1089,7 @@ mod tests {
         let reopened = AppState::open_persistent(&path, &key).unwrap();
         let m = reopened.memory.lock().unwrap();
         assert_eq!(m.context_for(Reader::User).len(), 1);
-        assert!(m.get(Reader::Agent(AgentId::Sharee), id).is_err());
+        assert!(m.get(Reader::Agent(AgentId::Core), id).is_err());
         assert!(m
             .get_value("focus")
             .unwrap()
@@ -1133,7 +1105,7 @@ mod tests {
         let mut m = st.memory.lock().unwrap();
         let id = m
             .remember(NewMemory {
-                domain: parse_domain_arg(Some("sharee")).unwrap(),
+                domain: parse_domain_arg(Some("core")).unwrap(),
                 kind: parse_kind_arg(Some("semantic")).unwrap(),
                 text: "User works on Apple Silicon".into(),
                 source: "user".into(),
@@ -1147,7 +1119,7 @@ mod tests {
             .map(memory_to_view)
             .collect();
         assert_eq!(recent.len(), 1);
-        assert_eq!(recent[0].domain, "sharee");
+        assert_eq!(recent[0].domain, "core");
         m.forget(Reader::User, id).unwrap();
         assert!(m.recent(Reader::User, 10).is_empty());
     }

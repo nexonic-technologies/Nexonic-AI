@@ -30,7 +30,7 @@ const SILENCE_BETWEEN_CHUNKS_SECS: f32 = 0.22;
 const CONVERSATION_BASE_SPEED: f32 = 0.96;
 const ESTIMATED_TOTAL_BYTES: u64 = 401_000_000;
 
-/// Preset Supertonic 3 voices ordered with Sharee (`M4`) and Nexa (`F1`) defaults first.
+/// Preset Supertonic 3 voices ordered with Core (`M4`) default first.
 pub const PRESET_VOICES: &[(&str, &str)] = &[
     ("M4", "Armaan · young, calm & gentle"),
     ("M3", "Zain · warm & poised"),
@@ -44,8 +44,7 @@ pub const PRESET_VOICES: &[(&str, &str)] = &[
     ("F5", "Maya · poised & gentle"),
 ];
 
-pub const DEFAULT_SHAREE_VOICE: &str = "M4";
-pub const DEFAULT_NEXA_VOICE: &str = "F1";
+pub const DEFAULT_CORE_VOICE: &str = "M4";
 
 const REQUIRED_MODEL_FILES: &[&str] = &[
     "onnx/tts.json",
@@ -140,12 +139,8 @@ pub struct SupertonicEngine {
     rng_state: u64,
 }
 
-pub fn default_voice_for(agent: &str) -> &'static str {
-    if agent.eq_ignore_ascii_case("nexa") {
-        DEFAULT_NEXA_VOICE
-    } else {
-        DEFAULT_SHAREE_VOICE
-    }
+pub fn default_voice_for(_agent: &str) -> &'static str {
+    DEFAULT_CORE_VOICE
 }
 
 pub fn is_valid_voice_id(id: &str) -> bool {
@@ -710,8 +705,7 @@ mod tests {
 
     #[test]
     fn defaults_and_voice_validation_match_young_gentle_presets() {
-        assert_eq!(default_voice_for("Sharee"), "M4");
-        assert_eq!(default_voice_for("Nexa"), "F1");
+        assert_eq!(default_voice_for("Core"), "M4");
         assert!(is_valid_voice_id("M4"));
         assert!(is_valid_voice_id("F1"));
         assert!(!is_valid_voice_id("robot"));

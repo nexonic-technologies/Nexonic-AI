@@ -25,7 +25,7 @@ const MAX_DISMISSED_SKILLS: usize = 64;
 const MAX_PROMPT_SKILLS: usize = 4;
 const MAX_PROMPT_CHARS: usize = 1000;
 
-/// A reusable skill approved or created by the user for Sharee, Nexa, or both.
+/// A reusable skill approved or created by the user for Core.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Skill {
@@ -73,7 +73,7 @@ pub fn acquisition_on(state: &AppState) -> bool {
 /// reusable `SKILL | ...` line alongside facts, routines, and style proposals.
 pub fn append_request_instruction((system, user): (String, String)) -> (String, String) {
     let addition = "4) Optional reusable workflow/skill suggestions ONLY if they clearly taught or asked for a repeatable multi-step approach, format, or specialized skill: \
-\"SKILL | both|Sharee|Nexa | <short skill name> | <comma-separated trigger keywords or general> | <concise reusable steps>\" (max 1). ";
+\"SKILL | Core | <short skill name> | <comma-separated trigger keywords or general> | <concise reusable steps>\" (max 1). ";
     let marker = "If there is nothing clear to note or suggest, write exactly: NONE";
     let next_sys = if let Some((head, tail)) = system.split_once(marker) {
         format!("{head}{addition}{marker}{tail}")
@@ -89,9 +89,7 @@ fn clean_text(raw: &str) -> String {
 
 fn normalize_agent(raw: &str) -> Option<&'static str> {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "both" | "all" | "any" => Some("both"),
-        "sharee" => Some("Sharee"),
-        "nexa" => Some("Nexa"),
+        "core" | "both" | "all" | "any" => Some("Core"),
         _ => None,
     }
 }
@@ -292,7 +290,7 @@ pub fn create_skill_in_mem(
     now: u64,
 ) -> Result<SkillsState, String> {
     let agent = normalize_agent(agent)
-        .ok_or_else(|| "Choose Sharee, Nexa, or both for this skill.".to_string())?;
+        .ok_or_else(|| "Only Core can own skills in Nexonic AI.".to_string())?;
     let name = clean_text(name);
     let steps = clean_text(steps);
     if !(3..=60).contains(&name.chars().count()) {
@@ -521,17 +519,17 @@ mod tests {
     fn parse_proposals_extracts_valid_skill_and_ignores_garbage() {
         let raw = "\
 The user reviews Rust PRs every day.
-SKILL | Sharee | Rust PR Checklist | pr, clippy, rust | Check MSRV 1.80, run clippy -D warnings, and inspect diff cleanliness.
+SKILL | Core | Rust PR Checklist | pr, clippy, rust | Check MSRV 1.80, run clippy -D warnings, and inspect diff cleanliness.
 SKILL | unknown | Bad Agent | rust | Should be ignored
-SKILL | Nexa | No | rust | Too short name
-SKILL | both | Concise Summaries | general | Give the verdict in 2 lines first, then numbered supporting bullets.
+SKILL | Core | No | rust | Too short name
+SKILL | Core | Concise Summaries | general | Give the verdict in 2 lines first, then numbered supporting bullets.
 NONE";
         let parsed = parse_proposals(raw, 500);
         assert_eq!(parsed.len(), 2);
-        assert_eq!(parsed[0].agent, "Sharee");
+        assert_eq!(parsed[0].agent, "Core");
         assert_eq!(parsed[0].name, "Rust PR Checklist");
         assert_eq!(parsed[0].triggers, vec!["pr", "clippy", "rust"]);
-        assert_eq!(parsed[1].agent, "both");
+        assert_eq!(parsed[1].agent, "Core");
         assert!(parsed[1].triggers.is_empty());
     }
 
@@ -540,7 +538,7 @@ NONE";
         let active = vec![Skill {
             id: "a1".into(),
             name: "Active Skill".into(),
-            agent: "both".into(),
+            agent: "Core".into(),
             triggers: vec![],
             steps: "Already active and running cleanly.".into(),
             source: "manual".into(),
@@ -550,7 +548,7 @@ NONE";
         let mut pending = vec![SkillProposal {
             id: "p1".into(),
             name: "Pending Skill".into(),
-            agent: "Nexa".into(),
+            agent: "Core".into(),
             triggers: vec!["ui".into()],
             steps: "Check four viewports before finishing.".into(),
             created_at: 20,
@@ -558,10 +556,10 @@ NONE";
         let dismissed = vec!["dismissed skill".to_string()];
         let fresh = parse_proposals(
             "\
-SKILL | both | Active Skill | general | Duplicate of active skill name.
-SKILL | Nexa | Pending Skill | ui | Duplicate of pending skill name.
-SKILL | Sharee | Dismissed Skill | rust | Was previously rejected by user.
-SKILL | both | Fresh Debug Method | bug, error | Reproduce first, inspect failing assertion, then patch.",
+SKILL | Core | Active Skill | general | Duplicate of active skill name.
+SKILL | Core | Pending Skill | ui | Duplicate of pending skill name.
+SKILL | Core | Dismissed Skill | rust | Was previously rejected by user.
+SKILL | Core | Fresh Debug Method | bug, error | Reproduce first, inspect failing assertion, then patch.",
             30,
         );
         let added = merge_proposals(&mut pending, fresh, &dismissed, &active);
@@ -576,8 +574,8 @@ SKILL | both | Fresh Debug Method | bug, error | Reproduce first, inspect failin
         let mut m = state.memory.lock().unwrap();
         let proposals = parse_proposals(
             "\
-SKILL | Sharee | Morning Briefing | briefing, morning | Summarize blockers first, then calendar highlights.
-SKILL | Nexa | Gentle Checkin | general | Keep check-ins warm and under three sentences.",
+SKILL | Core | Morning Briefing | briefing, morning | Summarize blockers first, then calendar highlights.
+SKILL | Core | Gentle Checkin | general | Keep check-ins warm and under three sentences.",
             100,
         );
         assert_eq!(record_proposals_in_mem(&mut m, proposals).unwrap(), 2);
@@ -593,7 +591,7 @@ SKILL | Nexa | Gentle Checkin | general | Keep check-ins warm and under three se
         assert_eq!(st2.active.len(), 1);
 
         let retry = parse_proposals(
-            "SKILL | Nexa | Gentle Checkin | general | Keep check-ins warm and under three sentences.",
+            "SKILL | Core | Gentle Checkin | general | Keep check-ins warm and under three sentences.",
             200,
         );
         assert_eq!(record_proposals_in_mem(&mut m, retry).unwrap(), 0);
@@ -603,10 +601,10 @@ SKILL | Nexa | Gentle Checkin | general | Keep check-ins warm and under three se
     fn create_toggle_and_delete_skill_validate_and_persist() {
         let state = AppState::in_memory_for_tests().unwrap();
         let mut m = state.memory.lock().unwrap();
-        assert!(create_skill_in_mem(&mut m, "both", "x", "", "Steps are long enough", 1).is_err());
+        assert!(create_skill_in_mem(&mut m, "Core", "x", "", "Steps are long enough", 1).is_err());
         let st = create_skill_in_mem(
             &mut m,
-            "Sharee",
+            "Core",
             "Urdu Code Replies",
             "urdu, code",
             "Explain architecture in simple Pakistani Urdu while keeping symbol names in English.",
@@ -619,7 +617,7 @@ SKILL | Nexa | Gentle Checkin | general | Keep check-ins warm and under three se
 
         let paused = toggle_skill_in_mem(&mut m, &id, false).unwrap();
         assert!(!paused.active[0].enabled);
-        assert!(prompt_section_for(&paused.active, "Sharee", "Explain in urdu please").is_none());
+        assert!(prompt_section_for(&paused.active, "Core", "Explain in urdu please").is_none());
 
         let deleted = delete_skill_in_mem(&mut m, &id).unwrap();
         assert!(deleted.active.is_empty());
@@ -631,7 +629,7 @@ SKILL | Nexa | Gentle Checkin | general | Keep check-ins warm and under three se
             Skill {
                 id: "s1".into(),
                 name: "Rust Triage".into(),
-                agent: "Sharee".into(),
+                agent: "Core".into(),
                 triggers: vec!["rust".into(), "cargo".into()],
                 steps: "Run cargo test and clippy before quoting pass status.".into(),
                 source: "learned".into(),
@@ -641,7 +639,7 @@ SKILL | Nexa | Gentle Checkin | general | Keep check-ins warm and under three se
             Skill {
                 id: "s2".into(),
                 name: "UI Empathy".into(),
-                agent: "Nexa".into(),
+                agent: "Other".into(),
                 triggers: vec!["ui".into()],
                 steps: "Ask how the layout feels visually.".into(),
                 source: "manual".into(),
@@ -651,7 +649,7 @@ SKILL | Nexa | Gentle Checkin | general | Keep check-ins warm and under three se
             Skill {
                 id: "s3".into(),
                 name: "Brief Closing".into(),
-                agent: "both".into(),
+                agent: "Core".into(),
                 triggers: vec![],
                 steps: "End with one clear next action.".into(),
                 source: "manual".into(),
@@ -660,18 +658,16 @@ SKILL | Nexa | Gentle Checkin | general | Keep check-ins warm and under three se
             },
         ];
 
-        let sharee_rust =
-            prompt_section_for(&skills, "Sharee", "Can we fix this cargo build error?").unwrap();
-        assert!(sharee_rust.contains("Rust Triage"));
-        assert!(sharee_rust.contains("Brief Closing"));
-        assert!(!sharee_rust.contains("UI Empathy"));
+        let core_rust =
+            prompt_section_for(&skills, "Core", "Can we fix this cargo build error?").unwrap();
+        assert!(core_rust.contains("Rust Triage"));
+        assert!(core_rust.contains("Brief Closing"));
+        assert!(!core_rust.contains("UI Empathy"));
         // Triggered skill outranks general skill and comes first.
-        assert!(
-            sharee_rust.find("Rust Triage").unwrap() < sharee_rust.find("Brief Closing").unwrap()
-        );
+        assert!(core_rust.find("Rust Triage").unwrap() < core_rust.find("Brief Closing").unwrap());
 
         // Word-boundary check keeps unrelated short tokens from misfiring.
-        let unrelated = prompt_section_for(&skills, "Sharee", "Let us eat custard").unwrap();
+        let unrelated = prompt_section_for(&skills, "Core", "Let us eat custard").unwrap();
         assert!(!unrelated.contains("Rust Triage"));
         assert!(unrelated.contains("Brief Closing"));
     }
