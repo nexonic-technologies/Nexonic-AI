@@ -10,7 +10,7 @@ Sharee is the single, primary AI assistant of Nexonic AI: the real brain and min
 |---|---|---|
 | Perceive | Your words (typed or spoken and transcribed on the device), plus anything you explicitly share: screen, selection, file, website, camera photo | `listen.rs`, `see.rs`, `context.rs` |
 | Remember | Encrypted on-device memory; relevant notes recalled by meaning (E5 embeddings) and added to the prompt | `nexonic-memory-engine`, `recall.rs` |
-| Think | A real language model writes every reply: the bundled on-device model (Qwen3.5 2B via llama.cpp), Ollama, LM Studio, or your own API key (OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter), with automatic fallback | `brain.rs`, `nexonic-model-router` |
+| Think | A real language model writes every reply: the bundled on-device model (Qwen3.5 2B via llama.cpp, on Apple Silicon) or your own API key (OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter), with automatic fallback; Ollama and LM Studio are planned | `brain.rs`, `nexonic-model-router` |
 | Decide | It decides when an action would help and proposes 1–8 concrete steps (`ACTION:` lines: open app, URL, file or folder, type, press, click, wait) | `custom.rs`, `conversation.ts` |
 | Act | Nothing runs until you approve; Emergency Stop halts everything; every capability is permission-gated and audited | `computer.rs`, `nexonic-permissions` |
 | Learn | With your consent: lasting facts, routines, speaking style and reusable skills, each proposed for your approval | `learn.rs`, `skills.rs`, `personalize.rs` |
@@ -24,7 +24,7 @@ There is no demo data, mock reply or simulated progress anywhere in the app: emp
 | **Most capable** | Sharee plans, remembers, sees (with permission), speaks, acts on the computer with confirmation, and learns the user's preferences. | Evaluation suite (`docs/EVALUATION.md`), task success on multi-step workflows, recall accuracy. |
 | **Easy to use** | Voice-first and type-anywhere; one obvious next action on every screen; sensible defaults; no setup required to start talking. | Time from first launch to first useful answer; onboarding completion; zero dead-end screens. |
 | **Runs on any device** | **macOS first** (Apple Silicon, built and tested on a MacBook Pro M5), then **Android** and **Windows**, then Linux; from 4 GB laptops and phones to Apple Silicon workstations. Features degrade gracefully, never break. | CI builds and tests per platform; RAM tiers in `docs/WINDOWS_ROADMAP.md`. |
-| **API or local model** | Works fully offline with a bundled/local model (llama.cpp, Ollama, LM Studio) **or** with the user's own API key (OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter). Automatic fallback between them. | `nexonic-model-router` routing tests; offline-only test runs. |
+| **API or local model** | Works fully offline with the bundled on-device model (Mac today; Ollama / LM Studio and Windows/Linux on-device models planned) **or** with the user's own API key (OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter). Automatic fallback between them. | `nexonic-model-router` routing tests; offline-only test runs. |
 | **Private by default** | Memory encrypted on the device; nothing leaves the computer unless the user chooses a cloud model; every sensitive capability is permission-gated and auditable. | Permission audit log, secret scans, memory isolation tests. |
 
 ## Product principles
@@ -41,7 +41,7 @@ There is no demo data, mock reply or simulated progress anywhere in the app: emp
 |---|---|---|
 | A–E | Foundation, presence, voice, perception, memory, proactivity, learning (M01–M39) | Done (macOS) |
 | F | Single-assistant consolidation around Sharee; design coverage (M41–M49) | Done |
-| G | Interactive brand UI: motion layer (M51), Nexonic brand theme + synapse background + layout polish (M52) | Done (web preview verified; Mac hardware pass pending) |
+| G | Interactive brand UI and assistant identity: motion layer (M51), brand theme + synapse background (M52), core orb + heartbeat (M53), renameable assistant (M54), orb–ring tethers (M55) | Done (released in v0.2.0 except M54–M55; Mac hardware pass pending) |
 | H | **Mac release first:** finish and verify everything on Apple Silicon (MacBook Pro M5): real-hardware UI pass, signed + notarized DMG, auto-update, performance baselines | **Now** |
 | H2 | **Android:** Tauri 2 mobile build of the shared React UI + Rust core, on-device small model or API key, Android mic/notifications/accessibility helpers | Next |
 | H3 | **Windows:** WebView2, WASAPI mic, Windows OCR/UI Automation, RAM-tiered local models, signed installer — see `docs/WINDOWS_ROADMAP.md` | Next |

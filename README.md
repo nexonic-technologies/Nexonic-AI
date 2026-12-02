@@ -2,7 +2,7 @@
 
 **Autonomous Intelligence. Encrypted Local Memory. Built Around You.**
 
-Nexonic AI is a privacy-first personal AI assistant built by [Nexonic Technologies](https://nexonictechnologies.com/). **Sharee** (the default name; each user can rename their assistant) is its one and only assistant: a single, capable agent that talks, remembers, sees (with permission), speaks, and acts on your computer with your confirmation. It runs on a **local model** (bundled `llama.cpp`, Ollama, LM Studio) or **your own API key** (OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter), keeps memory encrypted on the device, and is being built to run on **any device**: macOS first, then Android and Windows.
+Nexonic AI is a privacy-first personal AI assistant built by [Nexonic Technologies](https://nexonictechnologies.com/). **Sharee** (the default name; each user can rename their assistant) is its one and only assistant: a single, capable agent that talks, remembers, sees (with permission), speaks, and acts on your computer with your confirmation. It runs on the **bundled on-device model** (Qwen3.5 2B via `llama.cpp` on Apple Silicon) or **your own API key** (OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter; Ollama and LM Studio support is planned), keeps memory encrypted on the device, and is being built to run on **any device**: macOS first, then Android and Windows.
 
 See the [Master Plan](docs/MASTER_PLAN.md) for goals and roadmap.
 

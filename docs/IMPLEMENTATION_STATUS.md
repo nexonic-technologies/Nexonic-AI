@@ -8,7 +8,7 @@ What works right now, what uses local models, and what is still a stub or deferr
 | :--- | :--- | :--- |
 | Desktop shell (Tauri 2 + React + Rust) | **Real** | Runs natively on macOS (Apple Silicon & Intel) with a tray/menu-bar trigger (`Alt+Space`), single-instance lock, and floating Ambient Assistant window |
 | Unified 3D Sharee & live dashboard | **Real** | Centered interactive 3D `NeuralCore` with 6 cognitive node links (`Reasoning`, `Perception`, `Memory`, `Learning`, `Planning`, `Action`), `--core` / `--core-glow` orbiting telemetry bands, and live `SHAREE` telemetry pill |
-| Local AI conversation (`brain.rs`) | **Real** | Connects to local Ollama, LM Studio, or Anthropic / OpenAI / Gemini cloud keys via `nexonic-model-router`; `Sharee` persona uses adaptive tone and bounded short-term history |
+| AI conversation (`brain.rs`) | **Real** | Bundled on-device Qwen3.5 2B (llama.cpp + Metal, macOS) or the user's own key for OpenAI, Anthropic, Gemini, DeepSeek or OpenRouter via `nexonic-model-router`, with automatic fallback; adaptive tone and bounded short-term history. Ollama / LM Studio: **planned** (not implemented yet) |
 | Dual-domain memory isolation (`nexonic-memory-engine`) | **Real** | SQLite-backed store with `Private(Sharee)` (`private:sharee`) and `Collective` (`collective`) domains, explicit privacy guardrails (`never_share_with`), search, export, and forget commands |
 | Permission gate (`nexonic-permissions`) | **Real** | Capability-based enforcement (`ScreenRead`, `MicListen`, `FileSystemRead/Write`, `AppLaunch`, `Notifications`, `Keychain`, etc.) with persistent grants and reviewable audit trail |
 | Speech synthesis (`Supertonic 3` ONNX + fallback) | **Real** | Local offline ONNX TTS (`M4` preset) in Rust via `ort`, supporting English and phonetic Urdu, plus OS speech fallback and acoustic envelope telemetry |
@@ -28,5 +28,5 @@ What works right now, what uses local models, and what is still a stub or deferr
 | Capability | Status | Details |
 | :--- | :--- | :--- |
 | Windows & Linux builds (Phase H) | **Next** | Currently macOS-first (`nexonic-listen` & `nexonic-see` Swift binaries). Windows parity is tracked in [WINDOWS_ROADMAP.md](./WINDOWS_ROADMAP.md) |
-| Encrypted memory at rest (SQLCipher) | **Planned** | Standard SQLite with OS keychain secret storage for provider keys; transparent DB encryption planned next |
+| Whole-database encryption (SQLCipher) | **Planned** | Memory contents are already encrypted (XChaCha20-Poly1305, key in the OS keychain); encrypting the whole database file is planned |
 | Cloud model sync / team workspaces | **Not started** | Intentionally local-first on a single machine |
