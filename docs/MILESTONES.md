@@ -33,6 +33,10 @@ Roadmap and completed milestones for Nexonic AI (`Sharee` single-agent architect
 - **M54 — Your assistant, your name:** `assistantName` in personalization (default "Sharee", validated, encrypted on the device); the brain introduces itself by that name and every screen, notification and the Ambient window show it; internal agent id unchanged. Brain pipeline documented in the Master Plan (no demo data anywhere).
 - **M55 — One living core:** synapse tethers between the orb and the ring (state-driven signal direction, cursor-lit, heartbeat flashes); the orb tilts with the ring and looks toward the cursor.
 
+## Phase H — Release on every desktop
+- **M57 — Windows & Linux builds:** cross-platform secret storage (Keychain / Credential Manager / Secret Service via `keyring`), per-OS opening of links, files and folders, CI builds of the Windows installer (NSIS, MSI) and Linux packages (deb, AppImage) attached to every release.
+- **M58 — Signed auto-update:** `tauri-plugin-updater` on macOS, Windows and Linux; releases publish signed update packages and `latest.json`; the app checks shortly after launch and every 6 hours, shows an "Update now / Later" prompt with release notes and install progress, and offers **Check for Updates…** in the menu-bar/tray menu and in About.
+
 ## Next phases (see [MASTER_PLAN.md](MASTER_PLAN.md))
 - **Phase H — Mac release first (now):** real-hardware pass on MacBook Pro M5, signed/notarized DMG, auto-update, baselines.
 - **Phase H2/H3 — Android, then Windows:** Tauri 2 mobile build; WebView2 desktop build; RAM-tiered local models. Linux later.

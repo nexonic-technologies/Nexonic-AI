@@ -24,6 +24,7 @@ mod see;
 mod skills;
 mod speech_prep;
 mod supertonic;
+mod updater;
 mod voice;
 
 use std::collections::BTreeSet;
@@ -819,6 +820,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(ambient::plugin())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updater::Pending::default())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
@@ -955,7 +958,9 @@ pub fn run() {
             licensing::licensing_activate,
             licensing::licensing_clear,
             licensing::licensing_export_bundle,
-            hardening::hardening_status
+            hardening::hardening_status,
+            updater::update_offer,
+            updater::update_install
         ])
         .build(tauri::generate_context!())
         .expect("error while building Nexonic AI")

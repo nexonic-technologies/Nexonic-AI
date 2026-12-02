@@ -35,5 +35,12 @@
     "shortDescription": "Your personal AI assistant.",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "macOS": { "minimumSystemVersion": "13.0", "signingIdentity": "-", "entitlements": "Entitlements.plist" }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgxNjMzOUJEMjYyNTQwRDAKUldUUVFDVW12VGxqZ2J4akJtalJGZ2RWM3B0bHY4ZjBtSWlQRnMwVzduTjhnN04wY2twckRqQ2cK",
+      "endpoints": ["https://github.com/nexonic-technologies/Nexonic-AI/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
   }
 }

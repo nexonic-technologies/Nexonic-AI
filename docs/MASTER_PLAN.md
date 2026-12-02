@@ -42,10 +42,10 @@ There is no demo data, mock reply or simulated progress anywhere in the app: emp
 | A–E | Foundation, presence, voice, perception, memory, proactivity, learning (M01–M39) | Done (macOS) |
 | F | Single-assistant consolidation around Sharee; design coverage (M41–M49) | Done |
 | G | Interactive brand UI and assistant identity: motion layer (M51), brand theme + synapse background (M52), core orb + heartbeat (M53), renameable assistant (M54), orb–ring tethers (M55) | Done (released in v0.2.0 except M54–M55; Mac hardware pass pending) |
-| H | **Mac release first:** finish and verify everything on Apple Silicon (MacBook Pro M5): real-hardware UI pass, signed + notarized DMG, auto-update, performance baselines | **Now** |
+| H | **Mac release first:** finish and verify everything on Apple Silicon (MacBook Pro M5): real-hardware UI pass, signed in-app auto-update (done, M58), Apple notarization (needs a Developer ID), performance baselines | **Now** |
 | H2 | **Android:** Tauri 2 mobile build of the shared React UI + Rust core, on-device small model or API key, Android mic/notifications/accessibility helpers | Next |
-| H3 | **Windows:** WebView2, WASAPI mic, Windows OCR/UI Automation, RAM-tiered local models, signed installer — see `docs/WINDOWS_ROADMAP.md` | Next |
-| H4 | Linux (WebKitGTK, PipeWire, AT-SPI) | Later |
+| H3 | **Windows:** installer builds in CI with secret storage and auto-update (done, M57–M58); next: WASAPI mic, Windows OCR/UI Automation, on-device models, Authenticode signing — see `docs/WINDOWS_ROADMAP.md` | In progress |
+| H4 | **Linux:** deb + AppImage builds with Secret Service and auto-update (done, M57–M58); next: PipeWire mic, AT-SPI, on-device models | In progress |
 | I | **Brain choice made effortless:** one-screen setup for local vs API, guided local model download, automatic fallback and cost guardrails | Planned |
 | J | **Stronger brain:** visible step-by-step reasoning for complex asks, multi-step planning with self-checks, tool use beyond ACTION lines (files, web, calendar), better decisions from memory and outcomes, scheduled autonomous routines with approvals | Planned |
 | K | Hardening & release: signed builds on all OSes, auto-update, encrypted-at-rest SQLCipher, accessibility audit | Planned |

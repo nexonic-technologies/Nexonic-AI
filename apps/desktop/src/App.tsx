@@ -8,7 +8,7 @@ import { ContextDialogs, ContextTrigger, useContextCapture } from "./components/
 import { ActionChip } from "./components/ActionChip";
 import { useRoutineEvents, useRoutines, type Routine } from "./lib/routines";
 import { CountUp, RollText, SplitText, useCycle } from "./components/MotionText";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type Personalization, type ProactiveAdvice, type VoiceStatus, type BrainStatus, type Capability, type CompletionResult, type MemorySummary, type MemoryView, type PermissionsView, type ProviderStatus, type SystemInfo, type UpdateStatus } from "./lib/ipc";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type Personalization, type ProactiveAdvice, type VoiceStatus, type BrainStatus, type Capability, type CompletionResult, type MemorySummary, type MemoryView, type PermissionsView, type ProviderStatus, type SystemInfo, type UpdateStatus, type UpdateOffer } from "./lib/ipc";
 import { contextBrainSummary, type ContextKind, type ContextMenuChoice, type ContextNotice } from "./lib/contextTools";
 import { useConversation, type Turn, type TurnAction } from "./lib/conversation";
 import { usePersisted, useReducedMotion } from "./lib/store";
@@ -174,7 +174,11 @@ export function App() {
   const [intelOpen, setIntelOpen] = useState(false);
   const [memOpen, setMemOpen] = useState(false);
   const [providerInfo, setProviderInfo] = useState<ProviderStatus | null>(null);
-  const [autoUpdate, setAutoUpdate] = usePersisted<boolean>("auto-update", false);
+  const [autoUpdate, setAutoUpdate] = usePersisted<boolean>("auto-update", true);
+  // Signed in-app update offer (null: none found yet) and install progress (0–1).
+  const [offer, setOffer] = useState<UpdateOffer | null>(null);
+  const [offerHidden, setOfferHidden] = useState(false);
+  const [installing, setInstalling] = useState<number | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateStatus | null>(null);
   const [sys, setSys] = useState<SystemInfo | null>(null);
   const [perms, setPerms] = useState<PermissionsView | null>(null);
@@ -467,10 +471,33 @@ export function App() {
     void ipc.brainStatus().then(setBrain);
     void ipc.memoryConsent().then(setMemConsent);
   }, []);
+  // Automatic update check: shortly after launch, then every 6 hours.
   useEffect(() => {
     if (!autoUpdate || !inDesktop()) return;
-    void ipc.checkUpdates().then((u) => { if (u) setUpdateInfo(u); });
+    const run = () => {
+      void ipc.updateOffer().then((o) => { if (o) { setOffer(o); setOfferHidden(false); } }).catch(() => {
+        void ipc.checkUpdates().then((u) => { if (u) setUpdateInfo(u); });
+      });
+    };
+    const first = window.setTimeout(run, 8000);
+    const every = window.setInterval(run, 6 * 60 * 60 * 1000);
+    return () => { window.clearTimeout(first); window.clearInterval(every); };
   }, [autoUpdate]);
+  // "Check for Updates…" from the menu-bar / tray menu, and install progress.
+  useEffect(() => {
+    if (!inDesktop()) return;
+    let alive = true;
+    const offs: (() => void)[] = [];
+    void import("@tauri-apps/api/event").then(async ({ listen }) => {
+      const a = await listen("menu-check-updates", () => checkUpdatesRef.current());
+      const b = await listen<{ downloaded: number; total: number | null }>("update-progress", (e) => {
+        const { downloaded, total } = e.payload;
+        setInstalling(total ? Math.min(1, downloaded / total) : 0);
+      });
+      if (alive) offs.push(a, b); else { a(); b(); }
+    });
+    return () => { alive = false; offs.forEach((f) => f()); };
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((p) => !p); }
@@ -566,7 +593,22 @@ export function App() {
       });
       return;
     }
-    void ipc.checkUpdates().then((u) => { if (u) setUpdateInfo(u); });
+    // Signed updater first; the release-page check stays as the fallback.
+    void ipc.updateOffer().then((o) => {
+      if (o) { setOffer(o); setOfferHidden(false); }
+      else setNotice({ text: `You're on the latest version of Nexonic AI.` });
+    }).catch(() => {
+      void ipc.checkUpdates().then((u) => { if (u) setUpdateInfo(u); });
+    });
+  };
+  const checkUpdatesRef = useRef(checkUpdates);
+  checkUpdatesRef.current = checkUpdates;
+  const installUpdate = () => {
+    setInstalling(0);
+    void ipc.updateInstall().catch((e: unknown) => {
+      setInstalling(null);
+      setNotice({ text: String(e) });
+    });
   };
   const home = () => setSection("presence");
   const screenCtx: ScreenCtx = {
@@ -622,6 +664,9 @@ export function App() {
   return (
     <div className="app" data-mode={mode} data-live={live && section === "presence"} data-desktop={inDesktop()} data-motion={reduced ? "off" : motion}>
       <div className="titlebar" data-tauri-drag-region />
+      {offer && !offerHidden && (
+        <UpdatePrompt offer={offer} installing={installing} onInstall={installUpdate} onLater={() => setOfferHidden(true)} />
+      )}
       <Header
         workspaceTitle={profile.workspaceTitle}
         userName={profile.userName}
@@ -1556,6 +1601,33 @@ function Inspector({ node, onClose }: { node: { id: CognitiveNodeId; icon: IconN
         <dt>Powered by</dt><dd>{node.owner}</dd>
       </dl>
       <p className="muted">This node lights up only for real events from its service. Idle drift in the core is decorative.</p>
+    </aside>
+  );
+}
+
+/** New-release prompt: shown when a signed update is available. */
+function UpdatePrompt({ offer, installing, onInstall, onLater }: { offer: UpdateOffer; installing: number | null; onInstall: () => void; onLater: () => void }) {
+  const busy = installing !== null;
+  return (
+    <aside className="update-prompt" role="dialog" aria-live="polite" aria-label={`Nexonic AI ${offer.version} is available`}>
+      <div className="update-prompt-head">
+        <span className="update-prompt-icon" aria-hidden="true"><Icon name="refresh" size={16} /></span>
+        <div>
+          <b>Nexonic AI {offer.version} is ready</b>
+          <small>You have {offer.current}. {busy ? "Installing; the app restarts when done." : "Update now or later from the menu."}</small>
+        </div>
+      </div>
+      {offer.notes && !busy && <p className="update-prompt-notes">{offer.notes}</p>}
+      {busy ? (
+        <div className="update-prompt-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((installing ?? 0) * 100)}>
+          <i style={{ width: `${Math.max(4, Math.round((installing ?? 0) * 100))}%` }} />
+        </div>
+      ) : (
+        <div className="update-prompt-actions">
+          <button type="button" className="primary-btn" onClick={onInstall}>Update now</button>
+          <button type="button" className="secondary" onClick={onLater}>Later</button>
+        </div>
+      )}
     </aside>
   );
 }
