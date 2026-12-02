@@ -69,7 +69,10 @@ pub fn validate(input: Personalization) -> Result<Personalization, String> {
         .chars()
         .all(|c| c.is_alphanumeric() || c == ' ' || c == '-' || c == '\'' || c == '.')
     {
-        return Err("Assistant name can use letters, numbers, spaces, hyphens, apostrophes and dots.".into());
+        return Err(
+            "Assistant name can use letters, numbers, spaces, hyphens, apostrophes and dots."
+                .into(),
+        );
     }
     let assistant_name = if raw_ai.is_empty() {
         DEFAULT_ASSISTANT_NAME.into()
@@ -253,14 +256,33 @@ mod tests {
     fn assistant_name_defaults_validates_and_trims() {
         let base = Personalization::default();
         assert_eq!(base.assistant_name, DEFAULT_ASSISTANT_NAME);
-        let blank = validate(Personalization { assistant_name: "   ".into(), ..base.clone() }).unwrap();
+        let blank = validate(Personalization {
+            assistant_name: "   ".into(),
+            ..base.clone()
+        })
+        .unwrap();
         assert_eq!(blank.assistant_name, "Sharee");
-        let named = validate(Personalization { assistant_name: "  Jarvis  ".into(), ..base.clone() }).unwrap();
+        let named = validate(Personalization {
+            assistant_name: "  Jarvis  ".into(),
+            ..base.clone()
+        })
+        .unwrap();
         assert_eq!(named.assistant_name, "Jarvis");
-        assert!(validate(Personalization { assistant_name: "x".repeat(25), ..base.clone() }).is_err());
-        assert!(validate(Personalization { assistant_name: "Bad<script>".into(), ..base.clone() }).is_err());
+        assert!(validate(Personalization {
+            assistant_name: "x".repeat(25),
+            ..base.clone()
+        })
+        .is_err());
+        assert!(validate(Personalization {
+            assistant_name: "Bad<script>".into(),
+            ..base.clone()
+        })
+        .is_err());
         // Older saved settings without the field still load with the default.
-        let old: Personalization = serde_json::from_str(r#"{"userName":"Ali","workspaceTitle":"Lab","accent":"classic","defaultMode":"world"}"#).unwrap();
+        let old: Personalization = serde_json::from_str(
+            r#"{"userName":"Ali","workspaceTitle":"Lab","accent":"classic","defaultMode":"world"}"#,
+        )
+        .unwrap();
         assert_eq!(old.assistant_name, "Sharee");
     }
 }
