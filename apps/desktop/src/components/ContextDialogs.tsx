@@ -14,6 +14,7 @@ import {
   type ContextNotice,
 } from "../lib/contextTools";
 import { inDesktop, ipc, type BrainStatus, type Capability, type FoundFile, type PermissionsView } from "../lib/ipc";
+import { ai } from "../lib/assistant";
 
 const ContextSheet = lazy(() => import("./ContextSheet").then((m) => ({ default: m.ContextSheet })));
 const SearchSheet = lazy(() => import("./ContextSheet").then((m) => ({ default: m.SearchSheet })));
@@ -213,8 +214,8 @@ export function ContextTrigger({
         disabled={reading !== null}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
-        title={reading ? "Reading…" : "Give Sharee something to look at"}
-        aria-label={reading ? "Reading what you chose" : "Give Sharee something to look at"}
+        title={reading ? "Reading…" : `Give ${ai()} something to look at`}
+        aria-label={reading ? "Reading what you chose" : `Give ${ai()} something to look at`}
       >
         <Icon name="crosshair" size={iconSize} />
       </button>

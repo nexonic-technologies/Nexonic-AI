@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inDesktop, ipc, type ListenEvent, type ListenStatus } from "./ipc";
+import { ai } from "./assistant";
 
 export type ListenPhase = "idle" | "starting" | "listening" | "finishing";
 
@@ -47,7 +48,7 @@ export function useListening(opts: {
   const refresh = useCallback(async () => {
     const s: ListenStatus | null = inDesktop()
       ? await ipc.listenStatus().catch(() => null)
-      : { available: false, reason: "Talking to Sharee works in the desktop app.", speech: "", microphone: "", locales: [], preferred: [] };
+      : { available: false, reason: `Talking to ${ai()} works in the desktop app.`, speech: "", microphone: "", locales: [], preferred: [] };
     setStatus(s);
     return s;
   }, []);
@@ -73,7 +74,7 @@ export function useListening(opts: {
     if (active.current) return;
     setError(null);
     if (!inDesktop()) {
-      setError("Talking to Sharee works in the desktop app.");
+      setError(`Talking to ${ai()} works in the desktop app.`);
       return;
     }
     const s = status ?? (await refresh());

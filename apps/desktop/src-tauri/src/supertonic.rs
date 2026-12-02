@@ -32,7 +32,7 @@ const ESTIMATED_TOTAL_BYTES: u64 = 401_000_000;
 
 /// Preset Supertonic 3 voices ordered with Sharee (`M4`) default first.
 pub const PRESET_VOICES: &[(&str, &str)] = &[
-    ("M4", "Sharee · young, calm & gentle"),
+    ("M4", "Default · young, calm & gentle (M4)"),
     ("M3", "Warm & poised (M3)"),
     ("M1", "Clear & balanced (M1)"),
     ("M5", "Relaxed & soft (M5)"),

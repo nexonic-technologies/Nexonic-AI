@@ -1,5 +1,11 @@
 # Release Notes
 
+## Unreleased
+
+### Your assistant, your name (M54)
+- **Rename your assistant:** Settings → Workspace & profile → Assistant name. Sharee is the default; pick any name and your assistant answers to it, introduces itself with it, and every screen, reminder and the floating Ambient window use it.
+- **Real brain, documented:** the Master Plan now spells out how the assistant perceives, remembers, thinks, decides and acts, with no demo data anywhere.
+
 ## v0.2.0 — Meet Sharee (2 December 2026)
 
 Sharee is now the one and only Nexonic AI assistant, with a redesigned, interactive interface in the Nexonic Technologies brand. macOS (Apple Silicon) build.

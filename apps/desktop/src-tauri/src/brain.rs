@@ -72,6 +72,18 @@ pub fn build_messages(
     max_chars: usize,
     remembered: Option<&str>,
 ) -> Result<Vec<Message>, String> {
+    build_messages_as(agent, agent, history, max_chars, remembered)
+}
+
+/// Like [`build_messages`], with the assistant introducing itself by the
+/// user's chosen `name` (the persona is the same; only the name changes).
+pub fn build_messages_as(
+    agent: &str,
+    name: &str,
+    history: &[Message],
+    max_chars: usize,
+    remembered: Option<&str>,
+) -> Result<Vec<Message>, String> {
     let mut kept: Vec<Message> = Vec::new();
     let mut used = 0;
     for m in history.iter().rev() {
@@ -92,6 +104,9 @@ pub fn build_messages(
         return Err("the last message must come from the user".into());
     }
     let mut system = persona(agent)?.to_string();
+    if name != agent && !name.trim().is_empty() {
+        system = system.replace(agent, name.trim());
+    }
     if let Some(r) = remembered {
         system.push_str(r);
     }
@@ -718,7 +733,8 @@ fn try_brain(
     send: &mut dyn FnMut(&str),
 ) -> Result<String, BrainError> {
     if id == LOCAL {
-        let messages = without_pictures(build_messages(agent, history, 6_000, section)?);
+        let name = crate::personalize::assistant_name(state);
+        let messages = without_pictures(build_messages_as(agent, &name, history, 6_000, section)?);
         let _ = on_event.send(ReplyEvent::Start {
             brain: format!("{} · on this Mac", BUNDLED_MODEL.name),
             remembered,
@@ -736,7 +752,8 @@ fn try_brain(
         )
         .into());
     }
-    let mut messages = build_messages(agent, history, 24_000, section)?;
+    let name = crate::personalize::assistant_name(state);
+    let mut messages = build_messages_as(agent, &name, history, 24_000, section)?;
     let pictures = messages.iter().any(|m| !m.images.is_empty());
     if pictures && p.id != "openrouter" && !accepts_images(p.id, &model) {
         messages = without_pictures(messages);
@@ -1124,5 +1141,8 @@ mod tests {
     #[test]
     fn history_must_end_with_user() {
         assert!(build_messages("Sharee", &[m(Role::Assistant, "hi")], 1000, None).is_err());
+        let named = build_messages_as("Sharee", "Nova", &[m(Role::User, "hi")], 1000, None).unwrap();
+        assert!(named[0].content.starts_with("You are Nova,"));
+        assert!(!named[0].content.contains("Sharee"));
     }
 }

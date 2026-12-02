@@ -3,9 +3,10 @@ import { Icon } from "./Icon";
 import { engineVoiceFor, type Agent, type VoiceEngine, type VoicePrefs } from "../lib/voice";
 import { pickLocale } from "../lib/listen";
 import { ipc, type ListenStatus, type LocalVoiceProgress, type VoiceOption, type VoiceStatus } from "../lib/ipc";
+import { ai } from "../lib/assistant";
 
 const LOCAL_FALLBACK_VOICES: VoiceOption[] = [
-  { id: "M4", label: "Sharee · young, calm & gentle" },
+  { id: "M4", label: "Default · young, calm & gentle (M4)" },
   { id: "M3", label: "Warm & poised (M3)" },
   { id: "M1", label: "Clear & balanced (M1)" },
   { id: "M5", label: "Relaxed & soft (M5)" },
@@ -90,7 +91,7 @@ export function VoiceSettings({
           <Icon name="wave" size={22} />
           <div>
             <h3>Voice</h3>
-            <small>How Sharee sounds, and how it hears you</small>
+            <small>How {ai()} sounds, and how it hears you</small>
           </div>
           <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
         </header>
@@ -166,8 +167,8 @@ export function VoiceSettings({
                   {prefs.engine === id && !st?.available && !downloading && (
                     <small className="warn">
                       {isLocal
-                        ? "Download the compact voice pack once (~404 MB) to hear Sharee offline."
-                        : "Until a key is saved, Sharee answers in text only."}
+                        ? `Download the compact voice pack once (~404 MB) to hear ${ai()} offline.`
+                        : `Until a key is saved, ${ai()} answers in text only.`}
                     </small>
                   )}
                 </div>
@@ -210,7 +211,7 @@ export function VoiceSettings({
         <small className="muted">
           {prefs.engine === "local"
             ? "Everything runs offline on your CPU across Windows and macOS (~560 MB peak RAM). Zero reply text leaves your device."
-            : `Only the text of each reply is sent to ${prefs.engine === "openai" ? "OpenAI" : "ElevenLabs"}, which charges for it on your account. The key stays in your Keychain. Without internet, a key or credits, Sharee answers in text only.`}
+            : `Only the text of each reply is sent to ${prefs.engine === "openai" ? "OpenAI" : "ElevenLabs"}, which charges for it on your account. The key stays in your Keychain. Without internet, a key or credits, ${ai()} answers in text only.`}
         </small>
 
         <h4 className="intel-h">Listening</h4>
@@ -252,7 +253,7 @@ export function VoiceSettings({
             </small>
           </>
         )}
-        <p className="muted intel-foot">While Sharee speaks, the orb and stage waveform pulse in real time with each word.</p>
+        <p className="muted intel-foot">While {ai()} speaks, the orb and stage waveform pulse in real time with each word.</p>
       </div>
     </div>
   );

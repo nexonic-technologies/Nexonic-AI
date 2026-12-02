@@ -169,7 +169,7 @@ fn mic_allowed(state: &AppState) -> Result<(), String> {
             Err("Emergency stop is on. Resume in Awareness & System to use the microphone.".into())
         }
         Decision::Denied(_) => {
-            Err("Microphone is off. Turn it on in Awareness & System to talk to Sharee.".into())
+            Err("Microphone is off. Turn it on in Awareness & System to talk to your assistant.".into())
         }
     }
 }
@@ -177,7 +177,7 @@ fn mic_allowed(state: &AppState) -> Result<(), String> {
 #[tauri::command]
 pub async fn listen_status(app: AppHandle) -> ListenStatus {
     if !cfg!(target_os = "macos") {
-        return unavailable("Talking to Sharee needs macOS.");
+        return unavailable("Talking by voice needs macOS.");
     }
     let Some(helper) = helper_path(&app) else {
         return unavailable(

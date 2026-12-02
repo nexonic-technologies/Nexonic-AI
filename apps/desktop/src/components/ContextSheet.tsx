@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Icon, type IconName } from "./Icon";
 import type { FoundFile } from "../lib/ipc";
+import { ai } from "../lib/assistant";
 
 /** Something the user is about to hand to Sharee. */
 export interface PendingContext {
@@ -78,14 +79,14 @@ export function ContextSheet({
         )}
         <p className={cloud ? "screen-note warn" : "screen-note"}>
           {cloud
-            ? `Sharee uses ${brain}: the text above${sendPicture ? " and the picture" : ""} will be sent to ${brain}.${ctx.preview && !sendPicture ? " The picture is not sent." : ""}`
-            : `Sharee uses ${brain}: the text stays on this Mac.${ctx.preview ? " The picture is not sent anywhere." : ""}`}
+            ? `${ai()} uses ${brain}: the text above${sendPicture ? " and the picture" : ""} will be sent to ${brain}.${ctx.preview && !sendPicture ? " The picture is not sent." : ""}`
+            : `${ai()} uses ${brain}: the text stays on this Mac.${ctx.preview ? " The picture is not sent anywhere." : ""}`}
           {ctx.preview && !pictures && cloud ? ` ${brain} reads text only; choose a brain that sees pictures (e.g. GPT-4o, Claude, or a free OpenRouter vision model) to send pictures.` : ""}
         </p>
         <div className="screen-actions">
           <button className="ghost" onClick={onClose}>Cancel</button>
           <button className="secondary" onClick={ask} disabled={!text.trim() && !sendPicture}>
-            {cloud ? `Send to ${brain}` : "Ask Sharee"}
+            {cloud ? `Send to ${brain}` : `Ask ${ai()}`}
           </button>
         </div>
       </div>

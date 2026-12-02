@@ -13,6 +13,8 @@ import { useListening } from "./lib/listen";
 import { usePersisted } from "./lib/store";
 import { DEFAULT_VOICE_PREFS, useSpeaker, withDefaults, type VoicePrefs } from "./lib/voice";
 import "./styles/ambient.css";
+import { ai, setAssistantName } from "./lib/assistant";
+import type { Personalization } from "./lib/ipc";
 
 const QUICK_TOOLS: { id: "look" | "selection" | "file" | "website"; icon: "screen" | "apps" | "file" | "world"; label: string }[] = [
   { id: "look", icon: "screen", label: "Screen" },
@@ -22,6 +24,20 @@ const QUICK_TOOLS: { id: "look" | "selection" | "file" | "website"; icon: "scree
 ];
 
 export function Ambient() {
+  // The assistant's chosen name, kept in step with the main window.
+  const [, setNameTick] = useState(0);
+  useEffect(() => {
+    if (!inDesktop()) return;
+    let alive = true;
+    let unlisten: (() => void) | undefined;
+    const apply = (p: Personalization | null | undefined) => { if (alive && p && setAssistantName(p.assistantName)) setNameTick((n) => n + 1); };
+    void ipc.personalizationGet().then(apply).catch(() => {});
+    void import("@tauri-apps/api/event").then(async ({ listen }) => {
+      const u = await listen<Personalization>("personalization-changed", (e) => apply(e.payload));
+      if (alive) unlisten = u; else u();
+    });
+    return () => { alive = false; unlisten?.(); };
+  }, []);
   const [theme] = usePersisted<"dark" | "light">("theme", "dark");
   const [stored] = usePersisted<VoicePrefs>("voice", DEFAULT_VOICE_PREFS);
   const prefs = useMemo(() => withDefaults(stored), [stored]);
@@ -158,8 +174,8 @@ export function Ambient() {
           <Icon name="spark" size={16} />
         </div>
         <div className="amb-title" data-tauri-drag-region>
-          <b>Sharee</b>
-          <small>{who ? (convo.speaking ? "Sharee is answering…" : "Sharee is thinking…") : brain?.ready ? "Ask Sharee anything · Esc hides" : "No brain chosen yet"}</small>
+          <b>{ai()}</b>
+          <small>{who ? (convo.speaking ? `${ai()} is answering…` : `${ai()} is thinking…`) : brain?.ready ? `Ask ${ai()} anything · Esc hides` : "No brain chosen yet"}</small>
         </div>
         {!convo.busy && convo.turns.length > 0 && (
           <button type="button" className="ghost amb-clear" onClick={convo.clear}>Clear</button>
@@ -171,8 +187,8 @@ export function Ambient() {
       <ul className="amb-chat" aria-live="polite">
         {convo.turns.length === 0 && (
           <li className="amb-empty">
-            <p>Hi, I'm Sharee — right here while you work.</p>
-            <small>{inDesktop() ? "Ask Sharee anything, or share your screen, selection, file, or website." : "Full desktop tools activate in the Mac app."}</small>
+            <p>Hi, I'm {ai()} — right here while you work.</p>
+            <small>{inDesktop() ? `Ask ${ai()} anything, or share your screen, selection, file, or website.` : "Full desktop tools activate in the Mac app."}</small>
             <div className="amb-quick" role="group" aria-label="Quick context tools">
               {QUICK_TOOLS.map((tool) => (
                 <button key={tool.id} type="button" className="amb-pill" onClick={() => context.pickMenu(tool.id)}>
@@ -215,7 +231,7 @@ export function Ambient() {
         <button type="button" className={`icon-btn mic ${hearing ? "on" : ""}`} aria-pressed={hearing}
           aria-label={hearing ? "Stop listening" : "Talk"} title={hearing ? "Stop listening" : "Talk"} onClick={talk}
           style={{ ["--lvl" as string]: level.toFixed(2) }}><Icon name="mic" size={14} /></button>
-        <textarea ref={input} rows={1} value={draft} placeholder={hearing ? "Listening…" : "Ask Sharee…"} aria-label="Message"
+        <textarea ref={input} rows={1} value={draft} placeholder={hearing ? "Listening…" : `Ask ${ai()}…`} aria-label="Message"
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
         {convo.busy || speaker.talking

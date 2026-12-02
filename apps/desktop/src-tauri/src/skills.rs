@@ -290,7 +290,7 @@ pub fn create_skill_in_mem(
     now: u64,
 ) -> Result<SkillsState, String> {
     let agent = normalize_agent(agent)
-        .ok_or_else(|| "Only Sharee can own skills in Nexonic AI.".to_string())?;
+        .ok_or_else(|| "Skills belong to your assistant in Nexonic AI.".to_string())?;
     let name = clean_text(name);
     let steps = clean_text(steps);
     if !(3..=60).contains(&name.chars().count()) {

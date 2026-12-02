@@ -4,14 +4,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ipc, type MemoryView } from "../lib/ipc";
 import { Icon } from "./Icon";
+import { ai } from "../lib/assistant";
 
 type Area = "all" | "collective" | "sharee";
 const AREAS: { id: Area; label: string }[] = [
   { id: "all", label: "All" },
   { id: "collective", label: "Shared" },
-  { id: "sharee", label: "Sharee" },
+  { id: "sharee", get label() { return ai(); } },
 ];
-const AREA_LABEL: Record<string, string> = { collective: "Shared", sharee: "Sharee" };
+const AREA_LABEL: Record<string, string> = { collective: "Shared", get sharee() { return ai(); } };
 const KIND_LABEL: Record<string, string> = {
   episodic: "Conversation",
   semantic: "Fact",
@@ -90,7 +91,7 @@ export function MemoryReview({ onClose, onChanged }: { onClose: () => void; onCh
           <Icon name="memory" size={22} />
           <div>
             <h3>Memory</h3>
-            <small>What Sharee remembers · encrypted on this Mac</small>
+            <small>What {ai()} remembers · encrypted on this Mac</small>
           </div>
           <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
         </header>
@@ -148,7 +149,7 @@ export function MemoryReview({ onClose, onChanged }: { onClose: () => void; onCh
             ))}
           </ul>
         )}
-        <p className="muted intel-foot">{desktop ? `${items.length} shown. ` : ""}Shared memories stay separate from Sharee's private domain. Edits replace the text; deleting removes it and everything derived from it.</p>
+        <p className="muted intel-foot">{desktop ? `${items.length} shown. ` : ""}Shared memories stay separate from {ai()}'s private domain. Edits replace the text; deleting removes it and everything derived from it.</p>
       </div>
     </div>
   );

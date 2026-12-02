@@ -232,7 +232,7 @@ fn parse_routine_line(raw: &str) -> Option<(String, String, RoutineProposal)> {
         _ => "Every week",
     };
     let kind_label = if kind == "ask" {
-        "Ask Sharee"
+        "Ask your assistant"
     } else {
         "Reminder"
     };
@@ -289,7 +289,7 @@ fn parse_style_line(raw: &str) -> Option<(String, String, StyleProposal)> {
     if summary.is_empty() {
         return None;
     }
-    let title = "Adjust Sharee's style".to_string();
+    let title = "Adjust your assistant's style".to_string();
     let detail = summary.join(" · ");
     Some((
         title,
