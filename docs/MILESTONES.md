@@ -36,6 +36,7 @@ Roadmap and completed milestones for Nexonic AI (`Sharee` single-agent architect
 ## Phase H — Release on every desktop
 - **M57 — Windows & Linux builds:** cross-platform secret storage (Keychain / Credential Manager / Secret Service via `keyring`), per-OS opening of links, files and folders, CI builds of the Windows installer (NSIS, MSI) and Linux packages (deb, AppImage) attached to every release.
 - **M58 — Signed auto-update:** `tauri-plugin-updater` on macOS, Windows and Linux; releases publish signed update packages and `latest.json`; the app checks shortly after launch and every 6 hours, shows an "Update now / Later" prompt with release notes and install progress, and offers **Check for Updates…** in the menu-bar/tray menu and in About.
+- **M59 — On-device brain everywhere:** llama.cpp built on every OS (Metal on Apple Silicon, CPU on Windows and Linux); Windows/Linux download the pinned Qwen3.5 2B on demand (size + SHA-256 verified, progress shown, damaged copies replaced) from the Intelligence panel.
 
 ## Next phases (see [MASTER_PLAN.md](MASTER_PLAN.md))
 - **Phase H — Mac release first (now):** real-hardware pass on MacBook Pro M5, signed/notarized DMG, auto-update, baselines.

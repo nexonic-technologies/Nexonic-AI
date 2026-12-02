@@ -1,5 +1,10 @@
 # Release Notes
 
+## Unreleased
+
+### An offline brain on every computer (M59)
+- **Windows and Linux can think offline too:** open Intelligence and choose **Download** to get the on-device model once (1.3 GB, checked against its published fingerprint). After that your assistant works with no internet and no API key, and nothing leaves your computer.
+
 ## v0.3.0 — Every desktop, always up to date (2 December 2026)
 
 Nexonic AI now runs on **macOS, Windows and Linux** and keeps itself up to date. Your assistant can have any name you like.
