@@ -199,6 +199,9 @@ jobs:
           gh run download "${{ github.run_id }}" -n nexonic-ai-macos-arm64 -D dist
           gh run download "${{ github.run_id }}" -n nexonic-ai-windows-x64 -D dist
           gh run download "${{ github.run_id }}" -n nexonic-ai-linux-x64 -D dist
+          # The Mac artifact keeps its dmg/ and macos/ folders: flatten everything into dist/.
+          find dist -mindepth 2 -type f -exec mv -t dist {} +
+          find dist -mindepth 1 -type d -empty -delete
           ls -la dist
           (cd dist && shasum -a 256 -c SHA256SUMS.txt && sha256sum -c SHA256SUMS-Windows.txt && sha256sum -c SHA256SUMS-Linux.txt)
       # Space-free asset names, one checksum file for everything, and the
