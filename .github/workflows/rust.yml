@@ -1,8 +1,9 @@
 name: Rust
 
+# Branches are checked through their pull request (see desktop.yml).
 on:
   push:
-    branches: ["**"]
+    branches: [main]
     paths: ["crates/**", "apps/desktop/src-tauri/**", "Cargo.toml", "Cargo.lock", ".github/workflows/rust.yml"]
   pull_request:
 
