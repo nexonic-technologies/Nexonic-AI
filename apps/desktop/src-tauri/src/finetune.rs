@@ -84,6 +84,7 @@ pub struct FineTuneStatus {
 }
 
 /// Optional tuned model or LoRA adapter loaded by `brain::local_reply`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct ModelOverride {
     pub tuned_model: Option<PathBuf>,
     pub lora_adapter: Option<PathBuf>,
@@ -286,6 +287,7 @@ pub fn validate_adapter_path(raw: &str, home: &Path) -> Result<PathBuf, String> 
 }
 
 /// Active fine-tuned GGUF or LoRA adapter resolved during local model startup.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn active_override(app: &AppHandle) -> ModelOverride {
     let state = app.state::<AppState>();
     let meta = state

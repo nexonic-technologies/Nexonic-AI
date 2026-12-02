@@ -177,7 +177,10 @@ pub fn computer_open(
         "Computer automation",
     )?;
     if !cfg!(target_os = "macos") && kind == "app" {
-        return Err("Opening apps by name works on macOS for now; links, files and folders work here.".into());
+        return Err(
+            "Opening apps by name works on macOS for now; links, files and folders work here."
+                .into(),
+        );
     }
     let home = home_dir()?;
     open_with_dirs(&kind, &target, &home, &app_dirs())
