@@ -46,5 +46,5 @@ apps/desktop/src-tauri/gen/
 TEAM-NOTES.md
 __pycache__/
 
-# Built helpers (scripts/build-listen.sh)
+# Built helpers (scripts/build-helpers.sh)
 apps/desktop/src-tauri/helpers/
