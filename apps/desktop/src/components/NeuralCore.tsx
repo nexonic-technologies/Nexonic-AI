@@ -123,6 +123,9 @@ export function NeuralCore({
       uMorph: { value: 0 },
       uDim: { value: 0 },
       uVoice: { value: 0 },
+      // Tethers between the orb and the ring: the ring's world matrix and the orb's live scale.
+      uRig: { value: new THREE.Matrix4() },
+      uOrb: { value: 1 },
       uVoiceMix: { value: new THREE.Vector3(0, 0, 0) },
     };
 
@@ -365,7 +368,7 @@ export function NeuralCore({
     // ---------- Orb: a dotted sphere in the middle (rings of dots, depth-shaded) ----------
     // Sits upright in its own group (not the tumbling ring) and changes shape
     // with Sharee's real state; folds into a cube while an action awaits approval.
-    const ORB = 0.94; // orb radius, well inside the ring's hole (R - r = 1.16)
+    const ORB = 0.8; // orb radius, well inside the ring's hole (R - r = 1.16)
     const rings = B.nucleus;
     const dirs: number[] = [];
     const cube: number[] = [];
@@ -457,6 +460,75 @@ export function NeuralCore({
           gl_FragColor = vec4(col * g, g);
         }`,
     });
+    // ---------- Tethers: synapse filaments from the orb to the ring's inner rim ----------
+    // One body: each filament starts on the orb and ends on the (tilting) ring at
+    // the same angle, in the ring's colour there. Signals run outward while
+    // Sharee thinks or speaks and inward while you talk; every heartbeat flashes
+    // them; filaments near the cursor light up.
+    const TETHERS = Math.round(rings * 2.5);
+    const SEG = 14;
+    const tCount = TETHERS * SEG * 2;
+    const tT = new Float32Array(tCount);
+    const tAng = new Float32Array(tCount);
+    const tSeed = new Float32Array(tCount);
+    for (let k = 0, o = 0; k < TETHERS; k++) {
+      const ang = (Math.PI * 2 * (k + Math.random() * 0.35)) / TETHERS;
+      const seed = Math.random();
+      for (let sgm = 0; sgm < SEG; sgm++) {
+        for (const e of [0, 1]) {
+          tT[o] = (sgm + e) / SEG; tAng[o] = ang; tSeed[o] = seed; o++;
+        }
+      }
+    }
+    const tethGeo = new THREE.BufferGeometry();
+    tethGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(tCount * 3), 3));
+    tethGeo.setAttribute("aT", new THREE.BufferAttribute(tT, 1));
+    tethGeo.setAttribute("aAng", new THREE.BufferAttribute(tAng, 1));
+    tethGeo.setAttribute("aTSeed", new THREE.BufferAttribute(tSeed, 1));
+    const tethMat = new THREE.ShaderMaterial({
+      uniforms: shared,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: /* glsl */ `
+        ${bandGLSL}
+        uniform mat4 uRig;
+        uniform float uOrb, uHeart, uThink, uSpeak, uListen, uWork;
+        attribute float aT, aAng, aTSeed;
+        varying vec3 vCol; varying float vA;
+        void main(){
+          vec2 dir = vec2(cos(aAng), sin(aAng));
+          vec3 a = vec3(dir * ${ORB.toFixed(2)} * uOrb * 1.03, 0.0);
+          vec3 b = (uRig * vec4(dir * ${(R - r * 0.55).toFixed(3)}, 0.0, 1.0)).xyz;
+          // a gentle swirl so the filaments read as living fibres, not spokes
+          float sw = 0.22 * sin(uTime * 0.55 + aTSeed * 6.2831) + 0.12 * uThink * sin(uTime * 2.1 + aAng * 3.0);
+          vec3 c = mix(a, b, 0.5) + vec3(-dir.y, dir.x, 0.0) * sw;
+          float t = aT;
+          vec3 p = mix(mix(a, c, t), mix(c, b, t), t);
+          float g;
+          p += field(p, g) * 0.6;
+          // signals: outward while thinking/speaking, inward while you talk
+          float speed = 0.28 + uActivity * 0.5 + uThink * 0.35 + uSpeak * 0.3;
+          float tt = mix(aT, 1.0 - aT, uListen);
+          float ph = fract(uTime * speed + aTSeed);
+          float sig = exp(-pow((tt - ph) / 0.11, 2.0));
+          float energy = 0.18 + uActivity * 0.5 + uThink * 0.45 + uSpeak * 0.5 + uListen * 0.5 + uWork * 0.4 + uHeart * 0.9 + uFocusK * 0.4;
+          // the cursor lights the filaments nearest it
+          float pa = atan(uPtr.y, uPtr.x);
+          float near = uPtrK * exp(-pow(wrapd(aAng, pa) / 0.45, 2.0));
+          float ends = smoothstep(0.0, 0.08, aT) * smoothstep(1.0, 0.9, aT);
+          vA = ends * (0.2 + 0.2 * energy + sig * (0.45 + 0.9 * energy) + near * (0.45 + sig * 0.6) + g * 0.6);
+          vCol = tint(bands(aAng), aAng) * (1.0 + sig * 0.8 + near * 0.6);
+          gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        varying vec3 vCol; varying float vA;
+        void main(){ gl_FragColor = vec4(vCol * vA, vA); }`,
+    });
+    const tethers = new THREE.LineSegments(tethGeo, tethMat);
+    tethers.frustumCulled = false;
+    scene.add(tethers);
+
     const glow = new THREE.Mesh(glowGeo, glowMat);
     glow.position.z = -0.6;
     scene.add(glow);
@@ -670,8 +742,18 @@ export function NeuralCore({
       rig.scale.setScalar(1 + heart * 0.025);
       // orb: upright, turning on its own axis (faster while thinking), leaning with the cursor and drag
       orbSpin += dt * (0.32 + shared.uThink.value * 0.6 + shared.uWork.value * 0.4) * (reduced ? 0.2 : 1);
-      orb.rotation.set(-0.18 + lean.y * 0.12 + spin.x * 0.6, orbSpin + lean.x * 0.2 + spin.y * 0.6, Math.sin(t * 0.2) * 0.04);
-      orb.scale.setScalar(1 + heart * 0.07);
+      // integrated with the ring: it tilts with it and turns to look at the cursor
+      orbSpin += dt * shared.uPtrK.value * 0.5 * (reduced ? 0.2 : 1);
+      orb.rotation.set(
+        -0.18 + (rig.rotation.x + 0.32) * 0.55 + lean.y * 0.4 + spin.x * 0.6,
+        orbSpin + (rig.rotation.y - 0.18) * 0.55 + lean.x * 0.5 + spin.y * 0.6,
+        Math.sin(t * 0.2) * 0.04,
+      );
+      const orbScale = 1 + heart * 0.07 + shared.uPtrK.value * 0.025;
+      orb.scale.setScalar(orbScale);
+      shared.uOrb.value = orbScale;
+      rig.updateMatrixWorld();
+      shared.uRig.value.copy(rig.matrixWorld);
       glow.scale.setScalar(1 + heart * 0.12);
       renderer.render(scene, camera);
     };
@@ -688,8 +770,8 @@ export function NeuralCore({
       window.removeEventListener("pointercancel", onUp);
       document.documentElement.removeEventListener("pointerleave", onLeave);
       document.removeEventListener("visibilitychange", onVis);
-      [lineGeo, spikeGeo, dustGeo, orbGeo, glowGeo].forEach((g) => g.dispose());
-      [lineMat, spikeMat, dustMat, orbMat, glowMat].forEach((m) => m.dispose());
+      [lineGeo, spikeGeo, dustGeo, orbGeo, glowGeo, tethGeo].forEach((g) => g.dispose());
+      [lineMat, spikeMat, dustMat, orbMat, glowMat, tethMat].forEach((m) => m.dispose());
       renderer.dispose();
       renderer.domElement.remove();
     };
