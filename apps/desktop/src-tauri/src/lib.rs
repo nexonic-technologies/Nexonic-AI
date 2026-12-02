@@ -7,6 +7,7 @@
 mod ambient;
 mod background;
 mod brain;
+mod brain_download;
 mod computer;
 mod context;
 mod custom;
@@ -822,6 +823,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updater::Pending::default())
+        .manage(brain_download::DownloadFlag::default())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
@@ -960,7 +962,8 @@ pub fn run() {
             licensing::licensing_export_bundle,
             hardening::hardening_status,
             updater::update_offer,
-            updater::update_install
+            updater::update_install,
+            brain_download::brain_download_local
         ])
         .build(tauri::generate_context!())
         .expect("error while building Nexonic AI")

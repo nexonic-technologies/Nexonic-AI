@@ -24,11 +24,9 @@ const LOCAL: &str = "local";
 
 pub struct BrainState {
     stop: Arc<StopFlag>,
-    #[cfg(target_os = "macos")]
     engine: Mutex<Option<nexonic_model_router::local::LocalEngine>>,
     /// The embedding model for recall by meaning; an error is kept so a
     /// broken model is not reloaded on every reply.
-    #[cfg(target_os = "macos")]
     embedder: Mutex<Option<Result<nexonic_model_router::embed::Embedder, String>>>,
     /// Serialises active Core turns so replies stay strictly ordered.
     busy: Mutex<()>,
@@ -38,9 +36,7 @@ impl Default for BrainState {
     fn default() -> Self {
         Self {
             stop: Arc::new(StopFlag::default()),
-            #[cfg(target_os = "macos")]
             engine: Mutex::new(None),
-            #[cfg(target_os = "macos")]
             embedder: Mutex::new(None),
             busy: Mutex::new(()),
         }
@@ -145,12 +141,9 @@ pub(crate) fn find_model(app: &AppHandle) -> Option<PathBuf> {
 }
 
 pub(crate) fn reload_local(brain: &BrainState) {
-    #[cfg(target_os = "macos")]
     if let Ok(mut slot) = brain.engine.lock() {
         *slot = None;
     }
-    #[cfg(not(target_os = "macos"))]
-    let _ = brain;
 }
 
 fn find_embed_model(app: &AppHandle) -> Option<PathBuf> {
@@ -168,13 +161,11 @@ fn find_embed_model(app: &AppHandle) -> Option<PathBuf> {
 }
 
 /// Memories embedded at most per reply (the rest follow on later replies).
-#[cfg(target_os = "macos")]
 const EMBED_PER_REPLY: usize = 16;
 
 /// Closeness in meaning between the user's message and every memory `agent`
 /// may read. Memories without a vector are embedded once and the vector is
 /// stored encrypted next to them. Empty when the model is unavailable.
-#[cfg(target_os = "macos")]
 fn similar(
     app: &AppHandle,
     state: &AppState,
@@ -235,17 +226,6 @@ fn similar(
         out.insert(id, cosine(&q, &v));
     }
     out
-}
-
-#[cfg(not(target_os = "macos"))]
-fn similar(
-    _app: &AppHandle,
-    _state: &AppState,
-    _brain: &BrainState,
-    _agent: nexonic_memory_engine::AgentId,
-    _query: &str,
-) -> crate::recall::Similar {
-    crate::recall::Similar::new()
 }
 
 fn kv(state: &AppState, key: &str) -> Option<String> {
@@ -309,20 +289,15 @@ pub struct BrainStatus {
     pub pictures: bool,
 }
 
-fn status(app: &AppHandle, state: &AppState, brain: &BrainState) -> BrainStatus {
+pub(crate) fn status(app: &AppHandle, state: &AppState, brain: &BrainState) -> BrainStatus {
     let installed = find_model(app).is_some();
-    let supported = cfg!(all(target_os = "macos", target_arch = "aarch64"));
-    #[cfg(target_os = "macos")]
+    // llama.cpp runs everywhere: Metal on Apple Silicon, CPU on Windows and Linux.
+    let supported = true;
     let (loaded, ctx) = brain
         .engine
         .lock()
         .map(|e| (e.is_some(), e.as_ref().map(|e| e.context_tokens())))
         .unwrap_or((false, None));
-    #[cfg(not(target_os = "macos"))]
-    let (loaded, ctx) = {
-        let _ = brain;
-        (false, None)
-    };
     let providers: Vec<ProviderView> = PROVIDERS
         .iter()
         .map(|p| ProviderView {
@@ -963,7 +938,6 @@ pub fn is_free_openrouter_model(model: &str) -> bool {
     model == "openrouter/free" || model.ends_with(":free")
 }
 
-#[cfg(target_os = "macos")]
 fn local_reply(
     app: &AppHandle,
     brain: &BrainState,
@@ -995,19 +969,6 @@ fn local_reply(
     }
     let engine = slot.as_ref().expect("engine was just loaded");
     engine.chat(messages, opts, Arc::clone(&brain.stop), send)
-}
-
-#[cfg(not(target_os = "macos"))]
-fn local_reply(
-    _app: &AppHandle,
-    _brain: &BrainState,
-    _messages: Vec<Message>,
-    _opts: GenOptions,
-    _send: &mut dyn FnMut(&str),
-) -> Result<String, RouterError> {
-    Err(RouterError::LocalUnavailable(
-        "the on-device model runs on Apple Silicon Macs".into(),
-    ))
 }
 
 #[cfg(test)]
