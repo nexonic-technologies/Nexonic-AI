@@ -32,16 +32,16 @@ const ESTIMATED_TOTAL_BYTES: u64 = 401_000_000;
 
 /// Preset Supertonic 3 voices ordered with Core (`M4`) default first.
 pub const PRESET_VOICES: &[(&str, &str)] = &[
-    ("M4", "Armaan · young, calm & gentle"),
-    ("M3", "Zain · warm & poised"),
-    ("M1", "Rayan · clear & balanced"),
-    ("M5", "Ayan · relaxed & soft"),
-    ("M2", "Omar · steady baritone"),
-    ("F1", "Noor · young, soft & gentle"),
-    ("F3", "Alya · warm & graceful"),
-    ("F4", "Zara · bright & warm"),
-    ("F2", "Hana · light & calm"),
-    ("F5", "Maya · poised & gentle"),
+    ("M4", "Core · young, calm & gentle"),
+    ("M3", "Warm & poised (M3)"),
+    ("M1", "Clear & balanced (M1)"),
+    ("M5", "Relaxed & soft (M5)"),
+    ("M2", "Steady baritone (M2)"),
+    ("F1", "Soft & gentle (F1)"),
+    ("F3", "Warm & graceful (F3)"),
+    ("F4", "Bright & warm (F4)"),
+    ("F2", "Light & calm (F2)"),
+    ("F5", "Poised & gentle (F5)"),
 ];
 
 pub const DEFAULT_CORE_VOICE: &str = "M4";

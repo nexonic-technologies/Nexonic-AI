@@ -5,7 +5,7 @@
 //! on-device engine, synthesis happens completely locally on Windows and macOS
 //! with ~560 MB peak RAM and zero network calls once weights (~404 MB) are present.
 //!
-//! The interface plays the audio, so the waveform and the talking clip follow
+//! The interface plays the audio, so Core's acoustic envelope and orb energy follow
 //! the real sound.
 
 use std::sync::atomic::Ordering;

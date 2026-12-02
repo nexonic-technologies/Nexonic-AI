@@ -458,7 +458,7 @@ export const ipc = {
   /** Menu-bar running and Open at login (background reminders). */
   backgroundSettings: () => call<BackgroundSettings>("background_settings"),
   backgroundSet: (p: { keepRunning?: boolean; openAtLogin?: boolean }) => call<BackgroundSettings>("background_set", p),
-  /** M41: Local workspace & companion personalization stored in encrypted SQLite. */
+  /** M41: Local workspace & Core personalization stored in encrypted SQLite. */
   personalizationGet: () => call<Personalization>("personalization_get"),
   personalizationSave: (settings: Personalization) => call<Personalization>("personalization_save", { settings }),
   personalizationReset: () => call<Personalization>("personalization_reset"),

@@ -1,4 +1,4 @@
-//! M41: Workspace and companion personalization.
+//! M41: Workspace and Core personalization.
 //!
 //! Stores the user's preferred name (how Core addresses them), custom
 //! workspace title, colour palette preset (`classic`, `aurora`, `cobalt`, `violet`),
