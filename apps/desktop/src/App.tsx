@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { presenceLabel, type MotionLevel, type PresenceState, type Theme } from "@nexonic/design-system";
+import { type MotionLevel, type PresenceState, type Theme } from "@nexonic/design-system";
 import { Icon, type IconName } from "./components/Icon";
 import { NeuralCore, NODE_COLORS } from "./components/NeuralCore";
 import { DataLinks } from "./components/DataLinks";
@@ -189,14 +189,13 @@ export function App() {
   // One note above the message bar, with an optional action (turn a permission on, open a setting).
   const [notice, setNotice] = useState<Notice | null>(null);
   const missingSaid = useRef(new Set<string>());
-  // The waveform follows real sound only: Sharee's spoken words, or your voice while you talk.
+  // Real sound levels only: Sharee's spoken words drive the stage, your voice drives the mic.
   const level = useCallback((_who: Agent, v: number) => {
     setLevel("core", v);
-    document.querySelector<HTMLElement>(".sharee-pill .wave")?.style.setProperty("--lvl", v.toFixed(2));
   }, []);
   const micLevel = useCallback((v: number) => {
     setLevel("user", v);
-    for (const el of document.querySelectorAll<HTMLElement>(".sharee-pill .wave, .dock .mic, .dock .voice-hero-btn")) el.style.setProperty("--lvl", v.toFixed(2));
+    for (const el of document.querySelectorAll<HTMLElement>(".dock .mic, .dock .voice-hero-btn")) el.style.setProperty("--lvl", v.toFixed(2));
   }, []);
   const speaker = useSpeaker(voicePrefs, level, (reason) => {
     // Said once per session: without a voice Sharee simply answers in text.
@@ -718,12 +717,6 @@ export function App() {
             </div>
           )}
           <div className="stage-controls">
-            <ShareePill
-              state={coreState}
-              brainReady={!!brain?.ready}
-              onSharee={() => go("sharee")}
-              onVoice={() => setVoiceOpen(true)}
-            />
             <nav className="modes" aria-label="Workspace mode" ref={modesRef} data-open={modesOpen}>
               <span className="mode-ink" aria-hidden="true" />
               {MODES.map((m) => (
@@ -1063,47 +1056,6 @@ function Header({
         {initials || <Icon name="user" size={20} />}
       </button>
     </header>
-  );
-}
-
-const WAVE = [3, 5, 4, 7, 5, 9, 6, 11, 8, 14, 10, 17, 12, 20, 14, 18, 11, 15, 9, 12, 7, 10, 6, 8, 5, 6, 4, 5, 3, 4, 3, 2];
-
-function ShareePill({
-  state,
-  brainReady,
-  onSharee,
-  onVoice,
-}: {
-  state: PresenceState;
-  brainReady: boolean;
-  onSharee: () => void;
-  onVoice: () => void;
-}) {
-  const liveMotion = state === "speaking" || state === "listening";
-  const activeState = state === "listening" || state === "thinking" || state === "speaking";
-  const statusText = activeState ? presenceLabel[state] : brainReady ? "Ready" : "Standby";
-  const stateTitle = !brainReady
-    ? "Sharee · offline until a local or cloud model is chosen"
-    : `Sharee · ${presenceLabel[state]}`;
-
-  return (
-    <div className="who core-pill sharee-pill" data-state={state} title={stateTitle}>
-      <button type="button" className="who-id" onClick={onSharee} title="Open Sharee Studio">
-        <span className={`dot ${state === "offline" ? "off" : "on"}`} aria-hidden="true" />
-        <SplitText as="h2" className="agent-name" text="SHAREE" delay={520} stagger={45} />
-        <span className="agent-status">
-          <RollText value={statusText} />
-        </span>
-      </button>
-      <div className="voice">
-        <button type="button" className="mic-sm" onClick={onVoice} title="Sharee's voice" aria-label="Sharee's voice settings">
-          <Icon name="wave" size={16} />
-        </button>
-        <div className="wave" data-live={liveMotion} aria-hidden="true">
-          {WAVE.map((h, i) => <i key={i} style={{ height: `${h + 2}px`, ["--wi" as string]: i }} />)}
-        </div>
-      </div>
-    </div>
   );
 }
 

@@ -217,10 +217,6 @@ button.pill[role="switch"] .ripple-box { display: none; }
 }
 :root[data-accent]:not([data-accent="classic"]) :is(.primary-btn, .session-btn:not(.on)) { background: linear-gradient(135deg, var(--core), color-mix(in srgb, var(--core) 60%, var(--core-glow))); }
 
-/* Comfortable hit target for the small voice button (visual size kept). */
-.mic-sm { position: relative; }
-.mic-sm::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
-
 /* System chip fallback icon (browser preview / detecting). */
 .sys-card .chip svg { color: var(--text-muted); }
 
