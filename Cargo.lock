@@ -2788,7 +2788,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nexonic-ai-desktop"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "jiff 0.2.46",
  "keyring",
@@ -2814,7 +2814,7 @@ dependencies = [
 
 [[package]]
 name = "nexonic-memory-engine"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chacha20poly1305",
  "rand 0.9.5",
@@ -2824,7 +2824,7 @@ dependencies = [
 
 [[package]]
 name = "nexonic-model-router"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "llama-cpp-2",
  "reqwest 0.12.28",
@@ -2835,7 +2835,7 @@ dependencies = [
 
 [[package]]
 name = "nexonic-permissions"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "nix"
