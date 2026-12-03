@@ -296,3 +296,13 @@ kbd { min-width: 30px; height: 28px; padding: 0 8px; display: inline-grid; place
 .lic-features li.on svg { color: var(--core); }
 .lic-features li small { font: 500 11px/1 var(--font-mono); color: var(--text-muted); }
 .lic-features li.on small { color: var(--core); }
+
+@media (max-width: 760px) {
+  .page { padding: var(--sp-3) 0; gap: var(--sp-3); }
+  .page-grid,
+  .page-grid.two,
+  .tile-grid { grid-template-columns: minmax(0, 1fr); }
+  .agent-hero { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; }
+  .agent-face { height: 180px; }
+  .page-actions { margin-left: 0; width: 100%; justify-content: flex-start; flex-wrap: wrap; }
+}

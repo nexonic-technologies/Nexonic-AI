@@ -24,6 +24,7 @@ import { SCREENS, type Screen } from "./screens/meta";
 import type { ActivityItem, ScreenCtx } from "./screens/Screens";
 import { ai, DEFAULT_ASSISTANT_NAME, setAssistantName } from "./lib/assistant";
 import { buildFallbackChain, describeActiveBrain } from "./lib/brainUi";
+import { chipShort, isAppleOs, systemTooltip } from "./lib/systemChip";
 
 const MemoryReview = lazy(() => import("./components/MemoryReview").then((m) => ({ default: m.MemoryReview })));
 const VoiceSettings = lazy(() => import("./components/VoiceSettings").then((m) => ({ default: m.VoiceSettings })));
@@ -1035,8 +1036,18 @@ function Sidebar({ section, onSection, sys, live, ready }: { section: Section; o
         ))}
       </nav>
       <div className="dune" aria-hidden="true" />
-      <div className="sys-card" data-spot title={sys ? `${sys.chip} · ${formatBytes(sys.memoryBytes)} unified memory · ${sys.cpuCores} cores · ${sys.osName} ${sys.osVersion}` : undefined}>
-        <div className="chip">{sys ? <><span className="apple" aria-hidden="true"></span>{chipShort(sys.chip)}</> : <Icon name="chip" size={22} />}</div>
+      <div className="sys-card" data-spot title={systemTooltip(sys, sys ? formatBytes(sys.memoryBytes) : "")}>
+        <div className="chip">
+          {sys ? (
+            isAppleOs(sys.osName) ? (
+              <><span className="apple" aria-hidden="true" />{chipShort(sys.chip, sys.osName)}</>
+            ) : (
+              <><Icon name="chip" size={13} /><span className="chip-os">{chipShort(sys.chip, sys.osName)}</span></>
+            )
+          ) : (
+            <Icon name="chip" size={22} />
+          )}
+        </div>
         <div>
           <b>Local System</b>
           <small>{sys ? `Nexonic Core v${sys.appVersion}` : "Detecting…"}</small>
@@ -1051,11 +1062,6 @@ function Sidebar({ section, onSection, sys, live, ready }: { section: Section; o
       </button>
     </aside>
   );
-}
-
-function chipShort(brand: string): string {
-  const m = brand.match(/Apple\s+(M\d+(?:\s+(?:Pro|Max|Ultra))?)/i);
-  return m?.[1] ?? brand.split(" ").slice(-1)[0] ?? brand;
 }
 
 function Mark() {
@@ -1706,7 +1712,7 @@ function AwarenessPanel({ perms, setPerms, sys }: { perms: PermissionsView | nul
         })}
         <li className="local">
           <Icon name="chip" size={16} /><span>Local Processing</span>
-          <em><span className={`dot ${sys ? "" : "off"}`} />{sys ? `On (${chipShort(sys.chip)})` : "—"}</em>
+          <em><span className={`dot ${sys ? "" : "off"}`} />{sys ? `On (${chipShort(sys.chip, sys.osName)})` : "—"}</em>
           <Icon name="chev" size={14} />
         </li>
       </ul>

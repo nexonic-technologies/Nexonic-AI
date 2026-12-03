@@ -109,8 +109,8 @@
 .app:not([data-motion="off"]) .sidebar .nav:hover svg { transform: translateX(2px) scale(1.12); }
 .sidebar .nav[aria-current="page"] svg { color: var(--core); filter: drop-shadow(0 0 6px rgb(var(--core-rgb) / 0.7)); }
 
-/* Compact widths: the icon rail expands into a glass drawer on hover/focus. */
-@media (max-width: 1440px) {
+/* Compact desktop widths: the icon rail expands into a glass drawer on hover/focus. */
+@media (min-width: 761px) and (max-width: 1440px) {
   .sidebar {
     width: 84px; z-index: 25; transition: width 460ms var(--spring) 0ms, box-shadow 460ms var(--ease-out), background-color 300ms;
   }
