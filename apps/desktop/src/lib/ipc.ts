@@ -273,6 +273,9 @@ export interface LocalBrain {
   contextTokens: number | null;
   /** The embedding model for memory recall by meaning is in this build. */
   embeddings: boolean;
+  memoryTier?: string;
+  recommendedLocal?: boolean;
+  memoryNote?: string;
 }
 
 export interface ModelPreset {

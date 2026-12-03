@@ -1513,6 +1513,11 @@ function IntelligenceModal({
               </b>
               <small>Offline and private: nothing leaves this computer. {local ? `${fmtGB(local.sizeBytes)} · ${local.licence}` : ""}{sys ? ` · ${formatBytes(sys.memoryBytes)} memory` : ""}</small>
               <small className={local?.installed && local.supported ? "ok" : "warn"}>{localNote}</small>
+              {local?.memoryTier && (
+                <small className={local.recommendedLocal === false ? "warn" : "muted"}>
+                  {local.memoryTier}{local.memoryNote ? ` — ${local.memoryNote}` : ""}
+                </small>
+              )}
               {status && local?.supported && !local.installed && (dl ? (
                 <div className="model-dl" role="progressbar" aria-label="Downloading the on-device model" aria-valuemin={0} aria-valuemax={100}
                   aria-valuenow={dl.totalBytes ? Math.round((dl.doneBytes / dl.totalBytes) * 100) : 0}>
