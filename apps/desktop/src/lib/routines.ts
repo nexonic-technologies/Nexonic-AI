@@ -23,6 +23,8 @@ export interface Routine {
   enabled: boolean;
   /** The last local day (YYYY-MM-DD) it ran or was missed. */
   lastRun?: string;
+  /** When true on "ask" routines, Sharee asks for quick approval before running. */
+  requireApproval?: boolean;
 }
 
 export const KEY = "routines";

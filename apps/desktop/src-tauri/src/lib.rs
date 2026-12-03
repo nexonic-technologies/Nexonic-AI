@@ -25,6 +25,7 @@ mod see;
 mod skills;
 mod speech_prep;
 mod supertonic;
+mod tools;
 mod updater;
 mod voice;
 
@@ -965,7 +966,10 @@ pub fn run() {
             hardening::hardening_status,
             updater::update_offer,
             updater::update_install,
-            brain_download::brain_download_local
+            brain_download::brain_download_local,
+            tools::tool_run,
+            tools::outcome_record,
+            tools::outcome_list
         ])
         .build(tauri::generate_context!())
         .expect("error while building Nexonic AI")

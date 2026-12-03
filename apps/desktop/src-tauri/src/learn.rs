@@ -452,7 +452,7 @@ pub fn accept_suggestion_in_mem(
             };
             routines.push(Routine {
                 id: format!("l{}", chosen.id),
-                kind: r.kind,
+                kind: r.kind.clone(),
                 text: r.text,
                 time: r.time,
                 repeat: r.repeat,
@@ -460,6 +460,7 @@ pub fn accept_suggestion_in_mem(
                 weekday,
                 enabled: true,
                 last_run: None,
+                require_approval: r.kind == "ask",
             });
             store_kv(mem, ROUTINES_KEY, &routines)?;
             changed_event = Some("routines-changed".to_string());

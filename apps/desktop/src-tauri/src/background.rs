@@ -35,6 +35,8 @@ pub struct Routine {
     pub enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_run: Option<String>,
+    #[serde(default)]
+    pub require_approval: bool,
 }
 
 /// The local moment the check runs at.
@@ -264,6 +266,7 @@ mod tests {
             weekday: None,
             enabled: true,
             last_run: None,
+            require_approval: false,
         }
     }
 

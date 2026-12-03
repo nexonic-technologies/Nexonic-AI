@@ -581,12 +581,29 @@ fn with_custom(
             nexonic_permissions::Decision::Allowed
         )
     });
+    let has_tools = state.permissions.lock().is_ok_and(|mut p| {
+        [
+            nexonic_permissions::Capability::FilesAndFolders,
+            nexonic_permissions::Capability::WebsiteContext,
+            nexonic_permissions::Capability::Applications,
+        ]
+        .iter()
+        .any(|c| {
+            matches!(
+                p.check(&nexonic_permissions::Actor::User, *c, None),
+                nexonic_permissions::Decision::Allowed
+            )
+        })
+    });
     let mut out = style.unwrap_or_default();
     if let Some(p) = crate::personalize::prompt_section(state) {
         out.push_str(&p);
     }
     if can_open {
         out.push_str(crate::custom::ACTION_NOTE);
+    }
+    if has_tools {
+        out.push_str(crate::custom::TOOLS_NOTE);
     }
     if show_reasoning(state) && crate::custom::is_complex_ask(user_text) {
         out.push_str(crate::custom::PLANNING_NOTE);
@@ -596,6 +613,9 @@ fn with_custom(
     }
     if let Some(s) = crate::skills::prompt_section(state, agent, user_text) {
         out.push_str(&s);
+    }
+    if let Some(o) = crate::tools::outcomes_prompt(state) {
+        out.push_str(&o);
     }
     if let Some(m) = memory {
         out.push_str(&m);
