@@ -94,7 +94,7 @@ export function ContextSheet({
   );
 }
 
-/** Search your files with Spotlight, then open one result. */
+/** Search your files (Spotlight on macOS, home folder search on Windows/Linux), then open one result. */
 export function SearchSheet({
   onSearch,
   onOpen,
@@ -127,7 +127,7 @@ export function SearchSheet({
           <Icon name="search" size={22} />
           <div>
             <h3>Search your files</h3>
-            <small>Spotlight on this Mac · documents in your home folder</small>
+            <small>Documents in your home folder (Spotlight on macOS)</small>
           </div>
           <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
         </header>

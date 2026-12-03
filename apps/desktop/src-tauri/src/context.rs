@@ -5,6 +5,7 @@
 //! the helper `nexonic-see` (Accessibility, PDFKit, AppKit); nothing is sent
 //! until the user sends it, and uploaded copies are deleted right after.
 
+use std::collections::VecDeque;
 use std::io::Read;
 use std::net::{IpAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
@@ -125,6 +126,187 @@ pub fn parse_context(output: &str) -> Result<ContextText, String> {
         }
     }
     Err("The helper did not answer.".into())
+}
+
+/// Plain-text formats that Rust extracts natively on all operating systems.
+fn is_plain_text_ext(ext: &str) -> bool {
+    matches!(
+        ext,
+        "txt" | "md" | "markdown" | "csv" | "tsv" | "json" | "log" | "xml" | "yaml" | "yml"
+    )
+}
+
+fn clip_text(s: &str, max_chars: usize) -> (String, bool) {
+    let mut out = String::new();
+    let mut chars = s.chars();
+    for _ in 0..max_chars {
+        match chars.next() {
+            Some(c) => out.push(c),
+            None => return (out, false),
+        }
+    }
+    let truncated = chars.next().is_some();
+    (out, truncated)
+}
+
+/// Minimal pure-Rust RTF text extractor (skips font/style/info destination groups).
+fn strip_rtf(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() / 3);
+    let mut skip_depth: Option<usize> = None;
+    let mut depth: usize = 0;
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match b {
+            b'{' => {
+                depth += 1;
+                i += 1;
+                if skip_depth.is_none() {
+                    let rest = &bytes[i..];
+                    if rest.starts_with(b"\\*")
+                        || rest.starts_with(b"\\fonttbl")
+                        || rest.starts_with(b"\\colortbl")
+                        || rest.starts_with(b"\\stylesheet")
+                        || rest.starts_with(b"\\info")
+                        || rest.starts_with(b"\\pict")
+                        || rest.starts_with(b"\\object")
+                    {
+                        skip_depth = Some(depth);
+                    }
+                }
+            }
+            b'}' => {
+                if skip_depth == Some(depth) {
+                    skip_depth = None;
+                }
+                depth = depth.saturating_sub(1);
+                i += 1;
+            }
+            b'\\' => {
+                i += 1;
+                if i >= bytes.len() {
+                    break;
+                }
+                let next = bytes[i];
+                if matches!(next, b'\\' | b'{' | b'}') {
+                    if skip_depth.is_none() {
+                        out.push(next as char);
+                    }
+                    i += 1;
+                } else if next == b'\'' && i + 2 < bytes.len() {
+                    if skip_depth.is_none() {
+                        if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                            if let Ok(ch) = u8::from_str_radix(hex_str, 16) {
+                                if ch >= 0x20 {
+                                    out.push(ch as char);
+                                }
+                            }
+                        }
+                    }
+                    i += 3;
+                } else if next == b'\r' || next == b'\n' {
+                    if skip_depth.is_none() {
+                        out.push('\n');
+                    }
+                    i += 1;
+                } else {
+                    let start = i;
+                    while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
+                        i += 1;
+                    }
+                    let word = &bytes[start..i];
+                    if i < bytes.len() && (bytes[i] == b'-' || bytes[i].is_ascii_digit()) {
+                        if bytes[i] == b'-' {
+                            i += 1;
+                        }
+                        while i < bytes.len() && bytes[i].is_ascii_digit() {
+                            i += 1;
+                        }
+                    }
+                    if i < bytes.len() && bytes[i] == b' ' {
+                        i += 1;
+                    }
+                    if skip_depth.is_none() {
+                        if word == b"par" || word == b"line" {
+                            out.push('\n');
+                        } else if word == b"tab" {
+                            out.push('\t');
+                        }
+                    }
+                }
+            }
+            b'\r' | b'\n' => {
+                i += 1;
+            }
+            _ => {
+                if skip_depth.is_none() {
+                    let slice = &raw[i..];
+                    if let Some(ch) = slice.chars().next() {
+                        out.push(ch);
+                        i += ch.len_utf8();
+                        continue;
+                    }
+                }
+                i += 1;
+            }
+        }
+    }
+    out.lines()
+        .map(str::trim_end)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string()
+}
+
+/// Cross-platform pure-Rust document text extraction (used directly on Windows/Linux,
+/// and as a fallback when the macOS helper is absent in development builds).
+pub fn extract_document_text(name: &str, bytes: &[u8]) -> Result<ContextText, String> {
+    let ext = Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let raw_text = if is_plain_text_ext(&ext) {
+        String::from_utf8_lossy(bytes)
+            .replace("\r\n", "\n")
+            .trim()
+            .to_string()
+    } else if matches!(ext.as_str(), "html" | "htm") {
+        let html = String::from_utf8_lossy(bytes);
+        let (title, body) = page_text(&html);
+        if title.is_empty() {
+            body
+        } else if body.is_empty() {
+            title
+        } else {
+            let rest = body
+                .strip_prefix(&title)
+                .map(|tail| tail.trim_start_matches('\n'))
+                .unwrap_or(&body);
+            if rest.is_empty() {
+                title
+            } else {
+                format!("{title}\n\n{rest}")
+            }
+        }
+    } else if ext == "rtf" {
+        let rtf = String::from_utf8_lossy(bytes);
+        strip_rtf(&rtf)
+    } else {
+        return Err("Reading PDF and Word files natively is supported on macOS; on Windows and Linux choose a text, Markdown, CSV, JSON, YAML, XML, HTML, or RTF file.".into());
+    };
+    if raw_text.is_empty() {
+        return Err("That file had no readable text.".into());
+    }
+    let (text, truncated) = clip_text(&raw_text, MAX_TEXT);
+    Ok(ContextText {
+        label: format!("File · {name}"),
+        text,
+        truncated,
+        preview: None,
+    })
 }
 
 /// Documents the helper reads, by extension.
@@ -275,11 +457,15 @@ pub async fn context_file(
     let seq = TMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
     let path = dir.join(format!("{seq}-{name}"));
     crate::hardening::write_private_file(&path, bytes)?;
-    let result = run(
-        &app,
-        vec!["read".into(), path.to_string_lossy().into_owned()],
-    )
-    .await;
+    let result = if cfg!(target_os = "macos") && helper_path(&app).is_some() {
+        run(
+            &app,
+            vec!["read".into(), path.to_string_lossy().into_owned()],
+        )
+        .await
+    } else {
+        extract_document_text(&name, bytes)
+    };
     let _ = std::fs::remove_file(&path);
     result
 }
@@ -296,16 +482,22 @@ pub struct FoundFile {
     pub folder: String,
 }
 
-/// Spotlight query for document names or contents in the user's home folder.
-pub fn spotlight_query(words: &str) -> Option<String> {
+fn clean_search_terms(words: &str) -> Option<Vec<String>> {
     let cleaned: String = words
         .chars()
         .filter(|c| c.is_alphanumeric() || c.is_whitespace() || matches!(c, '-' | '_' | '.'))
         .collect();
-    let terms: Vec<&str> = cleaned.split_whitespace().take(6).collect();
-    if terms.is_empty() {
-        return None;
-    }
+    let terms: Vec<String> = cleaned
+        .split_whitespace()
+        .take(6)
+        .map(str::to_string)
+        .collect();
+    (!terms.is_empty()).then_some(terms)
+}
+
+/// Spotlight query for document names or contents in the user's home folder.
+pub fn spotlight_query(words: &str) -> Option<String> {
+    let terms = clean_search_terms(words)?;
     let all = terms
         .iter()
         .map(|t| format!("(kMDItemDisplayName == \"*{t}*\"cd || kMDItemTextContent == \"{t}*\"cd)"))
@@ -314,40 +506,22 @@ pub fn spotlight_query(words: &str) -> Option<String> {
     Some(all)
 }
 
-/// Searches the user's files by name and content with Spotlight.
-#[tauri::command]
-pub async fn context_search(
-    state: State<'_, AppState>,
-    found: State<'_, Found>,
-    query: String,
-) -> Result<Vec<FoundFile>, String> {
-    allowed(&state, Capability::FilesAndFolders, "Files & Folders")?;
-    if !cfg!(target_os = "macos") {
-        return Err("Search needs macOS.".into());
-    }
-    let q = spotlight_query(&query).ok_or("Type a word to search for.")?;
-    let home = std::env::var("HOME").map_err(|_| "no home folder")?;
-    let out = tauri::async_runtime::spawn_blocking(move || {
-        Command::new("/usr/bin/mdfind")
-            .args(["-onlyin", &home, &q])
-            .output()
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| format!("Spotlight could not run: {e}"))?;
-    let paths: Vec<PathBuf> = String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .map(PathBuf::from)
-        .filter(|p| {
-            p.is_file()
-                && readable(&p.to_string_lossy())
-                && !p
-                    .components()
-                    .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
-        })
-        .take(MAX_RESULTS)
-        .collect();
-    let files = paths
+const SKIP_SEARCH_DIRS: &[&str] = &[
+    "node_modules",
+    "target",
+    "AppData",
+    "Library",
+    "Application Data",
+    "Local Settings",
+    "dist",
+    "build",
+    "venv",
+    "__pycache__",
+];
+
+fn format_found_files(paths: &[PathBuf], home: &Path) -> Vec<FoundFile> {
+    let home_str = home.to_string_lossy();
+    paths
         .iter()
         .map(|p| FoundFile {
             path: p.to_string_lossy().into_owned(),
@@ -357,13 +531,146 @@ pub async fn context_search(
                 .unwrap_or_default(),
             folder: p
                 .parent()
-                .map(|d| {
-                    d.to_string_lossy()
-                        .replacen(&std::env::var("HOME").unwrap_or_default(), "~", 1)
-                })
+                .map(|d| d.to_string_lossy().replacen(home_str.as_ref(), "~", 1))
                 .unwrap_or_default(),
         })
-        .collect();
+        .collect()
+}
+
+/// Bounded cross-platform search over readable documents in `home`
+/// (matches filenames first, then small text/Markdown/HTML/RTF contents).
+pub fn search_home_files(home: &Path, words: &str) -> Option<Vec<PathBuf>> {
+    let terms = clean_search_terms(words)?;
+    let lower_terms: Vec<String> = terms.iter().map(|t| t.to_ascii_lowercase()).collect();
+
+    let mut name_hits: Vec<PathBuf> = Vec::new();
+    let mut text_hits: Vec<PathBuf> = Vec::new();
+    let mut queue = VecDeque::from([(home.to_path_buf(), 0usize)]);
+    let mut visited_dirs = 0usize;
+    let mut checked_files = 0usize;
+    const MAX_DEPTH: usize = 5;
+    const MAX_DIRS: usize = 2_500;
+    const MAX_FILES: usize = 12_000;
+    const MAX_SCAN_BYTES: u64 = 512 * 1024;
+
+    while let Some((dir, depth)) = queue.pop_front() {
+        if visited_dirs >= MAX_DIRS || checked_files >= MAX_FILES || name_hits.len() >= MAX_RESULTS
+        {
+            break;
+        }
+        visited_dirs += 1;
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if checked_files >= MAX_FILES {
+                break;
+            }
+            let path = entry.path();
+            let file_name = entry.file_name();
+            let name = file_name.to_string_lossy();
+            if name.starts_with('.') {
+                continue;
+            }
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_dir() {
+                if depth < MAX_DEPTH
+                    && !SKIP_SEARCH_DIRS
+                        .iter()
+                        .any(|skip| skip.eq_ignore_ascii_case(&name))
+                {
+                    queue.push_back((path, depth + 1));
+                }
+                continue;
+            }
+            if !ft.is_file() || !readable(&name) {
+                continue;
+            }
+            checked_files += 1;
+            let name_lower = name.to_ascii_lowercase();
+            if lower_terms.iter().all(|t| name_lower.contains(t)) {
+                name_hits.push(path);
+                continue;
+            }
+            if text_hits.len() < MAX_RESULTS {
+                let ext = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                let scannable =
+                    is_plain_text_ext(&ext) || matches!(ext.as_str(), "html" | "htm" | "rtf");
+                if scannable
+                    && entry
+                        .metadata()
+                        .map(|m| m.len() <= MAX_SCAN_BYTES)
+                        .unwrap_or(false)
+                {
+                    if let Ok(raw) = std::fs::read(&path) {
+                        let hay = format!(
+                            "{name_lower}\n{}",
+                            String::from_utf8_lossy(&raw).to_ascii_lowercase()
+                        );
+                        if lower_terms.iter().all(|t| hay.contains(t)) {
+                            text_hits.push(path);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    name_hits.extend(text_hits);
+    name_hits.truncate(MAX_RESULTS);
+    Some(name_hits)
+}
+
+/// Searches the user's files by name and content (Spotlight on macOS,
+/// bounded home-folder document walk on Windows and Linux).
+#[tauri::command]
+pub async fn context_search(
+    state: State<'_, AppState>,
+    found: State<'_, Found>,
+    query: String,
+) -> Result<Vec<FoundFile>, String> {
+    allowed(&state, Capability::FilesAndFolders, "Files & Folders")?;
+    let home = crate::computer::home_dir()?;
+    let paths: Vec<PathBuf> = if cfg!(target_os = "macos") {
+        let q = spotlight_query(&query).ok_or("Type a word to search for.")?;
+        let home_str = home.to_string_lossy().into_owned();
+        let out = tauri::async_runtime::spawn_blocking(move || {
+            Command::new("/usr/bin/mdfind")
+                .args(["-onlyin", &home_str, &q])
+                .output()
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("Spotlight could not run: {e}"))?;
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(PathBuf::from)
+            .filter(|p| {
+                p.is_file()
+                    && readable(&p.to_string_lossy())
+                    && !p
+                        .components()
+                        .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+            })
+            .take(MAX_RESULTS)
+            .collect()
+    } else {
+        if clean_search_terms(&query).is_none() {
+            return Err("Type a word to search for.".into());
+        }
+        let home_clone = home.clone();
+        let query_clone = query.clone();
+        tauri::async_runtime::spawn_blocking(move || search_home_files(&home_clone, &query_clone))
+            .await
+            .map_err(|e| e.to_string())?
+            .ok_or("Type a word to search for.")?
+    };
+    let files = format_found_files(&paths, &home);
     *found.0.lock().map_err(|e| e.to_string())? = paths;
     Ok(files)
 }
@@ -381,7 +688,19 @@ pub async fn context_open_found(
     if !found.0.lock().map_err(|e| e.to_string())?.contains(&p) {
         return Err("Open files from the search results.".into());
     }
-    run(&app, vec!["read".into(), path]).await
+    if cfg!(target_os = "macos") && helper_path(&app).is_some() {
+        return run(&app, vec!["read".into(), path]).await;
+    }
+    let meta = std::fs::metadata(&p).map_err(|e| format!("Could not read that file: {e}"))?;
+    if meta.len() > MAX_UPLOAD as u64 {
+        return Err("The file must be smaller than 60 MB.".into());
+    }
+    let name = p
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".into());
+    let bytes = std::fs::read(&p).map_err(|e| format!("Could not read that file: {e}"))?;
+    extract_document_text(&name, &bytes)
 }
 
 /// Largest page read, and how long to wait for it.
@@ -826,5 +1145,59 @@ mod tests {
             "(kMDItemDisplayName == \"*a*\"cd || kMDItemTextContent == \"a*\"cd) && (kMDItemDisplayName == \"*x*\"cd || kMDItemTextContent == \"x*\"cd)"
         );
         assert!(spotlight_query("  \"  ").is_none());
+    }
+
+    #[test]
+    fn cross_platform_document_extraction_handles_text_html_and_rtf() {
+        let md = extract_document_text("notes.md", b"# Heading\r\nHello world").unwrap();
+        assert_eq!(md.label, "File · notes.md");
+        assert_eq!(md.text, "# Heading\nHello world");
+        assert!(!md.truncated);
+
+        let html = extract_document_text(
+            "brief.html",
+            b"<html><head><title>Brief</title></head><body><p>Ready for launch.</p></body></html>",
+        )
+        .unwrap();
+        assert_eq!(html.text, "Brief\n\nReady for launch.");
+
+        let rtf = extract_document_text(
+            "memo.rtf",
+            br"{\rtf1\ansi{\fonttbl\f0 Helvetica;}\par Team meeting at 10am.\par Bring Q4 roadmap.}",
+        )
+        .unwrap();
+        assert_eq!(rtf.text, "Team meeting at 10am.\nBring Q4 roadmap.");
+
+        let pdf_err = extract_document_text("deck.pdf", b"%PDF-1.4").unwrap_err();
+        assert!(pdf_err.contains("macOS"));
+    }
+
+    #[test]
+    fn cross_platform_search_finds_names_and_contents_and_skips_ignored_dirs() {
+        let root = std::env::temp_dir().join(format!("nx-search-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("notes")).unwrap();
+        std::fs::create_dir_all(root.join(".hidden")).unwrap();
+        std::fs::create_dir_all(root.join("node_modules/pkg")).unwrap();
+
+        std::fs::write(root.join("notes/q4_budget.md"), "# Budget\nReview totals").unwrap();
+        std::fs::write(
+            root.join("notes/roadmap.txt"),
+            "Milestones: December budget review",
+        )
+        .unwrap();
+        std::fs::write(root.join(".hidden/secret_budget.md"), "hidden").unwrap();
+        std::fs::write(root.join("node_modules/pkg/budget.md"), "dep").unwrap();
+
+        let hits = search_home_files(&root, "budget").unwrap();
+        assert_eq!(hits.len(), 2);
+        // Filename matches rank before content-only matches, and hidden/node_modules are skipped.
+        assert_eq!(hits[0].file_name().unwrap(), "q4_budget.md");
+        assert_eq!(hits[1].file_name().unwrap(), "roadmap.txt");
+
+        let formatted = format_found_files(&hits, &root);
+        assert_eq!(formatted[0].folder, "~/notes");
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

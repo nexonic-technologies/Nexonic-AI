@@ -18,7 +18,7 @@ See the [Master Plan](docs/MASTER_PLAN.md) for goals and roadmap.
 | **Cloud Model Router** | OpenRouter (free-tier default) + BYOK (`OpenAI`, `Anthropic`, `Google Gemini`, `DeepSeek`) | Strict `allow_paid = false` default, `429` cooldown rotation, vision image routing, OS credential vault storage |
 | **Offline Human Voice** | Supertonic 3 CPU ONNX (`~404 MB` on-demand pack) + Speech Prep | Cross-platform offline human voice (`M4` default for Sharee) in English & Pakistani Urdu (Devanagari phonetics) at `~566 MB` RSS; optional ElevenLabs & OpenAI TTS |
 | **Memory & Confidentiality** | Encrypted SQLite (`XChaCha20-Poly1305`) + `WAL` | Strict domain separation (`Private(Sharee)`, `Collective`), `never_share_with` user confidentiality isolation, corrections & consolidation |
-| **Awareness & Computer Control** | Swift native helpers (`nexonic-see`, `nexonic-listen`) | On-demand window OCR, selected text, Spotlight/document reading, SSRF-guarded websites, single photo camera capture, user-confirmed 1–8 step workflows |
+| **Awareness & Computer Control** | Native macOS helpers (`nexonic-see`, `nexonic-listen`) + cross-platform Rust fallback | On-demand window OCR & selected text (macOS), Spotlight or bounded home-folder search, UTF-8/HTML/RTF reading across OSes (PDF/Word on macOS), SSRF-guarded websites, single photo camera capture, user-confirmed 1–8 step workflows |
 | **Evolution & Licensing** | On-device reflection, skills, LoRA curation, `Ed25519` | Pending fact/routine/style/skill approvals, confidential-filtered ChatML/JSONL export, AGPL-3.0 Community base with offline signed `NX1` licences |
 
 ---
@@ -64,7 +64,7 @@ docs/            Design system, coverage matrix, milestones, status, evaluation 
 ## Documentation Index
 
 - [Implementation Status](docs/IMPLEMENTATION_STATUS.md) — component-by-component engineering tracker
-- [Milestones](docs/MILESTONES.md) — Phase A–J delivery log (`M01`–`M63`)
+- [Milestones](docs/MILESTONES.md) — Phase A–J delivery log (`M01`–`M64`)
 - [Research & Architecture](docs/RESEARCH_AND_ARCHITECTURE.md) — system decisions and security boundaries
 - [Master Plan](docs/MASTER_PLAN.md) — vision, goals and roadmap for Sharee
 - [Design System](docs/DESIGN_SYSTEM.md) & [Design Coverage Matrix](docs/DESIGN_COVERAGE_MATRIX.md) — tokens, motion rules, and all 19 screens

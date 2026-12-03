@@ -258,6 +258,23 @@ pub struct LocalStatus {
     pub context_tokens: Option<u32>,
     /// The embedding model for memory recall by meaning is in this build.
     pub embeddings: bool,
+    pub memory_tier: &'static str,
+    pub recommended_local: bool,
+    pub memory_note: &'static str,
+}
+
+fn host_memory_bytes() -> u64 {
+    sysinfo::System::new().map_or(0, |mut sys| {
+        sys.refresh_memory();
+        sys.total_memory()
+    })
+}
+
+fn host_memory_tier() -> nexonic_model_router::local::MemoryTier {
+    nexonic_model_router::local::memory_tier(
+        host_memory_bytes(),
+        cfg!(all(target_os = "macos", target_arch = "aarch64")),
+    )
 }
 
 #[derive(Debug, Serialize)]
@@ -344,6 +361,7 @@ pub(crate) fn status(app: &AppHandle, state: &AppState, brain: &BrainState) -> B
         .lock()
         .map(|r| r.config().allow_paid)
         .unwrap_or(false);
+    let tier = host_memory_tier();
     BrainStatus {
         active,
         ready,
@@ -356,6 +374,9 @@ pub(crate) fn status(app: &AppHandle, state: &AppState, brain: &BrainState) -> B
             loaded,
             context_tokens: ctx,
             embeddings: supported && find_embed_model(app).is_some(),
+            memory_tier: tier.label,
+            recommended_local: tier.recommended_local,
+            memory_note: tier.note,
         },
         providers,
         fallback_any: fallback_any(state),
@@ -1105,7 +1126,7 @@ fn local_reply_with_thinking(
     allow_thinking: bool,
     send: &mut dyn FnMut(&str),
 ) -> Result<String, RouterError> {
-    use nexonic_model_router::local::{context_for_memory, LocalEngine};
+    use nexonic_model_router::local::LocalEngine;
     let mut slot = brain
         .engine
         .lock()
@@ -1114,16 +1135,12 @@ fn local_reply_with_thinking(
         let path = find_model(app).ok_or_else(|| {
             RouterError::LocalUnavailable("the model is not installed in this build".into())
         })?;
-        // Smallest context if memory cannot be read.
-        let memory = sysinfo::System::new().map_or(0, |mut sys| {
-            sys.refresh_memory();
-            sys.total_memory()
-        });
+        let tier = host_memory_tier();
         let ovr = crate::finetune::active_override(app);
         let model_path = ovr.tuned_model.unwrap_or(path);
         *slot = Some(LocalEngine::start_with_lora(
             &model_path,
-            context_for_memory(memory),
+            tier.max_kv,
             ovr.lora_adapter.as_deref(),
         )?);
     }

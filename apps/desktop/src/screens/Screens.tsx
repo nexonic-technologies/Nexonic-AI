@@ -1073,8 +1073,8 @@ function ComputerScreen({ ctx }: { ctx: ScreenCtx }) {
       .finally(() => finish?.(ok));
   };
   const tools: { title: string; icon: IconName; text: string; cap: Capability; run: () => void }[] = [
-    { title: "Open a file", icon: "file", text: "PDF, Word, text, web pages: read on this Mac.", cap: "FilesAndFolders", run: ctx.openFile },
-    { title: "Search your files", icon: "search", text: "Spotlight in your home folder.", cap: "FilesAndFolders", run: () => ctx.context("search") },
+    { title: "Open a file", icon: "file", text: "Text, Markdown, HTML, RTF (plus PDF & Word on macOS).", cap: "FilesAndFolders", run: ctx.openFile },
+    { title: "Search your files", icon: "search", text: "Search documents in your home folder.", cap: "FilesAndFolders", run: () => ctx.context("search") },
     { title: "Selected text", icon: "pen", text: "What you selected in the app you're using.", cap: "Applications", run: () => ctx.context("selection") },
     { title: "Look at my screen", icon: "screen", text: "The window you were working in, once.", cap: "Screen", run: () => ctx.context("look") },
   ];

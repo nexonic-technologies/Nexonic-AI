@@ -85,6 +85,51 @@ pub fn context_for_memory(memory_bytes: u64) -> u32 {
     }
 }
 
+/// Hardware-aware memory tier and safe KV context cap for offline models.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemoryTier {
+    pub label: &'static str,
+    pub max_kv: u32,
+    pub recommended_local: bool,
+    pub note: &'static str,
+}
+
+/// Picks a safe KV cache ceiling and recommendation based on system RAM and
+/// whether unified Apple Silicon GPU memory (`metal`) is available.
+pub fn memory_tier(memory_bytes: u64, metal: bool) -> MemoryTier {
+    const GB: u64 = 1024 * 1024 * 1024;
+    if memory_bytes >= 16 * GB {
+        MemoryTier {
+            label: "16 GB+ · full local",
+            max_kv: if metal { 16_384 } else { 8_192 },
+            recommended_local: true,
+            note: if metal {
+                "Full 16K context fits comfortably in unified memory."
+            } else {
+                "8K context fits cleanly in CPU RAM on this computer."
+            },
+        }
+    } else if memory_bytes >= 6 * GB {
+        MemoryTier {
+            label: "8 GB · balanced",
+            max_kv: if metal { 8_192 } else { 4_096 },
+            recommended_local: true,
+            note: if metal {
+                "8K context tuned for 8 GB unified memory."
+            } else {
+                "4K context keeps CPU memory headroom comfortable on 8 GB machines."
+            },
+        }
+    } else {
+        MemoryTier {
+            label: "4 GB · compact",
+            max_kv: 2_048,
+            recommended_local: false,
+            note: "Limited RAM (< 6 GB): uses a compact 2K local context; a free cloud key (OpenRouter Free / Gemini) runs smoother here.",
+        }
+    }
+}
+
 impl LocalEngine {
     /// Loads the model and starts the worker, with every layer on the GPU
     /// (`NEXONIC_GPU_LAYERS` overrides, e.g. 0 for CPU only).
@@ -363,6 +408,28 @@ mod tests {
         assert_eq!(context_for_memory(4 * GB), 4_096);
         assert_eq!(context_for_memory(8 * GB), 8_192);
         assert_eq!(context_for_memory(24 * GB), 16_384);
+    }
+
+    #[test]
+    fn memory_tier_caps_low_ram_and_cpu_hosts() {
+        const GB: u64 = 1024 * 1024 * 1024;
+        let low = memory_tier(4 * GB, false);
+        assert_eq!(low.max_kv, 2_048);
+        assert!(!low.recommended_local);
+
+        let mid_cpu = memory_tier(8 * GB, false);
+        assert_eq!(mid_cpu.max_kv, 4_096);
+        assert!(mid_cpu.recommended_local);
+
+        let mid_metal = memory_tier(8 * GB, true);
+        assert_eq!(mid_metal.max_kv, 8_192);
+        assert!(mid_metal.recommended_local);
+
+        let high_cpu = memory_tier(16 * GB, false);
+        assert_eq!(high_cpu.max_kv, 8_192);
+
+        let high_metal = memory_tier(16 * GB, true);
+        assert_eq!(high_metal.max_kv, 16_384);
     }
 
     #[test]
