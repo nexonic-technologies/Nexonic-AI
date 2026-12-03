@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use nexonic_model_router::{
-    accepts_images, cloud, provider, GenOptions, Message, Role, RouterError, StopFlag,
+    accepts_images, cloud, provider, GenOptions, Message, ModelPreset, Role, RouterError, StopFlag,
     BUNDLED_MODEL, EMBED_MODEL, PROVIDERS,
 };
 use serde::{Deserialize, Serialize};
@@ -270,6 +270,8 @@ pub struct ProviderView {
     pub key_url: &'static str,
     pub default_model: &'static str,
     pub model: String,
+    pub presets: &'static [ModelPreset],
+    pub sees_pictures: bool,
     pub has_key: bool,
 }
 
@@ -287,6 +289,8 @@ pub struct BrainStatus {
     pub fallback_any: bool,
     /// The active brain can look at pictures (screen or camera) too.
     pub pictures: bool,
+    /// OpenRouter cost guard state (`false` blocks paid OpenRouter models).
+    pub openrouter_allow_paid: bool,
 }
 
 pub(crate) fn status(app: &AppHandle, state: &AppState, brain: &BrainState) -> BrainStatus {
@@ -300,15 +304,25 @@ pub(crate) fn status(app: &AppHandle, state: &AppState, brain: &BrainState) -> B
         .unwrap_or((false, None));
     let providers: Vec<ProviderView> = PROVIDERS
         .iter()
-        .map(|p| ProviderView {
-            id: p.id,
-            name: p.name,
-            free: p.free,
-            note: p.note,
-            key_url: p.key_url,
-            default_model: p.default_model,
-            model: model_for(state, p.id),
-            has_key: keychain::load_provider_key(p.id).ok().flatten().is_some(),
+        .map(|p| {
+            let model = model_for(state, p.id);
+            let sees_pictures = if p.id == "openrouter" {
+                openrouter_picture_models(state).0 || model_sees(state, &model)
+            } else {
+                accepts_images(p.id, &model)
+            };
+            ProviderView {
+                id: p.id,
+                name: p.name,
+                free: p.free,
+                note: p.note,
+                key_url: p.key_url,
+                default_model: p.default_model,
+                model,
+                presets: p.presets,
+                sees_pictures,
+                has_key: keychain::load_provider_key(p.id).ok().flatten().is_some(),
+            }
         })
         .collect();
     let default_active = if installed && supported {
@@ -323,6 +337,11 @@ pub(crate) fn status(app: &AppHandle, state: &AppState, brain: &BrainState) -> B
     } else {
         providers.iter().any(|p| p.id == active && p.has_key)
     };
+    let openrouter_allow_paid = state
+        .router
+        .lock()
+        .map(|r| r.config().allow_paid)
+        .unwrap_or(false);
     BrainStatus {
         active,
         ready,
@@ -339,6 +358,25 @@ pub(crate) fn status(app: &AppHandle, state: &AppState, brain: &BrainState) -> B
         providers,
         fallback_any: fallback_any(state),
         pictures,
+        openrouter_allow_paid,
+    }
+}
+
+/// Switches to `target` automatically when saving a key or downloading the
+/// on-device model if no brain was ready yet.
+pub fn should_auto_activate(active: &str, was_ready: bool, target: &str) -> bool {
+    !was_ready && active != target
+}
+
+pub(crate) fn activate_if_unready(
+    app: &AppHandle,
+    state: &AppState,
+    brain: &BrainState,
+    target: &str,
+) {
+    let prev = status(app, state, brain);
+    if should_auto_activate(&prev.active, prev.ready, target) {
+        let _ = set_kv(state, ACTIVE_KEY, target);
     }
 }
 
@@ -399,8 +437,66 @@ pub fn brain_save_key(
     if key.len() < 8 || key.contains(char::is_whitespace) {
         return Err("that does not look like an API key".into());
     }
+    let prev = status(&app, &state, &brain);
     keychain::save_provider_key(&id, &key)?;
+    if should_auto_activate(&prev.active, prev.ready, &id) {
+        let _ = set_kv(&state, ACTIVE_KEY, &id);
+    }
     Ok(status(&app, &state, &brain))
+}
+
+/// Verifies either the on-device GGUF model file or a cloud provider key & model.
+#[tauri::command]
+pub async fn brain_test_provider(app: AppHandle, id: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || test_provider_blocking(&app, &id))
+        .await
+        .map_err(|e| format!("test worker failed: {e}"))?
+}
+
+fn test_provider_blocking(app: &AppHandle, id: &str) -> Result<String, String> {
+    use std::io::Read;
+
+    if id == LOCAL {
+        let path = find_model(app).ok_or_else(|| {
+            "On-device model is not downloaded yet. Click Download to install it once.".to_string()
+        })?;
+        let mut f = std::fs::File::open(&path)
+            .map_err(|e| format!("Could not read {}: {e}", BUNDLED_MODEL.name))?;
+        let mut magic = [0u8; 4];
+        f.read_exact(&mut magic)
+            .map_err(|e| format!("Invalid GGUF file: {e}"))?;
+        if &magic != b"GGUF" {
+            return Err("Model file header is not GGUF; re-download in Intelligence.".into());
+        }
+        return Ok(format!(
+            "{} verified on this computer (ready offline).",
+            BUNDLED_MODEL.name
+        ));
+    }
+
+    let p = provider(id).ok_or_else(|| format!("unknown provider: {id}"))?;
+    let key = keychain::load_provider_key(p.id)?
+        .ok_or_else(|| RouterError::MissingKey(p.name.to_string()).to_string())?;
+    let state = app.state::<AppState>();
+    let model = model_for(&state, p.id);
+    if p.id == "openrouter" && !openrouter_allows(&state, &model) {
+        return Err(format!(
+            "{model} is a paid OpenRouter model and paid models are blocked. Pick a :free model or enable paid models."
+        ));
+    }
+    let prompt = [
+        Message::new(Role::System, "Reply concisely."),
+        Message::new(Role::User, "Reply with OK."),
+    ];
+    let stop = StopFlag::default();
+    let opts = GenOptions {
+        max_tokens: 24,
+        temperature: 0.0,
+    };
+    let mut noop = |_: &str| {};
+    let reply =
+        cloud::chat(p, &key, &model, &prompt, opts, &stop, &mut noop).map_err(|e| e.to_string())?;
+    Ok(format!("{model} answered: {}", reply.trim()))
 }
 
 #[tauri::command]
@@ -1098,6 +1194,14 @@ mod tests {
             vec!["local", "openrouter"]
         );
         assert_eq!(fallback_order("local", true, &[], true), vec!["local"]);
+    }
+
+    #[test]
+    fn auto_activates_only_when_no_brain_was_ready() {
+        assert!(should_auto_activate("openrouter", false, "gemini"));
+        assert!(should_auto_activate("openrouter", false, "local"));
+        assert!(!should_auto_activate("local", true, "gemini"));
+        assert!(!should_auto_activate("gemini", false, "gemini"));
     }
 
     #[test]

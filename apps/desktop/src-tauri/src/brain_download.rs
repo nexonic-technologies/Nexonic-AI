@@ -157,8 +157,10 @@ pub async fn brain_download_local(
         flag.0.store(false, Ordering::SeqCst);
         result?;
         let brain = app.state::<BrainState>();
+        let state = app.state::<AppState>();
         brain::reload_local(&brain);
-        Ok(brain::status(&app, &app.state::<AppState>(), &brain))
+        brain::activate_if_unready(&app, &state, &brain, "local");
+        Ok(brain::status(&app, &state, &brain))
     })
     .await
     .map_err(|e| e.to_string())?
