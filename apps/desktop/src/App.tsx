@@ -1259,7 +1259,7 @@ function CollabPanel({
           ) : (
             <>
               <p>Choose a brain in <button className="link" onClick={onIntel}>Intelligence</button> to talk to {ai()}.</p>
-              <small>On this Mac (offline) or a cloud provider with your own key.</small>
+              <small>On this computer (offline) or a cloud provider with your own key.</small>
             </>
           )}
         </div>
@@ -1387,11 +1387,11 @@ function IntelligenceModal({
             onChange={(e) => run(ipc.brainSetFallback(e.target.checked))} />
           <div>
             <b>Also try my other connected cloud providers</b>
-            <small>The brain on this Mac is always tried first (nothing leaves your Mac). Turn this on to also try the other providers you saved a key for; your conversation is then sent to that provider.</small>
+            <small>The brain on this computer is always tried first (nothing leaves your computer). Turn this on to also try the other providers you saved a key for; your conversation is then sent to that provider.</small>
           </div>
         </label>
         {error && <p className="chat-error" role="alert">{error}</p>}
-        <p className="muted intel-foot">Keys are stored in your macOS Keychain and sent only to the provider you choose. Cloud replies send your conversation to that provider.</p>
+        <p className="muted intel-foot">Keys are stored in your system credential vault and sent only to the provider you choose. Cloud replies send your conversation to that provider.</p>
       </div>
     </div>
   );
@@ -1419,7 +1419,7 @@ function MemoryPanel({
         <div className="mem-consent">
           <span>
             <b>Remember conversations</b>
-            <small>{consent ? "On · kept encrypted on this Mac" : "Off · only \u201cremember that\u2026\u201d is kept"}</small>
+            <small>{consent ? "On · kept encrypted on this computer" : "Off · only \u201cremember that\u2026\u201d is kept"}</small>
           </span>
           <button className={`pill ${consent ? "on" : ""}`} role="switch" aria-checked={consent}
             aria-label="Remember our conversations" onClick={() => onConsent(!consent)}>{consent ? "On" : "Off"}</button>
@@ -1775,10 +1775,10 @@ function ProvidersModal({
             <h3>Intelligence · OpenRouter</h3>
             <small>
               {!desktop
-                ? "Browser preview · launch desktop app for macOS Keychain"
+                ? "Browser preview · launch desktop app for credential vault"
                 : status?.hasKey
-                  ? `Connected · Keychain (${status.keyHint ?? "saved"})`
-                  : "Not configured · stored in macOS Keychain only"}
+                  ? `Connected · Credential vault (${status.keyHint ?? "saved"})`
+                  : "Not configured · stored in system credential vault only"}
             </small>
           </div>
           <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
@@ -1801,11 +1801,11 @@ function ProvidersModal({
             value={apiKeyDraft}
             disabled={!desktop || busy}
             onChange={(e) => setApiKeyDraft(e.target.value)}
-            placeholder={desktop ? "Paste OpenRouter API key (sk-or-…)" : "Desktop Keychain required"}
+            placeholder={desktop ? "Paste OpenRouter API key (sk-or-…)" : "Desktop credential vault required"}
             aria-label="OpenRouter API key"
           />
           <button type="submit" className="secondary" disabled={!desktop || busy || !apiKeyDraft.trim()}>
-            Save to Keychain
+            Save key
           </button>
           {desktop && status?.hasKey && (
             <button type="button" className="secondary" disabled={busy} onClick={() => void run(() => ipc.clearProviderKey())}>

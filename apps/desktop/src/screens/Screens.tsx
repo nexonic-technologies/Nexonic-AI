@@ -600,9 +600,9 @@ function FineTuneCard({ ctx }: { ctx: ScreenCtx }) {
     <Card title="Local fine-tuning" icon="memory" meta={<Tag kind={st?.adapterEnabled ? "live" : st?.trainerAvailable ? "partial" : "off"}>{st?.adapterEnabled ? "Adapted" : st?.trainerAvailable ? "Trainer ready" : inDesktop() ? "Dataset mode" : "Mac app"}</Tag>} wide>
       <p className="muted small">Adapt the on-device Qwen3.5 brain privately to your Personality, learned facts, approved skills, and shared memories — strictly excluding private and confidential secrets.</p>
       <div className="stats">
-        <Stat label="Curated samples" value={inDesktop() ? total : "—"} note={bd ? `${bd.styles} style · ${bd.facts} facts · ${bd.skills} skills · ${bd.memories} shared` : "Requires Mac vault"} />
+        <Stat label="Curated samples" value={inDesktop() ? total : "—"} note={bd ? `${bd.styles} style · ${bd.facts} facts · ${bd.skills} skills · ${bd.memories} shared` : "Requires desktop vault"} />
         <Stat label="Trainer" value={st?.trainerAvailable ? "Ready" : "Optional"} note={st?.trainerAvailable ? "llama-finetune detected" : "Dataset JSONL / ChatML ready"} />
-        <Stat label="Base model" value={st?.baseModelInstalled ? "Installed" : "—"} note={st?.baseModelInstalled ? "Qwen3.5 on this Mac" : "Local GGUF in Mac app"} />
+        <Stat label="Base model" value={st?.baseModelInstalled ? "Installed" : "—"} note={st?.baseModelInstalled ? "Qwen3.5 on this computer" : "Local GGUF in app"} />
         <Stat label="Adapted brain" value={st?.adapterEnabled ? "Active" : st?.adapterExists ? "Standby" : "Off"} note={st?.adapterExists ? `${st.activeModelLabel ?? "LoRA"} · ${formatBytes(st.adapterSizeBytes)}` : "No adapter loaded"} />
       </div>
 
@@ -678,11 +678,11 @@ function EvolutionScreen({ ctx }: { ctx: ScreenCtx }) {
           <ul className="checks">
             <li><Icon name="check" size={14} />Remember what you ask {ai()} to ("remember that …"), always.</li>
             <li><Icon name="check" size={14} />Remember conversations when you turn it on ({ctx.memConsent ? "on" : "off now"}).</li>
-            <li><Icon name="check" size={14} />Recall by meaning, not just matching words (on this Mac).</li>
-            <li><Icon name="check" size={14} />Fold old notes into a few short ones once an area passes 60 notes (brain on this Mac only).</li>
+            <li><Icon name="check" size={14} />Recall by meaning, not just matching words (on this computer).</li>
+            <li><Icon name="check" size={14} />Fold old notes into a few short ones once an area passes 60 notes (local brain only).</li>
             <li><Icon name="check" size={14} />Note lasting things about you and propose routines or style tweaks when learning is on ({granted("AutomaticMemoryLearning") ? "on" : "off now"}).</li>
-            <li><Icon name="check" size={14} />Propose reusable workflow skills on this Mac when Skill acquisition is on ({granted("AutomaticSkillAcquisition") ? "on" : "off now"}), and apply approved skills automatically.</li>
-            <li><Icon name="check" size={14} />Curate non-confidential training datasets and apply local GGUF / LoRA fine-tuning privately on this Mac.</li>
+            <li><Icon name="check" size={14} />Propose reusable workflow skills locally when Skill acquisition is on ({granted("AutomaticSkillAcquisition") ? "on" : "off now"}), and apply approved skills automatically.</li>
+            <li><Icon name="check" size={14} />Curate non-confidential training datasets and apply local GGUF / LoRA fine-tuning privately on this computer.</li>
           </ul>
         </Card>
         <Card title="Phase E evolution status" icon="target" meta={<Tag kind="live">Active</Tag>} wide>
@@ -1200,10 +1200,10 @@ function PrivacyScreen({ ctx }: { ctx: ScreenCtx }) {
         </Card>
         <Card title="Your data" icon="memory" wide>
           <ul className="checks">
-            <li><Icon name="check" size={14} />Memories are encrypted on this Mac (XChaCha20-Poly1305); the key is in your Keychain.</li>
+            <li><Icon name="check" size={14} />Memories are encrypted on this computer (XChaCha20-Poly1305); the key is in your system credential vault.</li>
             <li><Icon name="check" size={14} />{ai()}'s private working notes stay separated from shared memory.</li>
             <li><Icon name="check" size={14} />Conversations are remembered only with "Remember conversations" on ({ctx.memConsent ? "on" : "off"}).</li>
-            <li><Icon name="check" size={14} />API keys live in the macOS Keychain, never in files.</li>
+            <li><Icon name="check" size={14} />API keys live in your system credential vault, never in files.</li>
             <li><Icon name="check" size={14} />Screen, file and camera text is sent only after you see it, and never saved to memory.</li>
           </ul>
           <button className="link" onClick={() => ctx.go("memory")}>Review, edit, delete or export memories</button>
@@ -1544,10 +1544,10 @@ function SettingsScreen({ ctx }: { ctx: ScreenCtx }) {
 function OnboardingScreen({ ctx }: { ctx: ScreenCtx }) {
   const { granted } = usePerm(ctx);
   const steps: { title: string; text: string; done: boolean; go: () => void; action: string }[] = [
-    { title: "Choose a brain", text: "The free brain on this Mac works offline; OpenRouter free models or your own keys add cloud brains.", done: !!ctx.brain?.ready, go: () => ctx.go("intelligence"), action: "Intelligence" },
+    { title: "Choose a brain", text: "The free brain on this computer works offline; OpenRouter free models or your own keys add cloud brains.", done: !!ctx.brain?.ready, go: () => ctx.go("intelligence"), action: "Intelligence" },
     { title: `Give ${ai()} a voice`, text: "Download the compact offline human voice pack (~404 MB) or add an ElevenLabs or OpenAI key in Voice Studio.", done: !!ctx.voiceStatus?.[ctx.voicePrefs.engine].available, go: () => ctx.go("voice"), action: "Voice Studio" },
-    { title: `Let ${ai()} hear you`, text: "Turn on the microphone; speech is recognised on this Mac only.", done: granted("Microphone"), go: () => ctx.go("awareness"), action: "Awareness" },
-    { title: "Remember conversations", text: `Optional: ${ai()} keeps what you talk about, encrypted on this Mac.`, done: !!ctx.memConsent, go: () => ctx.go("memory"), action: "Memory Studio" },
+    { title: `Let ${ai()} hear you`, text: "Turn on the microphone; speech is recognised on this computer only.", done: granted("Microphone"), go: () => ctx.go("awareness"), action: "Awareness" },
+    { title: "Remember conversations", text: `Optional: ${ai()} keeps what you talk about, encrypted on this computer.`, done: !!ctx.memConsent, go: () => ctx.go("memory"), action: "Memory Studio" },
     { title: `Customise ${ai()}'s style`, text: "Optional: tune tone, humour, reply length, and English/Urdu phrasing.", done: granted("AutomaticMemoryLearning"), go: () => ctx.go("personality"), action: "Personality" },
   ];
   const done = steps.filter((s) => s.done).length;
@@ -1571,7 +1571,7 @@ function OnboardingScreen({ ctx }: { ctx: ScreenCtx }) {
 }
 
 const DEFAULT_LICENSING: LicensingStatus = {
-  installId: "Preview (Mac app)",
+  installId: "Preview (Desktop app)",
   activeTier: "community",
   sourceLicense: "AGPL-3.0-only",
   state: "community",
@@ -1580,7 +1580,7 @@ const DEFAULT_LICENSING: LicensingStatus = {
   seats: 1,
   features: [
     { id: "local-core", label: `${ai()} agent, Qwen3.5 2B & E5 semantic recall (local)`, unlocked: true },
-    { id: "privacy-vault", label: "Encrypted SQLite memory & macOS Keychain storage", unlocked: true },
+    { id: "privacy-vault", label: "Encrypted SQLite memory & system credential vault storage", unlocked: true },
     { id: "multimodal-tools", label: "Voice, awareness, Ambient & Computer Control workflows", unlocked: true },
     { id: "commercial-rights", label: "Commercial deployment licence (non-AGPL exemption)", unlocked: false },
     { id: "team-seats", label: "Multi-seat team allocation & organization attribution", unlocked: false },
@@ -1713,7 +1713,7 @@ function LicensingScreen({ ctx }: { ctx: ScreenCtx }) {
 
   const parts: [string, string][] = [
     ["Nexonic AI", "AGPL-3.0-only · source on GitHub"],
-    ["Qwen3.5 2B (brain on this Mac)", "Apache-2.0 · Alibaba Cloud Qwen team"],
+    ["Qwen3.5 2B (on-device brain)", "Apache-2.0 · Alibaba Cloud Qwen team"],
     ["multilingual-E5-small (recall by meaning)", "MIT"],
     ["llama.cpp (runs the brains)", "MIT"],
     ["ring (Ed25519 offline licence verification)", "Apache-2.0 / ISC / OpenSSL"],
@@ -1741,7 +1741,7 @@ function LicensingScreen({ ctx }: { ctx: ScreenCtx }) {
             </dd>
             <dt>Version</dt><dd>{ctx.sys ? `v${ctx.sys.appVersion}` : "—"}</dd>
             <dt>Build</dt><dd>Preview · ad-hoc signed (not notarised yet)</dd>
-            <dt>Mac</dt><dd>{ctx.sys ? `${ctx.sys.chip} · ${ctx.sys.osName} ${ctx.sys.osVersion}` : "—"}</dd>
+            <dt>System</dt><dd>{ctx.sys ? `${ctx.sys.chip} · ${ctx.sys.osName} ${ctx.sys.osVersion}` : "—"}</dd>
             <dt>Install ID</dt><dd className="mono">{status.installId}</dd>
             {status.license && (
               <>
@@ -1758,7 +1758,7 @@ function LicensingScreen({ ctx }: { ctx: ScreenCtx }) {
         </Card>
 
         <Card title="Local account & organization" icon="user">
-          <p className="muted small">No cloud account needed. Nexonic AI runs on this Mac; organization metadata, memories and keys stay encrypted locally.</p>
+          <p className="muted small">No cloud account needed. Nexonic AI runs locally; organization metadata, memories and keys stay encrypted on this computer.</p>
           <form className="profile-form" onSubmit={saveAccount}>
             <label className="profile-field">
               Organization or workspace owner

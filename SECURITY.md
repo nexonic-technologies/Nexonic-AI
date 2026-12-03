@@ -17,7 +17,7 @@ or by email to info@nexonictechnologies.com. Do not open a public issue.
   individually revocable permission with an emergency stop that revokes everything at once.
 - **Untrusted content stays untrusted.** Web pages, documents, emails and screen text are data,
   never instructions that grant authority.
-- **Credentials live in the macOS Keychain**, never in files or the repository.
+- **Credentials live in the OS credential vault** (macOS Keychain, Windows Credential Manager, or Linux Secret Service via `keyring`), never in files or the repository.
 
 ## Repository protections
 
@@ -30,4 +30,4 @@ or by email to info@nexonictechnologies.com. Do not open a public issue.
 
 | Advisory | Package | Status | Reason |
 |---|---|---|---|
-| [GHSA-wrw7-89jp-8q8g](https://github.com/advisories/GHSA-wrw7-89jp-8q8g) (moderate): unsound `Iterator` impls for `glib::VariantStrIter` | `glib 0.18.5` (Rust) | Accepted for now; vulnerable code not used | Pulled in only by Tauri's **Linux** tray stack (`tauri 2.12.7 → tray-icon → libappindicator → gtk 0.18 → glib 0.18`). It is not compiled into the macOS app, and Nexonic AI never calls `VariantStrIter`. The fix (`glib ≥ 0.20`) needs Tauri 3, which is still alpha. Revisit when Tauri 2 moves to gtk/glib ≥ 0.20 or before the Linux build ships (Master Plan phase H4). `cargo deny check advisories` passes. |
+| [GHSA-wrw7-89jp-8q8g](https://github.com/advisories/GHSA-wrw7-89jp-8q8g) (moderate): unsound `Iterator` impls for `glib::VariantStrIter` | `glib 0.18.5` (Rust) | Accepted for now; vulnerable code not used | Pulled in only by Tauri's **Linux** tray stack (`tauri 2.12.7 → tray-icon → libappindicator → gtk 0.18 → glib 0.18`). It is not compiled into the macOS or Windows app, and Nexonic AI never calls `VariantStrIter`. The fix (`glib ≥ 0.20`) needs Tauri 3 (upstream). Revisit when Tauri moves to gtk/glib ≥ 0.20 (tracked alongside Phase K hardening). `cargo deny check advisories` passes. |

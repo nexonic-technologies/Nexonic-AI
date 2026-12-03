@@ -63,7 +63,7 @@ export function ContextSheet({
         </header>
         {ctx.preview && <img className="screen-preview" src={ctx.preview} alt={`${ctx.title}: the picture as captured`} />}
         <label className="screen-text">
-          <span>Text read on this Mac{ctx.truncated ? " (shortened)" : ""} · you can remove anything before sending</span>
+          <span>Text read on this computer{ctx.truncated ? " (shortened)" : ""} · you can remove anything before sending</span>
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={7} spellCheck={false}
             placeholder="No text was found." />
         </label>
@@ -80,8 +80,8 @@ export function ContextSheet({
         <p className={cloud ? "screen-note warn" : "screen-note"}>
           {cloud
             ? `${ai()} uses ${brain}: the text above${sendPicture ? " and the picture" : ""} will be sent to ${brain}.${ctx.preview && !sendPicture ? " The picture is not sent." : ""}`
-            : `${ai()} uses ${brain}: the text stays on this Mac.${ctx.preview ? " The picture is not sent anywhere." : ""}`}
-          {ctx.preview && !pictures && cloud ? ` ${brain} reads text only; choose a brain that sees pictures (e.g. GPT-4o, Claude, or a free OpenRouter vision model) to send pictures.` : ""}
+            : `${ai()} uses ${brain}: the text stays on this computer.${ctx.preview ? " The picture is not sent anywhere." : ""}`}
+          {ctx.preview && !pictures && cloud ? ` ${brain} reads text only; choose a brain that sees pictures (e.g. GPT-4o, Claude, Gemini, or a free OpenRouter vision model) to send pictures.` : ""}
         </p>
         <div className="screen-actions">
           <button className="ghost" onClick={onClose}>Cancel</button>
@@ -181,7 +181,7 @@ export function WebsiteSheet({ onRead, onClose }: { onRead: (url: string) => Pro
           <Icon name="world" size={22} />
           <div>
             <h3>Read a website</h3>
-            <small>The page is fetched once from this Mac</small>
+            <small>The page is fetched once from this computer</small>
           </div>
           <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
         </header>

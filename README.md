@@ -2,7 +2,7 @@
 
 **Autonomous Intelligence. Encrypted Local Memory. Built Around You.**
 
-Nexonic AI is a privacy-first personal AI assistant built by [Nexonic Technologies](https://nexonictechnologies.com/). **Sharee** (the default name; each user can rename their assistant) is its one and only assistant: a single, capable agent that talks, remembers, sees (with permission), speaks, and acts on your computer with your confirmation. It runs on the **bundled on-device model** (Qwen3.5 2B via `llama.cpp` on Apple Silicon) or **your own API key** (OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter; Ollama and LM Studio support is planned), keeps memory encrypted on the device, and runs on **macOS, Windows and Linux** (Android next), updating itself automatically when a new release is out.
+Nexonic AI is a privacy-first personal AI assistant built by [Nexonic Technologies](https://nexonictechnologies.com/). **Sharee** (the default name; each user can rename their assistant) is its one and only assistant: a single, capable agent that talks, remembers, sees (with permission), speaks, and acts on your computer with your confirmation. It runs on the **on-device model** (`Qwen3.5 2B` via `llama.cpp`: bundled on macOS Apple Silicon, one-time SHA-256 verified download on Windows and Linux) or **your own API key** (OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter; Ollama and LM Studio support is planned), keeps memory encrypted on the device, and runs on **macOS, Windows and Linux** (Android next), updating itself automatically when a new release is out.
 
 See the [Master Plan](docs/MASTER_PLAN.md) for goals and roadmap.
 
@@ -13,9 +13,9 @@ See the [Master Plan](docs/MASTER_PLAN.md) for goals and roadmap.
 | Layer | Technology | What is implemented today |
 |---|---|---|
 | **Desktop Shell** | Tauri 2 + Rust core + React 19 + TypeScript | Multi-screen workstation (`01`–`19`), Floating Ambient window (`⌘⇧Space`), menu-bar runtime & scheduled routines |
-| **Sharee Presence** | Three.js `WebGL` + reactive shaders | Centered animated 3D `NeuralCore`, fluid silk wave `StageBackdrop`, interactive 6 cognitive nodes, `Overview` card drawer, `SHAREE` live status pill, Nexonic brand theme (navy, indigo→violet, signal orange) in Dark & Light plus 4 alternate palettes, interactive motion layer (3D tilt, magnetic controls, page transitions, cursor aurora) and an interactive synapse background on every page |
-| **Local Intelligence** | Embedded `llama.cpp` (Metal on Apple Silicon) + `multilingual-E5-small` | Bundled `Qwen3.5 2B Q4_K_M` (`298 ms` load, `89.2 ms` TTFT, `~56.8 tok/s` on M5 16 GB), dynamic per-turn KV sizing, semantic vector memory recall |
-| **Cloud Model Router** | OpenRouter (free-tier default) + BYOK (`OpenAI`, `Anthropic`, `DeepSeek`) | Strict `allow_paid = false` default, `429` cooldown rotation, vision image routing, Keychain credential storage |
+| **Sharee Presence** | Three.js `WebGL` + reactive shaders | Centered animated 3D `NeuralCore` orb with synapse tethers & heartbeat, fluid silk wave `StageBackdrop`, interactive 6 cognitive nodes, `Overview` card drawer, Nexonic brand theme (navy, indigo→violet, signal orange) in Dark & Light plus 4 alternate palettes, interactive motion layer (3D tilt, magnetic controls, page transitions, cursor aurora) and an interactive synapse background on every page |
+| **Local Intelligence** | Embedded `llama.cpp` (Metal on Apple Silicon, CPU on Windows/Linux) + `multilingual-E5-small` | `Qwen3.5 2B Q4_K_M` bundled on Mac (`298 ms` load, `89.2 ms` TTFT, `~56.8 tok/s` on M5 16 GB) or verified in-app download on Windows/Linux (`M59`), dynamic per-turn KV sizing, semantic vector memory recall (Mac) |
+| **Cloud Model Router** | OpenRouter (free-tier default) + BYOK (`OpenAI`, `Anthropic`, `Google Gemini`, `DeepSeek`) | Strict `allow_paid = false` default, `429` cooldown rotation, vision image routing, OS credential vault storage |
 | **Offline Human Voice** | Supertonic 3 CPU ONNX (`~404 MB` on-demand pack) + Speech Prep | Cross-platform offline human voice (`M4` default for Sharee) in English & Pakistani Urdu (Devanagari phonetics) at `~566 MB` RSS; optional ElevenLabs & OpenAI TTS |
 | **Memory & Confidentiality** | Encrypted SQLite (`XChaCha20-Poly1305`) + `WAL` | Strict domain separation (`Private(Sharee)`, `Collective`), `never_share_with` user confidentiality isolation, corrections & consolidation |
 | **Awareness & Computer Control** | Swift native helpers (`nexonic-see`, `nexonic-listen`) | On-demand window OCR, selected text, Spotlight/document reading, SSRF-guarded websites, single photo camera capture, user-confirmed 1–8 step workflows |
@@ -64,12 +64,12 @@ docs/            Design system, coverage matrix, milestones, status, evaluation 
 ## Documentation Index
 
 - [Implementation Status](docs/IMPLEMENTATION_STATUS.md) — component-by-component engineering tracker
-- [Milestones](docs/MILESTONES.md) — Phase A–F delivery log (`M01`–`M50`)
+- [Milestones](docs/MILESTONES.md) — Phase A–H delivery log (`M01`–`M60`)
 - [Research & Architecture](docs/RESEARCH_AND_ARCHITECTURE.md) — system decisions and security boundaries
 - [Master Plan](docs/MASTER_PLAN.md) — vision, goals and roadmap for Sharee
 - [Design System](docs/DESIGN_SYSTEM.md) & [Design Coverage Matrix](docs/DESIGN_COVERAGE_MATRIX.md) — tokens, motion rules, and all 19 screens
 - [Evaluation Framework](docs/EVALUATION.md) — 5-pillar automated metrics & M5 hardware benchmarks
-- [Windows Roadmap](docs/WINDOWS_ROADMAP.md) — architecture & low-RAM (`4–8 GB`) Windows delivery plan
+- [Cross-Platform Roadmap](docs/WINDOWS_ROADMAP.md) — Windows 10/11 & Linux parity plan and low-RAM (`4–8 GB`) targets
 - [Known Limitations](docs/KNOWN_LIMITATIONS.md) — honest operational limits & signing status
 - [Release Notes](docs/RELEASE_NOTES.md) & [Security Policy](SECURITY.md)
 
@@ -83,4 +83,4 @@ Nexonic AI is licensed under the [GNU Affero General Public License v3.0](LICENS
 
 - **Local Reasoning:** [Qwen3.5 2B](https://huggingface.co/Qwen/Qwen.5-2B) (`Apache-2.0`, Q4_K_M GGUF) via `llama.cpp` (`MIT`). Downloaded & SHA-256 verified during release builds in CI.
 - **Semantic Memory Recall:** `multilingual-E5-small` (`MIT`, Q8_0 GGUF) converted cleanly from pinned revision and SHA-256 verified in CI.
-- **Offline Human Voice:** `Supertonic 3` ONNX model weights (`OpenRAIL-M`, optional `~404 MB` in-app download) executed locally via open-source `ort` runtime (`Apache-2.0`/`MIT`) on CPU across macOS and Windows.
+- **Offline Human Voice:** `Supertonic 3` ONNX model weights (`OpenRAIL-M`, optional `~404 MB` in-app download) executed locally via open-source `ort` runtime (`Apache-2.0`/`MIT`) on CPU across macOS, Windows, and Linux.

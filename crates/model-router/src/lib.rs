@@ -1,11 +1,12 @@
 //! Model routing for Sharee.
 //!
 //! Two kinds of brain:
-//! - **On this Mac**: a small open model shipped inside the app and run by
-//!   llama.cpp (Metal on Apple Silicon). Works offline, nothing leaves the Mac.
+//! - **On this computer**: a small open model shipped inside the app (or
+//!   downloaded once in the app) and run by llama.cpp (Metal on Apple Silicon,
+//!   CPU on Windows and Linux). Works offline, nothing leaves the computer.
 //! - **Cloud**: OpenRouter (free models with a free key) or the customer's own
-//!   key for OpenAI, Anthropic or DeepSeek. The [`openrouter`] module keeps the
-//!   free-only catalogue, cooldowns and fallback for OpenRouter.
+//!   key for OpenAI, Anthropic, Google Gemini or DeepSeek. The [`openrouter`]
+//!   module keeps the free-only catalogue, cooldowns and fallback for OpenRouter.
 //!
 //! Every reply is streamed token by token through a callback. Nothing here
 //! invents text: if no brain is available the caller gets an error and the UI
@@ -127,6 +128,7 @@ pub fn accepts_images(provider_id: &str, model: &str) -> bool {
             .iter()
             .any(|p| m.starts_with(p)),
         "anthropic" => m.starts_with("claude-"),
+        "gemini" => m.starts_with("gemini-"),
         _ => false,
     }
 }
@@ -194,6 +196,16 @@ pub const PROVIDERS: &[Provider] = &[
         key_url: "https://console.anthropic.com/settings/keys",
         free: false,
         note: "Paid key from your Anthropic account.",
+    },
+    Provider {
+        id: "gemini",
+        name: "Google Gemini",
+        wire: Wire::OpenAiCompatible,
+        base_url: "https://generativelanguage.googleapis.com/v1beta/openai",
+        default_model: "gemini-2.5-flash",
+        key_url: "https://aistudio.google.com/apikey",
+        free: false,
+        note: "API key from Google AI Studio (free tier or billing-enabled).",
     },
     Provider {
         id: "deepseek",
@@ -325,6 +337,7 @@ mod tests {
     fn knows_which_brains_see_pictures() {
         assert!(accepts_images("openai", "gpt-4o-mini"));
         assert!(accepts_images("anthropic", "claude-sonnet-4-5"));
+        assert!(accepts_images("gemini", "gemini-2.5-flash"));
         assert!(!accepts_images("deepseek", "deepseek-chat"));
         assert!(!accepts_images("openai", "gpt-3.5-turbo"));
         assert_eq!(
@@ -343,6 +356,7 @@ mod tests {
         assert_eq!(ids.len(), PROVIDERS.len());
         assert!(PROVIDERS.iter().all(|p| p.base_url.starts_with("https://")));
         assert!(provider("openrouter").is_some_and(|p| p.free));
+        assert!(provider("gemini").is_some());
         assert!(provider("nope").is_none());
     }
 
