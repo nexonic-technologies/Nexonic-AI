@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { historyFor, responders, splitAction, withContext, type Turn } from "../src/lib/conversation.ts";
+import { historyFor, responders, splitAction, splitReply, withContext, type Turn } from "../src/lib/conversation.ts";
 import { check, describe as describeRoutine, dueAt, settled, type Routine } from "../src/lib/routines.ts";
 import { DEFAULT_VOICE_PREFS, engineVoiceFor, speakable, takeSentences, withDefaults } from "../src/lib/voice.ts";
 import { pickLocale } from "../src/lib/listen.ts";
@@ -107,4 +107,25 @@ test("routine scheduler detects due vs missed runs and disables completed one-ti
   assert.equal(afterOnce.enabled, false);
   assert.equal(afterOnce.lastRun, "2026-12-01");
   assert.equal(describeRoutine(dueSoon), "Every day · 10:15");
+});
+
+test("splitReply isolates <think> reasoning and PLAN steps cleanly during streaming and completion", () => {
+  const midThink = splitReply("<think>\n1. Check constraints\n2. Verify file", false);
+  assert.equal(midThink.text, "");
+  assert.equal(midThink.reasoning, "1. Check constraints\n2. Verify file");
+
+  const partialTag = splitReply("Checking now.\n<thi", false);
+  assert.equal(partialTag.text, "Checking now.");
+
+  const finished = splitReply(
+    "<think>\nVerified path inside home.\n</think>\nPLAN: [✓] Confirm folder path\nPLAN: [ ] Open Finder\nReady when you are.\nACTION: open folder ~/Documents",
+    true,
+  );
+  assert.equal(finished.reasoning, "Verified path inside home.");
+  assert.deepEqual(finished.plan, [
+    { checked: true, text: "Confirm folder path" },
+    { checked: false, text: "Open Finder" },
+  ]);
+  assert.equal(finished.text, "Ready when you are.");
+  assert.deepEqual(finished.action, { kind: "folder", target: "~/Documents", state: "ask" });
 });

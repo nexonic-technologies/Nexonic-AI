@@ -42,8 +42,11 @@ Roadmap and completed milestones for Nexonic AI (`Sharee` single-agent architect
 ## Phase I — Brain choice made effortless
 - **M61 — One-screen guided Brain setup (`Intelligence`):** Active brain readiness/privacy/vision summary banner with 1-click guided CTA (download or Cloud APIs), category tabs (`All brains`, `On-device`, `Cloud APIs`), inline model preset pills, auto-activation when saving a key or finishing a local download while unready, inline OpenRouter free-only cost guard toggle, per-provider live verification (`brain_test_provider`), and live fallback chain preview.
 
+## Phase J — Stronger brain (in progress)
+- **M62 — Visible step-by-step reasoning & planning self-checks:** Adaptive complexity detection (`is_complex_ask`) unlocks Qwen3.5 `<think>...</think>` reasoning on complex asks (`chatml_prompt_for`), extracts `reasoning_content` / Anthropic `thinking_delta` streams in `cloud.rs`, cleanly isolates `<think>` and `PLAN:` checklist steps from spoken/TTS text (`splitReply`), renders a collapsible **Reasoning & self-check** trace and numbered plan list in the conversation panel, and exposes `brain_set_reasoning` in Intelligence.
+
 ## Next phases (see [MASTER_PLAN.md](MASTER_PLAN.md))
-- **Phase H — Mac release first (now):** real-hardware UI/WKWebView check on MacBook Pro M5, signed/notarized DMG (needs Developer ID), auto-update, baselines.
+- **Phase H — Mac release first:** real Apple Silicon M5 helper builds verified (`scripts/build-helpers.sh`); remaining: interactive WKWebView manual pass and Developer ID notarization (needs Developer ID).
 - **Phase H2/H3/H4 — Android, Windows, Linux:** native mic & screen helpers; RAM-tiered local models (`4–8 GB`); Authenticode signing; Android Tauri mobile build.
-- **Phase J — More capable Sharee:** visible multi-step reasoning/planning, tool use beyond `ACTION:` lines, richer document and web understanding.
+- **Phase J (next) — Richer tools & outcome learning:** tool use beyond `ACTION:` lines (files, web, calendar), outcome-weighted decisions, and scheduled autonomous routines with approvals.
 - **Phase K — Hardening & release:** signed builds on all OSes, SQLCipher at rest, accessibility audit.

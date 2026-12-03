@@ -1,7 +1,7 @@
 //! The on-device brain: a GGUF model run by llama.cpp on its own thread.
 //! On Apple Silicon every layer runs on the GPU through Metal.
 
-use crate::{chatml_prompt, GenOptions, Message, RouterError, StopFlag, Utf8Stream};
+use crate::{chatml_prompt_for, GenOptions, Message, RouterError, StopFlag, Utf8Stream};
 use llama_cpp_2::context::params::LlamaContextParams;
 use llama_cpp_2::llama_backend::LlamaBackend;
 use llama_cpp_2::llama_batch::LlamaBatch;
@@ -41,6 +41,7 @@ enum Event {
 struct Job {
     messages: Vec<Message>,
     opts: GenOptions,
+    allow_thinking: bool,
     stop: Arc<StopFlag>,
     events: mpsc::Sender<Event>,
 }
@@ -171,11 +172,24 @@ impl LocalEngine {
         stop: Arc<StopFlag>,
         on_token: &mut dyn FnMut(&str),
     ) -> Result<String, RouterError> {
+        self.chat_with_thinking(messages, opts, false, stop, on_token)
+    }
+
+    /// Streams a reply, optionally leaving on-device `<think>` reasoning active.
+    pub fn chat_with_thinking(
+        &self,
+        messages: Vec<Message>,
+        opts: GenOptions,
+        allow_thinking: bool,
+        stop: Arc<StopFlag>,
+        on_token: &mut dyn FnMut(&str),
+    ) -> Result<String, RouterError> {
         let (events, rx) = mpsc::channel();
         self.jobs
             .send(Job {
                 messages,
                 opts,
+                allow_thinking,
                 stop,
                 events,
             })
@@ -249,7 +263,7 @@ fn generate(
         RouterError::LocalUnavailable(format!("{what}: {e}"))
     };
     let vocab = model.vocab();
-    let prompt = chatml_prompt(&job.messages);
+    let prompt = chatml_prompt_for(&job.messages, job.allow_thinking);
     let tokens = vocab.tokenize(prompt.as_bytes(), false, true);
     let room = ctx_tokens as usize;
     let max_new = job.opts.max_tokens as usize;
