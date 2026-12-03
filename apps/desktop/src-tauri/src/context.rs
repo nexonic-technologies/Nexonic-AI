@@ -260,7 +260,220 @@ fn strip_rtf(raw: &str) -> String {
         .to_string()
 }
 
-/// Cross-platform pure-Rust document text extraction (used directly on Windows/Linux,
+/// Minimal pure-Rust ZIP reader + XML extractor for Word (`.docx`) and OpenDocument (`.odt`).
+const MAX_ZIP_XML: usize = 16 * 1024 * 1024;
+
+fn le_u16(b: &[u8], at: usize) -> Option<u16> {
+    b.get(at..at + 2)
+        .and_then(|s| s.try_into().ok())
+        .map(u16::from_le_bytes)
+}
+
+fn le_u32(b: &[u8], at: usize) -> Option<u32> {
+    b.get(at..at + 4)
+        .and_then(|s| s.try_into().ok())
+        .map(u32::from_le_bytes)
+}
+
+fn extract_zip_entry(bytes: &[u8], entry_name: &str) -> Result<Vec<u8>, String> {
+    if bytes.len() < 22 {
+        return Err("Document archive is empty or damaged.".into());
+    }
+    let min_eocd = bytes.len().saturating_sub(65_557);
+    let eocd = (min_eocd..=bytes.len() - 22)
+        .rev()
+        .find(|&i| bytes[i..i + 4] == [0x50, 0x4b, 0x05, 0x06])
+        .ok_or_else(|| "Document archive directory was not found.".to_string())?;
+    let total_entries = le_u16(bytes, eocd + 10).ok_or("Bad archive header")? as usize;
+    let cd_offset = le_u32(bytes, eocd + 16).ok_or("Bad archive header")? as usize;
+    let cd_size = le_u32(bytes, eocd + 12).ok_or("Bad archive header")? as usize;
+    let cd_end = cd_offset
+        .checked_add(cd_size)
+        .filter(|&end| end <= eocd)
+        .ok_or_else(|| "Document archive directory is out of bounds.".to_string())?;
+
+    let mut pos = cd_offset;
+    for _ in 0..total_entries {
+        if pos + 46 > cd_end || bytes[pos..pos + 4] != [0x50, 0x4b, 0x01, 0x02] {
+            break;
+        }
+        let method = le_u16(bytes, pos + 10).ok_or("Bad archive entry")?;
+        let comp_size = le_u32(bytes, pos + 20).ok_or("Bad archive entry")? as usize;
+        let uncomp_size = le_u32(bytes, pos + 24).ok_or("Bad archive entry")? as usize;
+        let name_len = le_u16(bytes, pos + 28).ok_or("Bad archive entry")? as usize;
+        let extra_len = le_u16(bytes, pos + 30).ok_or("Bad archive entry")? as usize;
+        let comment_len = le_u16(bytes, pos + 32).ok_or("Bad archive entry")? as usize;
+        let local_off = le_u32(bytes, pos + 42).ok_or("Bad archive entry")? as usize;
+
+        let name_start = pos + 46;
+        let name_end = name_start + name_len;
+        let next = name_end + extra_len + comment_len;
+        if next > cd_end {
+            break;
+        }
+        let name = std::str::from_utf8(&bytes[name_start..name_end]).unwrap_or("");
+        if name == entry_name {
+            if uncomp_size > MAX_ZIP_XML || local_off + 30 > bytes.len() {
+                return Err("Document body is too large or malformed.".into());
+            }
+            if bytes[local_off..local_off + 4] != [0x50, 0x4b, 0x03, 0x04] {
+                return Err("Bad local file header inside document.".into());
+            }
+            let l_name_len = le_u16(bytes, local_off + 26).ok_or("Bad local entry")? as usize;
+            let l_extra_len = le_u16(bytes, local_off + 28).ok_or("Bad local entry")? as usize;
+            let data_start = local_off + 30 + l_name_len + l_extra_len;
+            let data_end = data_start
+                .checked_add(comp_size)
+                .filter(|&end| end <= bytes.len())
+                .ok_or_else(|| "Compressed document entry extends past EOF.".to_string())?;
+            let payload = &bytes[data_start..data_end];
+            return match method {
+                0 => {
+                    if payload.len() > MAX_ZIP_XML {
+                        Err("Document body exceeds 16 MB limit.".into())
+                    } else {
+                        Ok(payload.to_vec())
+                    }
+                }
+                8 => {
+                    let mut out = Vec::with_capacity(uncomp_size.min(64 * 1024));
+                    let decoder = flate2::read::DeflateDecoder::new(payload);
+                    decoder
+                        .take((MAX_ZIP_XML + 1) as u64)
+                        .read_to_end(&mut out)
+                        .map_err(|e| format!("Could not decompress document body: {e}"))?;
+                    if out.len() > MAX_ZIP_XML {
+                        return Err("Document body exceeds 16 MB limit.".into());
+                    }
+                    Ok(out)
+                }
+                _ => Err("Unsupported compression inside document archive.".into()),
+            };
+        }
+        pos = next;
+    }
+    Err("Could not find the text body inside that document.".into())
+}
+
+fn extract_ooxml_or_odf_text(bytes: &[u8], is_docx: bool) -> Result<String, String> {
+    use quick_xml::events::Event;
+    use quick_xml::Reader;
+
+    let entry = if is_docx {
+        "word/document.xml"
+    } else {
+        "content.xml"
+    };
+    let xml_bytes = extract_zip_entry(bytes, entry)?;
+    let xml = String::from_utf8_lossy(&xml_bytes);
+    let mut reader = Reader::from_str(&xml);
+    reader.config_mut().trim_text(false);
+
+    let mut out = String::new();
+    let mut collect_text = !is_docx;
+    let mut odt_text_depth = 0usize;
+    let mut skip_depth = 0usize;
+
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(ref e)) => {
+                let name = e.name();
+                let local_name = name.local_name();
+                let local = local_name.as_ref();
+                if skip_depth > 0 {
+                    skip_depth += 1;
+                } else if is_docx {
+                    match local {
+                        "t" | "instrText" => collect_text = true,
+                        "delText" => skip_depth = 1,
+                        "tab" => out.push('\t'),
+                        "br" | "cr" => out.push('\n'),
+                        _ => {}
+                    }
+                } else {
+                    match local {
+                        "annotation" | "note" => skip_depth = 1,
+                        "p" | "h" => odt_text_depth += 1,
+                        "tab" if odt_text_depth > 0 => out.push('\t'),
+                        "s" if odt_text_depth > 0 => out.push(' '),
+                        "line-break" if odt_text_depth > 0 => out.push('\n'),
+                        _ => {}
+                    }
+                }
+            }
+            Ok(Event::Empty(ref e)) => {
+                if skip_depth == 0 {
+                    match e.name().local_name().as_ref() {
+                        "tab" if is_docx || odt_text_depth > 0 => out.push('\t'),
+                        "br" | "cr" | "line-break" if is_docx || odt_text_depth > 0 => {
+                            out.push('\n')
+                        }
+                        "s" if !is_docx && odt_text_depth > 0 => out.push(' '),
+                        _ => {}
+                    }
+                }
+            }
+            Ok(Event::End(ref e)) => {
+                let name = e.name();
+                let local_name = name.local_name();
+                let local = local_name.as_ref();
+                if skip_depth > 0 {
+                    skip_depth -= 1;
+                } else if is_docx {
+                    match local {
+                        "t" | "instrText" => collect_text = false,
+                        "tc" => {
+                            if !out.ends_with(['\n', '\t']) {
+                                out.push('\t');
+                            }
+                        }
+                        "p" | "tr" => {
+                            if out.ends_with('\t') {
+                                out.pop();
+                            }
+                            if !out.ends_with('\n') && !out.is_empty() {
+                                out.push('\n');
+                            }
+                        }
+                        _ => {}
+                    }
+                } else if matches!(local, "p" | "h") {
+                    odt_text_depth = odt_text_depth.saturating_sub(1);
+                    if !out.ends_with('\n') && !out.is_empty() {
+                        out.push('\n');
+                    }
+                }
+            }
+            Ok(Event::Text(e)) => {
+                if skip_depth == 0
+                    && ((is_docx && collect_text) || (!is_docx && odt_text_depth > 0))
+                {
+                    out.push_str(&decode_entities(e.as_ref()));
+                }
+            }
+            Ok(Event::CData(e)) => {
+                if skip_depth == 0
+                    && ((is_docx && collect_text) || (!is_docx && odt_text_depth > 0))
+                {
+                    out.push_str(e.as_ref());
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(e) => return Err(format!("Document XML could not be parsed: {e}")),
+            _ => {}
+        }
+    }
+
+    Ok(out
+        .lines()
+        .map(str::trim_end)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string())
+}
+
+/// Cross-platform pure-Rust document text extraction (used directly on Windows/Linux/Android,
 /// and as a fallback when the macOS helper is absent in development builds).
 pub fn extract_document_text(name: &str, bytes: &[u8]) -> Result<ContextText, String> {
     let ext = Path::new(name)
@@ -294,8 +507,12 @@ pub fn extract_document_text(name: &str, bytes: &[u8]) -> Result<ContextText, St
     } else if ext == "rtf" {
         let rtf = String::from_utf8_lossy(bytes);
         strip_rtf(&rtf)
+    } else if ext == "docx" {
+        extract_ooxml_or_odf_text(bytes, true)?
+    } else if ext == "odt" {
+        extract_ooxml_or_odf_text(bytes, false)?
     } else {
-        return Err("Reading PDF and Word files natively is supported on macOS; on Windows and Linux choose a text, Markdown, CSV, JSON, YAML, XML, HTML, or RTF file.".into());
+        return Err("Reading PDF and legacy .doc files natively is supported on macOS; on other platforms choose text, Markdown, Word (.docx), ODT, CSV, JSON, YAML, XML, HTML, or RTF.".into());
     };
     if raw_text.is_empty() {
         return Err("That file had no readable text.".into());
@@ -1202,5 +1419,92 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn make_single_file_zip(name: &str, content: &[u8], deflate: bool) -> Vec<u8> {
+        use std::io::Write;
+        let (method, compressed): (u16, Vec<u8>) = if deflate {
+            let mut enc =
+                flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+            enc.write_all(content).unwrap();
+            (8, enc.finish().unwrap())
+        } else {
+            (0, content.to_vec())
+        };
+        let mut out = Vec::new();
+        let local_offset = out.len() as u32;
+        out.extend_from_slice(&0x04034b50u32.to_le_bytes());
+        out.extend_from_slice(&20u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&method.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(content.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(&compressed);
+
+        let cd_offset = out.len() as u32;
+        out.extend_from_slice(&0x02014b50u32.to_le_bytes());
+        out.extend_from_slice(&20u16.to_le_bytes());
+        out.extend_from_slice(&20u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&method.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(content.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&local_offset.to_le_bytes());
+        out.extend_from_slice(name.as_bytes());
+        let cd_size = (out.len() as u32) - cd_offset;
+
+        out.extend_from_slice(&0x06054b50u32.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&cd_size.to_le_bytes());
+        out.extend_from_slice(&cd_offset.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out
+    }
+
+    #[test]
+    fn cross_platform_extracts_compressed_docx_and_stored_odt() {
+        let docx_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:t>Project Brief</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Budget:</w:t></w:r><w:r><w:tab/><w:t>$4200</w:t></w:r></w:p>
+  </w:body>
+</w:document>"#;
+        let docx = make_single_file_zip("word/document.xml", docx_xml, true);
+        let parsed_docx = extract_document_text("brief.docx", &docx).unwrap();
+        assert_eq!(parsed_docx.label, "File · brief.docx");
+        assert_eq!(parsed_docx.text, "Project Brief\nBudget:\t$4200");
+
+        let odt_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">
+  <office:body><office:text>
+    <text:h>Release Notes</text:h>
+    <text:p>Cross-platform <text:span>Sharee</text:span> build<office:annotation><text:p>ignore me</text:p></office:annotation></text:p>
+  </office:text></office:body>
+</office:document-content>"#;
+        let odt = make_single_file_zip("content.xml", odt_xml, false);
+        let parsed_odt = extract_document_text("notes.odt", &odt).unwrap();
+        assert_eq!(
+            parsed_odt.text,
+            "Release Notes\nCross-platform Sharee build"
+        );
     }
 }

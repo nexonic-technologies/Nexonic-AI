@@ -24,7 +24,7 @@ export const CONTEXT_MENU_ITEMS: {
 }[] = [
   { id: "look", icon: "screen", title: "Look at my screen", subtitle: "The window you are working in, once", cap: "Screen", capLabel: "Screen" },
   { id: "selection", icon: "apps", title: "Selected text", subtitle: "What you selected in another app", cap: "Applications", capLabel: "Applications" },
-  { id: "file", icon: "file", title: "A file…", subtitle: "Text, Markdown, HTML, RTF · PDF & Word on macOS", cap: "FilesAndFolders", capLabel: "Files & Folders" },
+  { id: "file", icon: "file", title: "A file…", subtitle: "Text, Word (.docx), ODT, Markdown, HTML, RTF · PDF on macOS", cap: "FilesAndFolders", capLabel: "Files & Folders" },
   { id: "search", icon: "search", title: "Search your files…", subtitle: "Documents in your home folder", cap: "FilesAndFolders", capLabel: "Files & Folders" },
   { id: "website", icon: "world", title: "A website…", subtitle: "Paste a link", cap: "WebsiteContext", capLabel: "Website context" },
   { id: "camera", icon: "camera", title: "Show something to the camera", subtitle: "One photo of a page or note, now", cap: "Camera", capLabel: "Camera" },

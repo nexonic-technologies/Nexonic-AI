@@ -86,7 +86,8 @@ export function VoiceSettings({
 
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="about-dialog intel-dialog voice-dialog" role="dialog" aria-label="Voice" onClick={(e) => e.stopPropagation()}>
+      <div className="about-dialog intel-dialog voice-dialog" role="dialog" aria-modal="true" aria-label="Voice" onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
         <header>
           <Icon name="wave" size={22} />
           <div>
