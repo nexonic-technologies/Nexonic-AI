@@ -170,10 +170,19 @@ pub struct BackgroundSettings {
 }
 
 fn settings(app: &AppHandle, state: &AppState) -> BackgroundSettings {
-    use tauri_plugin_autostart::ManagerExt;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let open_at_login = {
+        use tauri_plugin_autostart::ManagerExt;
+        app.autolaunch().is_enabled().unwrap_or(false)
+    };
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let open_at_login = {
+        let _ = app;
+        false
+    };
     BackgroundSettings {
         keep_running: keep_running(state),
-        open_at_login: app.autolaunch().is_enabled().unwrap_or(false),
+        open_at_login,
     }
 }
 
@@ -189,21 +198,25 @@ pub fn background_set(
     keep_running: Option<bool>,
     open_at_login: Option<bool>,
 ) -> Result<BackgroundSettings, String> {
-    use tauri_plugin_autostart::ManagerExt;
     if let Some(on) = keep_running {
         let mut m = state.memory.lock().map_err(|e| e.to_string())?;
         m.put(KEEP_KEY, if on { "true" } else { "false" })
             .map_err(|e| e.to_string())?;
     }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if let Some(on) = open_at_login {
+        use tauri_plugin_autostart::ManagerExt;
         let al = app.autolaunch();
         if on { al.enable() } else { al.disable() }
             .map_err(|e| format!("Could not change Open at login: {e}"))?;
     }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let _ = open_at_login;
     Ok(settings(&app, &state))
 }
 
 /// Shows the main window (from the menu bar or the Dock).
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
@@ -213,6 +226,7 @@ pub fn show_main(app: &AppHandle) {
 }
 
 /// The menu-bar icon: open the window, the ambient window, or quit.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn tray(app: &AppHandle) -> tauri::Result<()> {
     use tauri::menu::{MenuBuilder, MenuItemBuilder};
     use tauri::tray::TrayIconBuilder;

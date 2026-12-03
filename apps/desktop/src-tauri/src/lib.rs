@@ -23,6 +23,7 @@ mod proactive;
 mod recall;
 mod see;
 mod skills;
+#[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
 mod speech_prep;
 mod supertonic;
 mod tools;
@@ -818,13 +819,17 @@ async fn test_completion(
     res.1.map_err(|e| e.to_string())
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(ambient::plugin())
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
+        .manage(brain_download::DownloadFlag::default());
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let builder = builder
+        .plugin(ambient::plugin())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updater::Pending::default())
-        .manage(brain_download::DownloadFlag::default())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
@@ -846,21 +851,27 @@ pub fn run() {
                 tauri::WindowEvent::Destroyed => w.app_handle().exit(0),
                 _ => {}
             }
-        })
+        });
+
+    builder
         .setup(|app| {
             let dir = app
                 .path()
                 .app_data_dir()
                 .map_err(|e| format!("failed to locate app data directory: {e}"))?;
             std::fs::create_dir_all(&dir)?;
+            keychain::init_vault_dir(&dir);
             app.manage(AppState::open_or_fallback(&dir.join("memory.sqlite")));
             app.manage(brain::BrainState::default());
             app.manage(listen::ListenState::default());
             app.manage(supertonic::VoiceState::default());
             app.manage(context::Found::default());
-            ambient::register(app.handle());
-            if let Err(e) = background::tray(app.handle()) {
-                eprintln!("menu-bar icon not shown: {e}");
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                ambient::register(app.handle());
+                if let Err(e) = background::tray(app.handle()) {
+                    eprintln!("menu-bar icon not shown: {e}");
+                }
             }
             background::start(app.handle());
             Ok(())
