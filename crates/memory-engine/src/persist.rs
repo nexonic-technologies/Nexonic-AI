@@ -50,7 +50,8 @@ pub struct PersistentMemory {
     store: MemoryStore,
 }
 
-/// Restricts a regular file on Unix so only the owning user can read or write it (`0600`).
+/// Restricts a regular file so only the owning user can read or write it
+/// (`0600` on Unix, owner-only NTFS DACL on Windows).
 pub fn restrict_private_file(path: &Path) {
     #[cfg(unix)]
     {
@@ -63,7 +64,29 @@ pub fn restrict_private_file(path: &Path) {
             }
         }
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        if let Some(user) = std::env::var_os("USERNAME").and_then(|u| u.into_string().ok()) {
+            let clean_user = user.trim();
+            if !clean_user.is_empty() {
+                let owner = match std::env::var_os("USERDOMAIN").and_then(|d| d.into_string().ok())
+                {
+                    Some(dom) if !dom.trim().is_empty() => {
+                        format!("{}\\{}", dom.trim(), clean_user)
+                    }
+                    _ => clean_user.to_string(),
+                };
+                let _ = std::process::Command::new("icacls")
+                    .arg(path)
+                    .args(["/inheritance:r", "/grant:r", &format!("{owner}:(F)")])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .output();
+            }
+        }
+    }
+    #[cfg(all(not(unix), not(windows)))]
     let _ = path;
 }
 

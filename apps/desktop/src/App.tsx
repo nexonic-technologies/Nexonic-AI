@@ -1471,7 +1471,7 @@ function IntelligenceModal({
   const chain = buildFallbackChain(status);
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="about-dialog intel-dialog" role="dialog" aria-label="Intelligence" onClick={(e) => e.stopPropagation()}>
+      <div className="about-dialog intel-dialog" role="dialog" aria-modal="true" aria-label="Intelligence" onClick={(e) => e.stopPropagation()}>
         <header>
           <Icon name="intelligence" size={22} />
           <div>
@@ -1909,7 +1909,7 @@ function AboutModal({
 }) {
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="about-dialog" role="dialog" aria-label="About Nexonic AI" onClick={(e) => e.stopPropagation()}>
+      <div className="about-dialog" role="dialog" aria-modal="true" aria-label="About Nexonic AI" onClick={(e) => e.stopPropagation()}>
         <header>
           <Mark />
           <div>
@@ -1970,7 +1970,7 @@ function CommandPalette({
   ].filter((i) => i.label.toLowerCase().includes(q.toLowerCase()));
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="palette" role="dialog" aria-label="Command palette" onClick={(e) => e.stopPropagation()}>
+      <div className="palette" role="dialog" aria-modal="true" aria-label="Command palette" onClick={(e) => e.stopPropagation()}>
         <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a command…" aria-label="Command"
           onKeyDown={(e) => { if (e.key === "Enter" && items[0]) items[0].run(); }} />
         <ul>{items.map((i) => <li key={i.key}><button onClick={i.run}>{i.label}</button></li>)}</ul>
@@ -2009,7 +2009,7 @@ function ProvidersModal({
 
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="about-dialog providers-dialog" role="dialog" aria-label="Intelligence providers and model router" onClick={(e) => e.stopPropagation()}>
+      <div className="about-dialog providers-dialog" role="dialog" aria-modal="true" aria-label="Intelligence providers and model router" onClick={(e) => e.stopPropagation()}>
         <header>
           <Icon name="intelligence" size={22} />
           <div>

@@ -85,13 +85,13 @@ export function MemoryReview({ onClose, onChanged }: { onClose: () => void; onCh
   const desktop = items !== null;
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="about-dialog intel-dialog memrev" role="dialog" aria-label="Memory" onClick={(e) => e.stopPropagation()}
+      <div className="about-dialog intel-dialog memrev" role="dialog" aria-modal="true" aria-label="Memory" onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
         <header>
           <Icon name="memory" size={22} />
           <div>
             <h3>Memory</h3>
-            <small>What {ai()} remembers · encrypted on this Mac</small>
+            <small>What {ai()} remembers · encrypted on this device</small>
           </div>
           <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
         </header>

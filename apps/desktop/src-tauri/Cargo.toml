@@ -30,6 +30,8 @@ ring = "0.17"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 # Verifies downloaded models against their pinned SHA-256.
 sha2 = "0.10"
+flate2 = "1"
+quick-xml = "0.42"
 tauri-plugin-notification = "2"
 jiff = "0.2"
 unicode-normalization = "0.1"

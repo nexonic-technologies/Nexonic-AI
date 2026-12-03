@@ -56,13 +56,26 @@ pub struct HardeningStatus {
 
 pub fn build_hardening_status(state: &AppState) -> HardeningStatus {
     let db_permissions_private = state.db_path.as_deref().is_some_and(is_private_file_mode);
+    let vault = if cfg!(target_os = "macos") {
+        "Keychain key"
+    } else if cfg!(target_os = "windows") {
+        "Credential Manager key"
+    } else if cfg!(any(target_os = "android", target_os = "ios")) {
+        "app-private vault key"
+    } else {
+        "Secret Service key"
+    };
     let storage_note = if let Some(err) = &state.storage_error {
         format!("Temporary in-memory vault active ({err})")
     } else if state.persistent {
         if db_permissions_private {
-            "XChaCha20-Poly1305 encrypted SQLite · Keychain key · owner-only (0600)".into()
+            if cfg!(windows) {
+                format!("XChaCha20-Poly1305 encrypted SQLite · {vault} · owner-only ACL")
+            } else {
+                format!("XChaCha20-Poly1305 encrypted SQLite · {vault} · owner-only (0600)")
+            }
         } else {
-            "XChaCha20-Poly1305 encrypted SQLite · Keychain key".into()
+            format!("XChaCha20-Poly1305 encrypted SQLite · {vault}")
         }
     } else {
         "In-memory encrypted session store".into()

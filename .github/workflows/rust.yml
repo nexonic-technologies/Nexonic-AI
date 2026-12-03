@@ -44,3 +44,33 @@ jobs:
       # The on-device engine (llama.cpp: Metal on Apple Silicon, CPU on Windows & Linux).
       - run: cargo clippy -p nexonic-model-router --all-targets --features local --locked -- -D warnings
       - run: cargo test -p nexonic-model-router --features local --locked
+
+  android:
+    name: Android (NDK clippy) — ubuntu-latest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          components: clippy
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: android
+      - name: Clippy check Android NDK library target
+        shell: bash
+        run: |
+          mkdir -p apps/desktop/dist && touch apps/desktop/dist/index.html
+          NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then
+            NDK="$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/ndk/* 2>/dev/null | sort -V | tail -n 1)"
+          fi
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android24-clang"
+          export CXX_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android24-clang++"
+          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android24-clang"
+          export CMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake"
+          export ANDROID_ABI="arm64-v8a"
+          export ANDROID_PLATFORM="android-24"
+          cargo clippy -p nexonic-ai-desktop --lib --target aarch64-linux-android --locked -- -D warnings

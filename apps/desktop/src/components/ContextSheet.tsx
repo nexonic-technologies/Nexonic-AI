@@ -52,7 +52,8 @@ export function ContextSheet({
   const ask = () => { if (text.trim() || sendPicture) onAsk(q.trim() || fallbackQ, text, sendPicture ? ctx.preview : undefined); };
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="about-dialog intel-dialog screen-dialog" role="dialog" aria-label={ctx.title} onClick={(e) => e.stopPropagation()}>
+      <div className="about-dialog intel-dialog screen-dialog" role="dialog" aria-modal="true" aria-label={ctx.title} onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
         <header>
           <Icon name={ctx.icon} size={22} />
           <div>
@@ -122,7 +123,8 @@ export function SearchSheet({
   };
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="about-dialog intel-dialog search-dialog" role="dialog" aria-label="Search your files" onClick={(e) => e.stopPropagation()}>
+      <div className="about-dialog intel-dialog search-dialog" role="dialog" aria-modal="true" aria-label="Search your files" onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
         <header>
           <Icon name="search" size={22} />
           <div>
@@ -176,7 +178,8 @@ export function WebsiteSheet({ onRead, onClose }: { onRead: (url: string) => Pro
   };
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="about-dialog intel-dialog" role="dialog" aria-label="Read a website" onClick={(e) => e.stopPropagation()}>
+      <div className="about-dialog intel-dialog" role="dialog" aria-modal="true" aria-label="Read a website" onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
         <header>
           <Icon name="world" size={22} />
           <div>
