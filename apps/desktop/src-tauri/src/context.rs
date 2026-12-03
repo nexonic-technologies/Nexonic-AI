@@ -1196,7 +1196,10 @@ mod tests {
         assert_eq!(hits[1].file_name().unwrap(), "roadmap.txt");
 
         let formatted = format_found_files(&hits, &root);
-        assert_eq!(formatted[0].folder, "~/notes");
+        assert_eq!(
+            formatted[0].folder,
+            format!("~{}notes", std::path::MAIN_SEPARATOR)
+        );
 
         let _ = std::fs::remove_dir_all(&root);
     }
