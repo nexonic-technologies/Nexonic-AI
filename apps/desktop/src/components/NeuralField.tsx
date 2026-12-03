@@ -87,10 +87,10 @@ export function NeuralField({ motion, reduced, pulse }: { motion: MotionLevel; r
       const k = light ? 0.55 : 1;
       // Waves.
       for (const wv of waves.current) {
-        wv.r += dt * 0.55;
-        wv.a = Math.max(0, 1 - wv.r / Math.max(w, h));
+        wv.r = Math.max(0, wv.r + Math.max(0, dt) * 0.55);
+        wv.a = Math.max(0, 1 - wv.r / Math.max(1, w, h));
         ctx.beginPath();
-        ctx.arc(wv.x, wv.y, wv.r, 0, Math.PI * 2);
+        ctx.arc(wv.x, wv.y, Math.max(0.1, wv.r), 0, Math.PI * 2);
         ctx.strokeStyle = `rgb(${core} / ${0.18 * wv.a * k})`;
         ctx.lineWidth = 1.2;
         ctx.stroke();
@@ -170,7 +170,7 @@ export function NeuralField({ motion, reduced, pulse }: { motion: MotionLevel; r
     };
 
     const loop = (t: number) => {
-      const dt = Math.min(48, t - last);
+      const dt = Math.max(0, Math.min(48, t - last));
       last = t;
       draw(dt);
       raf = requestAnimationFrame(loop);

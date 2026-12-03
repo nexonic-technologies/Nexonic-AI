@@ -642,7 +642,12 @@ pub async fn context_website(
     url: String,
 ) -> Result<ContextText, String> {
     allowed(&state, Capability::WebsiteContext, "Website context")?;
-    let url = web_url(&url)?;
+    fetch_website_text(&url).await
+}
+
+/// Fetches and extracts clean readable text from a public `http(s)` URL with SSRF protection.
+pub(crate) async fn fetch_website_text(raw_url: &str) -> Result<ContextText, String> {
+    let url = web_url(raw_url)?;
     let parsed = reqwest::Url::parse(&url).map_err(|e| e.to_string())?;
     let fetched = url.clone();
     let html = tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {

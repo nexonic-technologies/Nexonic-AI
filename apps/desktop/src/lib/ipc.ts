@@ -435,6 +435,22 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T |
   return invoke<T>(cmd, args);
 }
 
+export interface ToolOutput {
+  kind: string;
+  target: string;
+  title: string;
+  content: string;
+  truncated: boolean;
+}
+
+export interface OutcomeEntry {
+  kind: string;
+  target: string;
+  status: string;
+  detail: string;
+  at: number;
+}
+
 export const ipc = {
   systemInfo: () => call<SystemInfo>("system_info"),
   permissions: () => call<PermissionsView>("permissions"),
@@ -602,6 +618,10 @@ export const ipc = {
     channel.onmessage = onEvent;
     return call<string>("agent_reply", { agent, history, onEvent: channel });
   },
+  toolRun: (kind: string, target: string) => call<ToolOutput>("tool_run", { kind, target }),
+  outcomeRecord: (kind: string, target: string, status: string, detail: string) =>
+    call<void>("outcome_record", { kind, target, status, detail }),
+  outcomeList: () => call<OutcomeEntry[]>("outcome_list"),
 };
 
 export const capabilityLabel: Record<Capability, string> = {

@@ -705,10 +705,11 @@ function RoutineForm({ onAdd }: { onAdd: (r: Routine) => void }) {
   const [repeat, setRepeat] = useState<Repeat>("once");
   const [date, setDate] = useState(() => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`);
   const [weekday, setWeekday] = useState(now.getDay());
+  const [requireApproval, setRequireApproval] = useState(false);
   const add = () => {
     const t = text.trim();
     if (!t || !/^\d{2}:\d{2}$/.test(time)) return;
-    onAdd({ id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, kind, text: t, time, repeat, date: repeat === "once" ? date : undefined, weekday: repeat === "weekly" ? weekday : undefined, enabled: true });
+    onAdd({ id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, kind, text: t, time, repeat, date: repeat === "once" ? date : undefined, weekday: repeat === "weekly" ? weekday : undefined, enabled: true, ...(kind === "ask" && requireApproval ? { requireApproval: true } : {}) });
     setText("");
   };
   return (
@@ -729,6 +730,12 @@ function RoutineForm({ onAdd }: { onAdd: (r: Routine) => void }) {
           {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select>}
         <button className="primary-btn" type="submit" disabled={!text.trim()}><Icon name="plus" size={13} />Add</button>
       </div>
+      {kind === "ask" && (
+        <label className="routine-approve">
+          <input type="checkbox" checked={requireApproval} onChange={(e) => setRequireApproval(e.target.checked)} />
+          <span>Ask my approval before running</span>
+        </label>
+      )}
     </form>
   );
 }
@@ -859,7 +866,7 @@ function ActivityScreen({ ctx }: { ctx: ScreenCtx }) {
             : <ul className="routine-list">{sorted.map((r) => (
                 <li key={r.id} className={r.enabled ? "" : "off"}>
                   <Icon name={r.kind === "remind" ? "bell" : "chat"} size={15} />
-                  <div><b>{r.text}</b><small>{r.kind === "remind" ? "Reminder" : `Ask ${ai()}`} · {describeRoutine(r)}{r.lastRun ? ` · last ${r.lastRun}` : ""}</small></div>
+                  <div><b>{r.text}</b><small>{r.kind === "remind" ? "Reminder" : `Ask ${ai()}`} · {describeRoutine(r)}{r.requireApproval ? " · asks approval" : ""}{r.lastRun ? ` · last ${r.lastRun}` : ""}</small></div>
                   <button className="secondary" onClick={() => ctx.runRoutine(r)} title="Run it now">Run now</button>
                   <Toggle on={r.enabled} onChange={(v) => ctx.updateRoutines((l) => l.map((x) => (x.id === r.id ? { ...x, enabled: v, lastRun: v ? undefined : x.lastRun } : x)))} label={`${r.text} on`} />
                   <button className="icon-btn" aria-label={`Delete ${r.text}`} onClick={() => ctx.updateRoutines((l) => l.filter((x) => x.id !== r.id))}><Icon name="x" size={13} /></button>

@@ -177,6 +177,12 @@ The user confirms before anything happens, so never say it is already done; say 
 /// lay out short `PLAN:` self-check steps before the spoken final answer.
 pub const PLANNING_NOTE: &str = "\n\nFor complex, analytical, or multi-step requests: start with a concise <think>...</think> block (2 to 4 numbered lines checking facts, edge cases, and missing permissions), optionally list 2 to 5 short PLAN: <step> lines if a step-by-step plan helps, and then write your clear spoken final reply outside those tags.";
 
+/// Added when safe read-only tool capabilities are enabled (`FilesAndFolders`,
+/// `WebsiteContext`, `Applications`). Every tool still runs only on confirmation.
+pub const TOOLS_NOTE: &str = "\n\nWhen you need to inspect a home file, folder, public web page, or upcoming Calendar events before answering, end your reply with one line starting with TOOL:, from: \
+TOOL: read file <~/path> | TOOL: list folder <~/path> | TOOL: fetch web <https://…> | TOOL: calendar <today|upcoming>. \
+The user confirms before any tool runs; never invent its contents beforehand.";
+
 /// Heuristic classifier for requests that benefit from visible reasoning & planning.
 pub fn is_complex_ask(text: &str) -> bool {
     let trimmed = text.trim();

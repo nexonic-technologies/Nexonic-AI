@@ -10,7 +10,7 @@ import { useRoutineEvents, useRoutines, type Routine } from "./lib/routines";
 import { CountUp, RollText, SplitText, useCycle } from "./components/MotionText";
 import { capabilityLabel, formatBytes, inDesktop, ipc, type Personalization, type ProactiveAdvice, type VoiceStatus, type BrainStatus, type Capability, type CompletionResult, type MemorySummary, type MemoryView, type PermissionsView, type ProviderStatus, type SystemInfo, type UpdateStatus, type UpdateOffer, type ModelProgress } from "./lib/ipc";
 import { contextBrainSummary, type ContextKind, type ContextMenuChoice, type ContextNotice } from "./lib/contextTools";
-import { useConversation, type Turn, type TurnAction } from "./lib/conversation";
+import { useConversation, type Turn, type TurnAction, type TurnTool } from "./lib/conversation";
 import { usePersisted, useReducedMotion } from "./lib/store";
 import { DEFAULT_VOICE_PREFS, useSpeaker, withDefaults, type VoicePrefs } from "./lib/voice";
 import { useListening, type ListenPhase } from "./lib/listen";
@@ -242,6 +242,23 @@ export function App() {
   const fireRoutine = (r: Routine): boolean => {
     if (r.kind === "ask") {
       if (!brain?.ready || convo.busy) return false; // tried again on the next check
+      if (r.requireApproval) {
+        log("bell", `Routine awaiting approval: "${r.text}"`);
+        setNotice({
+          text: `Scheduled routine ready: ${r.text}`,
+          action: {
+            label: "Approve & run",
+            run: () => {
+              setNotice(null);
+              go("group");
+              setSentAt(performance.now());
+              void convo.send(r.text);
+              void ipc.outcomeRecord("routine", r.text, "done", "approved");
+            },
+          },
+        });
+        return true;
+      }
       log("bell", `Routine: asked ${ai()} "${r.text}"`);
       setSentAt(performance.now());
       void convo.send(r.text);
@@ -301,6 +318,25 @@ export function App() {
     if (a.state === "done") {
       log("computer", a.kind === "workflow" || ["type", "press", "click", "wait"].includes(a.kind) ? (a.result ?? "Done") : `Opened ${a.result ?? a.target}`);
     }
+    if (a.state !== "ask") {
+      void ipc.outcomeRecord(a.kind, a.target, a.state, a.result ?? "").catch(() => undefined);
+    }
+  };
+  const settleTool = (id: number, tool: TurnTool) => {
+    convo.settleTool(id, tool);
+    if (tool.state === "done" && tool.output) {
+      log("crosshair", `${tool.output.title} read`);
+    }
+    if (tool.state !== "ask") {
+      void ipc.outcomeRecord(tool.kind, tool.target, tool.state, tool.output?.title ?? tool.error ?? "").catch(() => undefined);
+    }
+  };
+  const sendToolResult = (tool: TurnTool) => {
+    if (!tool.output || convo.busy) return;
+    void convo.send(`Continue with the ${tool.output.title} result.`, {
+      label: tool.output.title,
+      text: tool.output.content,
+    });
   };
   const hearing = listening.phase === "listening" || listening.phase === "finishing";
   const micGranted = granted("Microphone");
@@ -518,8 +554,8 @@ export function App() {
     : convo.busy ? "listening"
     : "idle";
   const coreState = stateOf("Sharee");
-  // An action waiting for your approval folds the orb into a cube.
-  const awaitingApproval = convo.turns.some((t) => t.action?.state === "ask");
+  // An action or tool waiting for your approval folds the orb into a cube.
+  const awaitingApproval = convo.turns.some((t) => t.action?.state === "ask" || t.tool?.state === "ask");
   const orbState: PresenceState = awaitingApproval && coreState !== "speaking" ? "attention" : coreState;
   const activeMode = MODES.find((m) => m.id === mode) ?? MODES[0]!;
   const coreFocus = hoverNode ?? node ?? liveTelemetryFocus;
@@ -553,6 +589,8 @@ export function App() {
       return (
         <CollabPanel
           onAction={settleAction}
+          onTool={settleTool}
+          onUseTool={sendToolResult}
           onRunAction={beginAction}
           turns={convo.turns}
           busy={convo.busy || !!speaker.talking}
@@ -990,7 +1028,7 @@ function Sidebar({ section, onSection, sys, live, ready }: { section: Section; o
       <nav aria-label="Main" ref={navRef}>
         {ink && <span className="nav-ink" aria-hidden="true" style={{ transform: `translateY(${ink.y}px)`, height: ink.h }} />}
         {NAV.map((n) => (
-          <button key={n.id} className="nav" data-spot aria-current={section === n.id ? "page" : undefined} onClick={() => onSection(n.id)}>
+          <button key={n.id} className="nav" data-spot aria-label={n.title} title={n.title} aria-current={section === n.id ? "page" : undefined} onClick={() => onSection(n.id)}>
             <Icon name={n.icon} size={20} />
             <span><b>{n.title}</b><small>{n.sub}</small></span>
           </button>
@@ -1222,8 +1260,62 @@ function FocusPanel() {
   );
 }
 
+const TOOL_LABEL: Record<TurnTool["kind"], string> = {
+  read_file: "Read file",
+  list_folder: "List folder",
+  fetch_web: "Fetch website",
+  calendar: "Check Calendar",
+};
+
+function ToolChip({ tool, busyReply, onSettle, onUse }: {
+  tool: TurnTool;
+  busyReply: boolean;
+  onSettle: (t: TurnTool) => void;
+  onUse: (t: TurnTool) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const run = () => {
+    if (busy) return;
+    setBusy(true);
+    void ipc.toolRun(tool.kind, tool.target)
+      .then((output) => {
+        if (!output) throw new Error("Tool execution requires the desktop app.");
+        onSettle({ ...tool, state: "done", output });
+      })
+      .catch((e) => onSettle({ ...tool, state: "failed", error: String(e) }))
+      .finally(() => setBusy(false));
+  };
+  if (tool.state === "ask") {
+    return (
+      <div className="action-chip" role="group" aria-label={`${TOOL_LABEL[tool.kind]} ${tool.target}`}>
+        <Icon name="crosshair" size={13} />
+        <span>{TOOL_LABEL[tool.kind]}: <b>{tool.target}</b>?</span>
+        <button type="button" className="primary-btn" disabled={busy} onClick={run}>{busy ? "Running…" : "Run tool"}</button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => onSettle({ ...tool, state: "declined" })}>No</button>
+      </div>
+    );
+  }
+  if (tool.state === "done" && tool.output) {
+    return (
+      <div className="tool-out">
+        <small className="action-chip settled done"><Icon name="check" size={11} />{tool.output.title}</small>
+        <pre>{tool.output.content.slice(0, 600)}{tool.output.content.length > 600 || tool.output.truncated ? "…" : ""}</pre>
+        <button type="button" className="secondary" disabled={busyReply} onClick={() => onUse(tool)}>Continue with result</button>
+      </div>
+    );
+  }
+  return (
+    <small className={`action-chip settled ${tool.state}`}>
+      <Icon name="x" size={11} />
+      {tool.state === "declined" ? "Tool skipped." : tool.error ?? "Tool failed"}
+    </small>
+  );
+}
+
 function CollabPanel({
   onAction,
+  onTool,
+  onUseTool,
   onRunAction,
   turns,
   busy,
@@ -1233,6 +1325,8 @@ function CollabPanel({
   onIntel,
 }: {
   onAction: (id: number, a: TurnAction) => void;
+  onTool: (id: number, t: TurnTool) => void;
+  onUseTool: (t: TurnTool) => void;
   onRunAction: () => (succeeded?: boolean) => void;
   turns: Turn[];
   busy: boolean;
@@ -1290,6 +1384,7 @@ function CollabPanel({
                 </ol>
               )}
               {t.text ? <p>{t.text}{t.streaming && <span className="caret" aria-hidden="true" />}</p> : t.streaming ? <p className="muted">{t.reasoning ? "Drafting answer…" : "Thinking…"}</p> : null}
+              {t.tool && t.who !== "You" && <ToolChip tool={t.tool} busyReply={busy} onSettle={(next) => onTool(t.id, next)} onUse={onUseTool} />}
               {t.action && t.who !== "You" && <ActionChip who={t.who} action={t.action} onSettle={(a) => onAction(t.id, a)} onRunAction={onRunAction} />}
               {t.error && <p className="chat-error">{t.error}</p>}
               {t.note && !t.streaming && <small className="chat-note" title={t.note}>The chosen brain was unavailable; this one answered instead.</small>}
@@ -1409,7 +1504,7 @@ function IntelligenceModal({
 
         {scope !== "cloud" && (
           <label className={`brain-card ${status?.active === "local" ? "on" : ""}`}>
-            <input type="radio" name="brain" checked={status?.active === "local"} disabled={!status}
+            <input type="radio" name="brain" aria-label={`Use on-device ${local?.name ?? "Qwen3.5 2B"}`} checked={status?.active === "local"} disabled={!status}
               onChange={() => run(ipc.brainSetActive("local"))} />
             <div>
               <b>

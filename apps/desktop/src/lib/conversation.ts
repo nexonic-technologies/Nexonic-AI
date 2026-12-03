@@ -2,7 +2,7 @@
  *  streamed into the panel. Nothing is generated here. */
 
 import { useCallback, useRef, useState } from "react";
-import { ipc, type ChatTurn } from "./ipc";
+import { ipc, type ChatTurn, type ToolOutput } from "./ipc";
 
 export type Speaker = "You" | "Sharee";
 export type Agent = "Sharee";
@@ -10,6 +10,16 @@ export type Agent = "Sharee";
 export interface PlanStep {
   text: string;
   checked?: boolean;
+}
+
+export type ToolKind = "read_file" | "list_folder" | "fetch_web" | "calendar";
+
+export interface TurnTool {
+  kind: ToolKind;
+  target: string;
+  state: "ask" | "done" | "declined" | "failed";
+  output?: ToolOutput;
+  error?: string;
 }
 
 export interface Turn {
@@ -20,6 +30,8 @@ export interface Turn {
   reasoning?: string;
   /** Multi-step plan & verification steps captured from `PLAN:` lines. */
   plan?: PlanStep[];
+  /** Permission-gated read tool (`read_file`, `list_folder`, `fetch_web`, `calendar`). */
+  tool?: TurnTool;
   /** Which model answered, e.g. "Qwen3.5 2B · on this computer". */
   brain?: string;
   /** How many remembered items Sharee was given for this reply. */
@@ -52,12 +64,12 @@ export interface TurnAction {
   steps?: WorkflowStepItem[];
 }
 
-/** Splits `<think>...</think>` reasoning, `PLAN:` steps, and consecutive `ACTION:` lines off a reply.
- *  Ensures raw tags and action directives stay out of visible reply prose and TTS speech. */
+/** Splits `<think>...</think>` reasoning, `PLAN:` steps, `TOOL:` calls, and `ACTION:` lines off a reply.
+ *  Ensures raw tags and directives stay out of visible reply prose and TTS speech. */
 export function splitReply(
   raw: string,
   done: boolean,
-): { text: string; reasoning?: string; plan?: PlanStep[]; action?: TurnAction } {
+): { text: string; reasoning?: string; plan?: PlanStep[]; tool?: TurnTool; action?: TurnAction } {
   const thinkParts: string[] = [];
   let body = raw.replace(/<think>([\s\S]*?)<\/think>/gi, (_m, inner: string) => {
     const trimmed = inner.trim();
@@ -81,6 +93,7 @@ export function splitReply(
 
   const lines = body.split("\n");
   const plan: PlanStep[] = [];
+  let tool: TurnTool | undefined;
   const steps: WorkflowStepItem[] = [];
   const kept: string[] = [];
   lines.forEach((line, i) => {
@@ -101,6 +114,26 @@ export function splitReply(
       }
       return;
     }
+    const tl =
+      /^TOOL:\s*read\s+file\s+(.+)$/i.exec(l)
+        ? { kind: "read_file" as const, target: l.replace(/^TOOL:\s*read\s+file\s+/i, "") }
+        : /^TOOL:\s*list\s+folder\s+(.+)$/i.exec(l)
+          ? { kind: "list_folder" as const, target: l.replace(/^TOOL:\s*list\s+folder\s+/i, "") }
+          : /^TOOL:\s*fetch\s+web\s+(.+)$/i.exec(l)
+            ? { kind: "fetch_web" as const, target: l.replace(/^TOOL:\s*fetch\s+web\s+/i, "") }
+            : /^TOOL:\s*calendar(?:\s+(today|upcoming))?$/i.exec(l)
+              ? { kind: "calendar" as const, target: (/^TOOL:\s*calendar(?:\s+(today|upcoming))?$/i.exec(l)?.[1] ?? "upcoming").toLowerCase() }
+              : null;
+    if (tl) {
+      if (done && !tool) {
+        tool = {
+          kind: tl.kind,
+          target: tl.target.trim().replace(/^["'<“]|["'>.”]$/g, ""),
+          state: "ask",
+        };
+      }
+      return;
+    }
     const m =
       /^ACTION:\s*open\s+(app|url|file|folder)\s+(.+)$/i.exec(l) ??
       /^ACTION:\s*(type|press|click|wait)\s+(.+)$/i.exec(l);
@@ -115,13 +148,14 @@ export function splitReply(
       }
       return;
     }
-    if (/^(?:ACTION|PLAN):/i.test(l)) return;
+    if (/^(?:ACTION|PLAN|TOOL):/i.test(l)) return;
     if (
       !done &&
       i === lines.length - 1 &&
       l &&
       (("ACTION:".startsWith(l.toUpperCase().slice(0, 7)) && l.length <= 7) ||
-        ("PLAN:".startsWith(l.toUpperCase().slice(0, 5)) && l.length <= 5))
+        ("PLAN:".startsWith(l.toUpperCase().slice(0, 5)) && l.length <= 5) ||
+        ("TOOL:".startsWith(l.toUpperCase().slice(0, 5)) && l.length <= 5))
     ) {
       return;
     }
@@ -144,6 +178,7 @@ export function splitReply(
     text: kept.join("\n").trim(),
     ...(reasoning ? { reasoning } : {}),
     ...(plan.length ? { plan } : {}),
+    ...(tool ? { tool } : {}),
     ...(action ? { action } : {}),
   };
 }
@@ -241,6 +276,7 @@ export function useConversation(
               text: parsed.text,
               reasoning: parsed.reasoning,
               plan: parsed.plan,
+              tool: parsed.tool,
               streaming: false,
               action: parsed.action,
             });
@@ -281,6 +317,7 @@ export function useConversation(
 
   /** Records what happened to an offered action (shown in the conversation). */
   const settle = useCallback((id: number, action: TurnAction) => patch(id, { action }), []);
+  const settleTool = useCallback((id: number, tool: TurnTool) => patch(id, { tool }), []);
 
-  return { turns, send, stop, clear, settle, speaking, waiting, activeBrain, busy: speaking !== null || waiting !== null };
+  return { turns, send, stop, clear, settle, settleTool, speaking, waiting, activeBrain, busy: speaking !== null || waiting !== null };
 }

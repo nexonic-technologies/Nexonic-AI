@@ -128,4 +128,15 @@ test("splitReply isolates <think> reasoning and PLAN steps cleanly during stream
   ]);
   assert.equal(finished.text, "Ready when you are.");
   assert.deepEqual(finished.action, { kind: "folder", target: "~/Documents", state: "ask" });
+
+  const withTool = splitReply("Let me inspect your notes.\nTOOL: read file ~/Documents/todo.md", true);
+  assert.equal(withTool.text, "Let me inspect your notes.");
+  assert.deepEqual(withTool.tool, { kind: "read_file", target: "~/Documents/todo.md", state: "ask" });
+
+  const partialTool = splitReply("Checking web...\nTOO", false);
+  assert.equal(partialTool.text, "Checking web...");
+  assert.equal(partialTool.tool, undefined);
+
+  const withCalendar = splitReply("Looking at your schedule.\nTOOL: calendar today", true);
+  assert.deepEqual(withCalendar.tool, { kind: "calendar", target: "today", state: "ask" });
 });

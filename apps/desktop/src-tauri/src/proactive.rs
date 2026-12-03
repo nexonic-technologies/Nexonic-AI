@@ -578,6 +578,7 @@ mod tests {
             weekday: None,
             enabled: true,
             last_run: None,
+            require_approval: false,
         }];
         let learned = vec![Learned {
             id: "l1".into(),
