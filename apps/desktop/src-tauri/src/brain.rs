@@ -1,9 +1,9 @@
 //! Core's brain: the model shipped inside the app (offline) or a
 //! cloud provider the customer connects with their own key.
 //!
-//! Settings live in the encrypted store; provider keys live in the macOS
-//! Keychain and never reach the interface. Replies stream to the interface
-//! token by token over a Tauri channel.
+//! Settings live in the encrypted store; provider keys live in the OS
+//! credential vault and never reach the interface. Replies stream to the
+//! interface token by token over a Tauri channel.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -252,7 +252,7 @@ pub struct LocalStatus {
     pub size_bytes: u64,
     /// Model file found inside the app or in the app's data folder.
     pub installed: bool,
-    /// This build can run it (Apple Silicon with Metal).
+    /// This build can run it (Metal on Apple Silicon, CPU on Windows & Linux).
     pub supported: bool,
     pub loaded: bool,
     pub context_tokens: Option<u32>,
@@ -712,7 +712,7 @@ fn try_brain(
         let name = crate::personalize::assistant_name(state);
         let messages = without_pictures(build_messages_as(agent, &name, history, 6_000, section)?);
         let _ = on_event.send(ReplyEvent::Start {
-            brain: format!("{} · on this Mac", BUNDLED_MODEL.name),
+            brain: format!("{} · on this computer", BUNDLED_MODEL.name),
             remembered,
             note,
         });

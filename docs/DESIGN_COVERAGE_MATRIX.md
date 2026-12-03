@@ -8,7 +8,7 @@ Every screen is a page of its own (sidebar, `⌘K`, or Visual Hub → Every scre
 
 | No. | Environment | Implementation | Backend | Tests | Status |
 |---|---|---|---|---|---|
-| 01 | Sharee Presence | `App.tsx` centered `NeuralCore` stage, live layout, Start/Stop, `ShareePill` | brain, memory, permissions, voice | contract & layout audit | ✅ page |
+| 01 | Sharee Presence | `App.tsx` centered `NeuralCore` stage (orb, tethers, heartbeat), live layout, Start/Stop | brain, memory, permissions, voice | contract & layout audit | ✅ page |
 | 02 | Sharee Studio | `screens/Screens.tsx` `ShareeScreen` | memories_recent, brain, voice status | contract & layout audit | ✅ page |
 | 03 | Conversation | Live layout (`App.tsx`), `lib/conversation.ts` | agent_reply, recall | unit tests + preview | ✅ page |
 | 04 | Adaptive Visual Hub | `HubScreen` (workspaces + every screen) | — | contract & layout audit | ✅ page |

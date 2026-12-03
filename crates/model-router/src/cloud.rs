@@ -1,5 +1,6 @@
 //! Cloud providers: OpenAI-compatible chat completions (OpenRouter, OpenAI,
-//! DeepSeek) and Anthropic messages, both streamed as server-sent events.
+//! Google Gemini, DeepSeek) and Anthropic messages, both streamed as
+//! server-sent events.
 
 use crate::{split_data_url, GenOptions, Message, Provider, Role, RouterError, StopFlag, Wire};
 use serde_json::{json, Value};
@@ -217,6 +218,16 @@ mod tests {
         let b = request_body(p, "gpt-6-luna", &msgs(), GenOptions::default());
         assert!(b.get("max_tokens").is_none());
         assert_eq!(b["max_completion_tokens"], 700);
+    }
+
+    #[test]
+    fn gemini_uses_openai_compatible_chat_completions() {
+        let p = provider("gemini").unwrap();
+        let b = request_body(p, p.default_model, &msgs(), GenOptions::default());
+        assert_eq!(b["model"], "gemini-2.5-flash");
+        assert_eq!(b["messages"][0]["role"], "system");
+        assert_eq!(b["max_tokens"], 700);
+        assert_eq!(b["stream"], true);
     }
 
     #[test]

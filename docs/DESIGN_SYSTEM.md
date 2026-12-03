@@ -42,7 +42,7 @@ Three OFL families, one system:
 
 | Role | Family | Used for |
 |---|---|---|
-| Display | **Sora** | Brand wordmark, Core heading, panel titles, hero labels |
+| Display | **Sora** | Brand wordmark, stage/section headings, panel titles, hero labels |
 | Text | **Geist** | Navigation, body copy, buttons, inputs |
 | System | **Geist Mono** | Statuses, counts, timestamps, keys, pills (tabular figures) |
 
@@ -52,7 +52,6 @@ Three OFL families, one system:
 | Agent title | Sora 600 34px, +0.16em, uppercase |
 | Window title | Sora 500 18px |
 | Panel title | Sora 500 15.5px, −0.012em |
-| Sharee pill label | Sora 600 13.5px, +0.14em, uppercase |
 | Body / nav | Geist 14–15px; supporting 12px muted |
 | Meta / status | Geist Mono 10–11px, uppercase, +0.06–0.14em |
 
@@ -80,12 +79,12 @@ Listening · Speaking · Thinking · Executing · Learning · Completed · Atten
 - **Header:** window controls, Nexonic AI wordmark, customizable workspace title & tagline, Start/Stop session button, global search (`⌘K`), theme toggle, notifications, profile avatar.
 - **Left navigation:** Presence, Visual Hub, Memory, Evolution, Activity, Computer Control, Intelligence, Settings; detected Local System hardware card; live Sharee availability chip.
 - **Centre stage:** Centered 3D `NeuralCore` orb with six interactive, draggable cognitive nodes (`Reasoning`, `Perception`, `Memory`, `Planning`, `Learning`, `Action`) connected via optical `DataLinks`.
-- **Stage controls:** Sleek `SHAREE` status & live audio waveform pill, collapsible Workspace mode switcher (`Your World`, `Collaborate`, `Analyze`, `Create`, `Automate`), and `Overview` popover drawer (`Today's Focus`, `Conversation`, `Memories`, `Awareness & System`).
+- **Stage controls:** Collapsible Workspace mode switcher (`Your World`, `Collaborate`, `Analyze`, `Create`, `Automate`) and `Overview` popover drawer (`Today's Focus`, `Conversation`, `Memories`, `Awareness & System`).
 - **Dock:** Voice-first console in idle view and full text/voice composer with context crosshair menu in live mode.
 
 ## Interaction & motion layer (M51)
 
-One delegated pointer engine (`apps/desktop/src/lib/interact.ts`, `useInteractions`) and one stylesheet (`apps/desktop/src/styles/motion.css`) give every screen the same tactile feel without per-component listeners. Everything is gated by `.app[data-motion]`, which mirrors **Settings → Appearance & motion → Core motion intensity**; the Mac's Reduce Motion setting forces `off`.
+One delegated pointer engine (`apps/desktop/src/lib/interact.ts`, `useInteractions`) and one stylesheet (`apps/desktop/src/styles/motion.css`) give every screen the same tactile feel without per-component listeners. Everything is gated by `.app[data-motion]`, which mirrors **Settings → Appearance & motion → Motion intensity**; the OS Reduce Motion setting forces `off`.
 
 | Behaviour | Selector / source | off | minimal | balanced | cinematic |
 |---|---|---|---|---|---|
@@ -136,5 +135,5 @@ Heartbeat: a lub-dub envelope (68 bpm thinking, 78 listening, 84 speaking) whose
 ## Motion & Accessibility
 
 - **Core:** tumbling torus of streamlines with counter-orbiting energy bands (`--core` and `--core-glow`), radial spikes, cursor magnetic pull, click ripples, drag-to-spin physics, and audio-coupled heartbeat. Budgets scale across `off`, `minimal`, `balanced`, and `cinematic`.
-- **Themes & Accent Palettes:** Four selectable accent palettes (`classic`, `aurora`, `cobalt`, `violet`) across both Dark obsidian and Light themes, driving `--core-rgb`, `--core-glow-rgb`, and `--intelligence`.
+- **Themes & Accent Palettes:** Five selectable accent palettes (`classic`, `cyan`, `aurora`, `cobalt`, `violet`) across both Dark obsidian and Light themes, driving `--core-rgb`, `--core-glow-rgb`, and `--intelligence`.
 - **Accessibility:** `prefers-reduced-motion` disables CSS motion and limits 3D motion cleanly; rendering pauses automatically when hidden.

@@ -16,13 +16,13 @@ Goal from the [Master Plan](MASTER_PLAN.md): Sharee runs on **any device**. Orde
 
 | Component | macOS Implementation (Current) | Windows Target Implementation | Priority |
 |---|---|---|---|
-| **Master Key & Secret Vault** | macOS Keychain (`security-framework`) | Windows Credential Manager (`CredWriteW` / `CredReadW` via `windows` crate) + DPAPI key protection | P0 |
+| **Master Key & Secret Vault** | macOS Keychain (`security-framework`) | Cross-platform `keyring` → Windows Credential Manager (`M57`, done); next: optional DPAPI binding | P0 (done) |
 | **Database File ACLs** | POSIX `0600` (`chmod`) in `persist.rs` & `hardening.rs` | NTFS owner-only DACL (strip inherited ACEs, grant current user SID `GENERIC_ALL`) | P0 |
-| **Low-RAM Local Brain Tiers** | `Qwen3.5 2B Q4_K_M` (`16K` -> `2K` KV) on `8–16+ GB` Unified Memory | **8 GB+ RAM:** `Qwen3.5 2B Q4_K_M` (`4K` KV cap, Vulkan/DirectML/CPU AVX2); **4 GB RAM:** `0.8B–1.5B` quantized fallback or OpenRouter free-pool auto-route with zero swap thrash | P0 |
+| **Low-RAM Local Brain Tiers** | `Qwen3.5 2B Q4_K_M` (`16K` -> `2K` KV) on `8–16+ GB` Unified Memory | **`Qwen3.5 2B Q4_K_M` CPU download (`M59`, done);** next: **8 GB+ RAM** Vulkan/DirectML offload (`4K` KV cap) & **4 GB RAM** `0.8B–1.5B` quantized tier / OpenRouter default | P0 (next) |
 | **Speech Recognition (`listen.rs`)** | `nexonic-listen` Swift binary (`SFSpeechRecognizer`) | Embedded CPU `whisper.cpp` (`tiny`/`base` quantized) + WASAPI microphone capture with live RMS levels | P1 |
 | **Screen & Document Reading (`see.rs`, `context.rs`)** | `nexonic-see` Swift binary (ScreenCaptureKit + Apple Vision + PDFKit) | Windows Graphics Capture / DXGI + `Windows.Media.Ocr` WinRT APIs + pure-Rust PDF/DOCX extraction (`pdf-extract` / `zip` + XML) | P1 |
-| **Computer Control (`computer.rs`)** | AppleScript / Accessibility `AXUIElement` + `CGEvent` | `ShellExecuteW` + Windows UI Automation (`IUIAutomation`) + `SendInput` (preserving user-per-step confirmation & emergency stop) | P1 |
-| **Installer, Signing & Updates** | `.app` + mounted `.dmg` verification (`scripts/verify-dmg.sh`) | Tauri NSIS `.exe` & WiX `.msi` on `windows-latest`, Authenticode EV signing, `SHA256SUMS.txt` verification, Win32 AppUserModelID toast notifications | P2 |
+| **Computer Control (`computer.rs`)** | AppleScript / Accessibility `AXUIElement` + `CGEvent` | Link/file/folder opening via shell (`M57`, done); next: `ShellExecuteW` + Windows UI Automation (`IUIAutomation`) + `SendInput` (preserving user-per-step confirmation & emergency stop) | P1 |
+| **Installer, Signing & Updates** | `.app` + mounted `.dmg` verification (`scripts/verify-dmg.sh`) | Tauri NSIS `.exe` & WiX `.msi` + signed in-app auto-update on `windows-latest` (`M57–M58`, done); next: Authenticode EV signing & Win32 AppUserModelID toast polish | P2 (next) |
 
 ---
 

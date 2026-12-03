@@ -320,7 +320,7 @@ fn plan_features(active: LicenseTier) -> Vec<PlanFeature> {
         },
         PlanFeature {
             id: "privacy-vault".into(),
-            label: "Encrypted SQLite memory & macOS Keychain storage".into(),
+            label: "Encrypted SQLite memory & system credential vault storage".into(),
             unlocked: true,
         },
         PlanFeature {
