@@ -39,9 +39,11 @@ Roadmap and completed milestones for Nexonic AI (`Sharee` single-agent architect
 - **M59 — On-device brain everywhere:** llama.cpp built on every OS (Metal on Apple Silicon, CPU on Windows and Linux); Windows/Linux download the pinned Qwen3.5 2B on demand (size + SHA-256 verified, progress shown, damaged copies replaced) from the Intelligence panel.
 - **M60 — Google Gemini BYOK, Intelligence copy & audit sync:** Added Google Gemini (`gemini-2.5-flash`, OpenAI-compatible + vision images) to `nexonic-model-router`, cleaned OS-neutral credential-vault/device copy in the desktop Intelligence/Memory/Privacy/Licensing panels, enabled `--features local` tests on Windows in Rust CI, and reconciled all project documentation (`M57`–`M60`, `ShareePill` removal, 5 palettes, `keyring`).
 
+## Phase I — Brain choice made effortless
+- **M61 — One-screen guided Brain setup (`Intelligence`):** Active brain readiness/privacy/vision summary banner with 1-click guided CTA (download or Cloud APIs), category tabs (`All brains`, `On-device`, `Cloud APIs`), inline model preset pills, auto-activation when saving a key or finishing a local download while unready, inline OpenRouter free-only cost guard toggle, per-provider live verification (`brain_test_provider`), and live fallback chain preview.
+
 ## Next phases (see [MASTER_PLAN.md](MASTER_PLAN.md))
-- **Phase H — Mac release first (now):** real-hardware pass on MacBook Pro M5, signed/notarized DMG, auto-update, baselines.
-- **Phase H2/H3 — Android, then Windows:** Tauri 2 mobile build; WebView2 desktop build; RAM-tiered local models. Linux later.
-- **Phase I — Brain choice made effortless:** one-screen local-vs-API setup, guided model download, automatic fallback.
-- **Phase J — More capable Sharee:** longer multi-step plans, skills, richer document and web understanding.
+- **Phase H — Mac release first (now):** real-hardware UI/WKWebView check on MacBook Pro M5, signed/notarized DMG (needs Developer ID), auto-update, baselines.
+- **Phase H2/H3/H4 — Android, Windows, Linux:** native mic & screen helpers; RAM-tiered local models (`4–8 GB`); Authenticode signing; Android Tauri mobile build.
+- **Phase J — More capable Sharee:** visible multi-step reasoning/planning, tool use beyond `ACTION:` lines, richer document and web understanding.
 - **Phase K — Hardening & release:** signed builds on all OSes, SQLCipher at rest, accessibility audit.

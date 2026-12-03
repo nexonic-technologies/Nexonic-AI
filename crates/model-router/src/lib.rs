@@ -150,6 +150,14 @@ pub enum Wire {
     Anthropic,
 }
 
+/// Curated model preset shown as a one-click option per cloud provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelPreset {
+    pub id: &'static str,
+    pub label: &'static str,
+}
+
 /// A cloud provider the customer can connect with a key.
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -159,6 +167,7 @@ pub struct Provider {
     pub wire: Wire,
     pub base_url: &'static str,
     pub default_model: &'static str,
+    pub presets: &'static [ModelPreset],
     /// Where the customer creates a key.
     pub key_url: &'static str,
     /// Has free models with a free key.
@@ -173,6 +182,10 @@ pub const PROVIDERS: &[Provider] = &[
         wire: Wire::OpenAiCompatible,
         base_url: "https://openrouter.ai/api/v1",
         default_model: "openrouter/free",
+        presets: &[ModelPreset {
+            id: "openrouter/free",
+            label: "Auto free pool",
+        }],
         key_url: "https://openrouter.ai/keys",
         free: true,
         note: "Free key. openrouter/free picks a free model (NVIDIA Nemotron, DeepSeek, Qwen and others); any OpenRouter model id works.",
@@ -183,6 +196,20 @@ pub const PROVIDERS: &[Provider] = &[
         wire: Wire::OpenAiCompatible,
         base_url: "https://api.openai.com/v1",
         default_model: "gpt-6-luna",
+        presets: &[
+            ModelPreset {
+                id: "gpt-6-luna",
+                label: "Default",
+            },
+            ModelPreset {
+                id: "gpt-4o-mini",
+                label: "Fast + vision",
+            },
+            ModelPreset {
+                id: "gpt-4o",
+                label: "Vision",
+            },
+        ],
         key_url: "https://platform.openai.com/api-keys",
         free: false,
         note: "Paid key from your OpenAI account.",
@@ -193,6 +220,16 @@ pub const PROVIDERS: &[Provider] = &[
         wire: Wire::Anthropic,
         base_url: "https://api.anthropic.com",
         default_model: "claude-haiku-5-5",
+        presets: &[
+            ModelPreset {
+                id: "claude-haiku-5-5",
+                label: "Default",
+            },
+            ModelPreset {
+                id: "claude-sonnet-4-5",
+                label: "Balanced + vision",
+            },
+        ],
         key_url: "https://console.anthropic.com/settings/keys",
         free: false,
         note: "Paid key from your Anthropic account.",
@@ -203,6 +240,16 @@ pub const PROVIDERS: &[Provider] = &[
         wire: Wire::OpenAiCompatible,
         base_url: "https://generativelanguage.googleapis.com/v1beta/openai",
         default_model: "gemini-2.5-flash",
+        presets: &[
+            ModelPreset {
+                id: "gemini-2.5-flash",
+                label: "Fast + vision",
+            },
+            ModelPreset {
+                id: "gemini-2.5-pro",
+                label: "Reasoning + vision",
+            },
+        ],
         key_url: "https://aistudio.google.com/apikey",
         free: false,
         note: "API key from Google AI Studio (free tier or billing-enabled).",
@@ -213,6 +260,20 @@ pub const PROVIDERS: &[Provider] = &[
         wire: Wire::OpenAiCompatible,
         base_url: "https://api.deepseek.com",
         default_model: "deepseek-flash",
+        presets: &[
+            ModelPreset {
+                id: "deepseek-flash",
+                label: "Default",
+            },
+            ModelPreset {
+                id: "deepseek-chat",
+                label: "Chat",
+            },
+            ModelPreset {
+                id: "deepseek-reasoner",
+                label: "Reasoner",
+            },
+        ],
         key_url: "https://platform.deepseek.com/api_keys",
         free: false,
         note: "Paid key from your DeepSeek account.",
@@ -355,6 +416,13 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), PROVIDERS.len());
         assert!(PROVIDERS.iter().all(|p| p.base_url.starts_with("https://")));
+        assert!(PROVIDERS.iter().all(|p| {
+            !p.presets.is_empty()
+                && p.presets[0].id == p.default_model
+                && p.presets.iter().all(|m| {
+                    !m.id.is_empty() && !m.id.contains(char::is_whitespace) && !m.label.is_empty()
+                })
+        }));
         assert!(provider("openrouter").is_some_and(|p| p.free));
         assert!(provider("gemini").is_some());
         assert!(provider("nope").is_none());

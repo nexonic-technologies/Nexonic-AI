@@ -894,6 +894,7 @@ pub fn run() {
             brain::brain_set_model,
             brain::brain_save_key,
             brain::brain_clear_key,
+            brain::brain_test_provider,
             brain::brain_stop,
             brain::brain_set_fallback,
             brain::memory_consolidate,

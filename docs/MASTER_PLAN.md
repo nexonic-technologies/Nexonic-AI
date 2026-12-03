@@ -46,6 +46,6 @@ There is no demo data, mock reply or simulated progress anywhere in the app: emp
 | H2 | **Android:** Tauri 2 mobile build of the shared React UI + Rust core, on-device small model or API key, Android mic/notifications/accessibility helpers | Next |
 | H3 | **Windows:** installer builds in CI with secret storage and auto-update (done, M57–M58); on-device brain by download (M59); next: voice input, screen reading (Windows OCR/UI Automation), Authenticode signing — see `docs/WINDOWS_ROADMAP.md` | In progress |
 | H4 | **Linux:** deb + AppImage builds with Secret Service and auto-update (done, M57–M58); on-device brain by download (M59); next: voice input, screen reading | In progress |
-| I | **Brain choice made effortless:** one-screen setup for local vs API, guided local model download, automatic fallback and cost guardrails | Planned |
+| I | **Brain choice made effortless:** one-screen setup for local vs API, guided local model download, inline model presets, auto-activation on first setup, per-provider test, automatic fallback preview, and OpenRouter free-only cost guardrails | **Done (M61)** |
 | J | **Stronger brain:** visible step-by-step reasoning for complex asks, multi-step planning with self-checks, tool use beyond ACTION lines (files, web, calendar), better decisions from memory and outcomes, scheduled autonomous routines with approvals | Planned |
 | K | Hardening & release: signed builds on all OSes, auto-update, encrypted-at-rest SQLCipher, accessibility audit | Planned |

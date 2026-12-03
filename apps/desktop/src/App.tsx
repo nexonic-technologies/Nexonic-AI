@@ -23,6 +23,7 @@ import { activeTelemetryNode, resolveNodeTelemetry, type CognitiveNodeId } from 
 import { SCREENS, type Screen } from "./screens/meta";
 import type { ActivityItem, ScreenCtx } from "./screens/Screens";
 import { ai, DEFAULT_ASSISTANT_NAME, setAssistantName } from "./lib/assistant";
+import { buildFallbackChain, describeActiveBrain } from "./lib/brainUi";
 
 const MemoryReview = lazy(() => import("./components/MemoryReview").then((m) => ({ default: m.MemoryReview })));
 const VoiceSettings = lazy(() => import("./components/VoiceSettings").then((m) => ({ default: m.VoiceSettings })));
@@ -648,7 +649,7 @@ export function App() {
           onPreview={speaker.preview} status={voiceStatus} onStatus={setVoiceStatus} onClose={home} />
       </Suspense>
     ),
-    intelPage: <IntelligenceModal status={brain} sys={sys} onStatus={setBrain} onOpenRouter={() => setProvidersOpen(true)} onClose={home} />,
+    intelPage: <IntelligenceModal status={brain} providerInfo={providerInfo} sys={sys} onStatus={setBrain} onProviderStatus={setProviderInfo} onOpenRouter={() => setProvidersOpen(true)} onClose={home} />,
     memoryReview: (
       <Suspense fallback={null}>
         <MemoryReview onChanged={refreshMemory} onClose={home} />
@@ -919,8 +920,10 @@ export function App() {
       {intelOpen && (
         <IntelligenceModal
           status={brain}
+          providerInfo={providerInfo}
           sys={sys}
           onStatus={setBrain}
+          onProviderStatus={setProviderInfo}
           onOpenRouter={() => { setIntelOpen(false); setProvidersOpen(true); }}
           onClose={() => { setIntelOpen(false); setSection("presence"); }}
         />
@@ -1288,19 +1291,26 @@ const fmtGB = (n: number) => `${(n / 1024 ** 3).toFixed(2)} GB`;
 
 function IntelligenceModal({
   status,
+  providerInfo,
   sys,
   onStatus,
+  onProviderStatus,
   onOpenRouter,
   onClose,
 }: {
   status: BrainStatus | null;
+  providerInfo: ProviderStatus | null;
   sys: SystemInfo | null;
   onStatus: (s: BrainStatus) => void;
+  onProviderStatus: (s: ProviderStatus) => void;
   onOpenRouter: () => void;
   onClose: () => void;
 }) {
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [models, setModels] = useState<Record<string, string>>({});
+  const [scope, setScope] = useState<"all" | "local" | "cloud">("all");
+  const [testing, setTesting] = useState<string | null>(null);
+  const [testNote, setTestNote] = useState<Record<string, { ok: boolean; text: string }>>({});
   const [error, setError] = useState<string | null>(null);
   const run = (p: Promise<BrainStatus | null>) =>
     void p.then((s) => { if (s) { onStatus(s); setError(null); } }).catch((e) => setError(String(e)));
@@ -1313,6 +1323,24 @@ function IntelligenceModal({
       .catch((e) => setError(String(e)))
       .finally(() => setDl(null));
   };
+  const verify = (id: string) => {
+    setTesting(id);
+    setError(null);
+    void ipc.brainTestProvider(id)
+      .then((reply) => { if (reply) setTestNote((t) => ({ ...t, [id]: { ok: true, text: reply } })); })
+      .catch((e) => setTestNote((t) => ({ ...t, [id]: { ok: false, text: String(e) } })))
+      .finally(() => setTesting(null));
+  };
+  const toggleAllowPaid = (allow: boolean) => {
+    void ipc.setRouterPolicy(allow, providerInfo?.preferredModel ?? null)
+      .then(async (p) => {
+        if (p) onProviderStatus(p);
+        const b = await ipc.brainStatus();
+        if (b) onStatus(b);
+        setError(null);
+      })
+      .catch((e) => setError(String(e)));
+  };
   const localNote = !status
     ? "Open the desktop app to manage models."
     : !local?.supported
@@ -1322,6 +1350,8 @@ function IntelligenceModal({
         : local.loaded
           ? `Loaded · ${local.contextTokens?.toLocaleString() ?? "—"} token memory`
           : "Installed · loads on the first message (about a second)";
+  const summary = describeActiveBrain(status);
+  const chain = buildFallbackChain(status);
   return (
     <div className="scrim" onClick={onClose}>
       <div className="about-dialog intel-dialog" role="dialog" aria-label="Intelligence" onClick={(e) => e.stopPropagation()}>
@@ -1334,53 +1364,133 @@ function IntelligenceModal({
           <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
         </header>
 
-        <label className={`brain-card ${status?.active === "local" ? "on" : ""}`}>
-          <input type="radio" name="brain" checked={status?.active === "local"} disabled={!status}
-            onChange={() => run(ipc.brainSetActive("local"))} />
+        <div className={`intel-summary ${summary.ready ? "" : "warn"}`}>
           <div>
-            <b>On this computer · {local?.name ?? "Qwen3.5 2B"}</b>
-            <small>Offline and private: nothing leaves this computer. {local ? `${fmtGB(local.sizeBytes)} · ${local.licence}` : ""}{sys ? ` · ${formatBytes(sys.memoryBytes)} memory` : ""}</small>
-            <small className={local?.installed && local.supported ? "ok" : "warn"}>{localNote}</small>
-            {status && local?.supported && !local.installed && (dl ? (
-              <div className="model-dl" role="progressbar" aria-label="Downloading the on-device model" aria-valuemin={0} aria-valuemax={100}
-                aria-valuenow={dl.totalBytes ? Math.round((dl.doneBytes / dl.totalBytes) * 100) : 0}>
-                <i style={{ width: `${dl.totalBytes ? Math.max(3, Math.round((dl.doneBytes / dl.totalBytes) * 100)) : 3}%` }} />
-                <small>{dl.stage === "verifying" ? "Checking the download…" : `${fmtGB(dl.doneBytes)} of ${fmtGB(dl.totalBytes)}`}</small>
-              </div>
-            ) : (
-              <button type="button" className="primary-btn model-dl-btn" onClick={(e) => { e.preventDefault(); download(); }}>
-                Download ({local ? fmtGB(local.sizeBytes) : "1.3 GB"})
-              </button>
-            ))}
-            {local?.embeddings && <small className="ok">Memory recall by meaning: on this computer ({"multilingual-E5-small"})</small>}
-          </div>
-        </label>
-
-        <h4 className="intel-h">Cloud · your own key</h4>
-        {(status?.providers ?? []).map((p) => (
-          <div key={p.id} className={`brain-card ${status?.active === p.id ? "on" : ""}`}>
-            <input type="radio" name="brain" aria-label={`Use ${p.name}`} checked={status?.active === p.id}
-              onChange={() => run(ipc.brainSetActive(p.id))} />
-            <div>
-              <b>{p.name}{p.free && <span className="free-tag">Free key</span>}{p.hasKey && <span className="key-tag">Key saved</span>}</b>
-              <small>{p.note} <a href={p.keyUrl} target="_blank" rel="noreferrer">Get a key <Icon name="external" size={11} /></a></small>
-              {p.id === "openrouter" && <button className="link brain-more" onClick={onOpenRouter}>Free models, paid-model guard and test…</button>}
-              <div className="brain-row">
-                <input type="password" autoComplete="off" spellCheck={false} placeholder={p.hasKey ? "Replace key…" : "Paste API key"}
-                  aria-label={`${p.name} API key`} value={keys[p.id] ?? ""} onChange={(e) => setKeys((k) => ({ ...k, [p.id]: e.target.value }))} />
-                <button className="secondary" disabled={!(keys[p.id] ?? "").trim()}
-                  onClick={() => { run(ipc.brainSaveKey(p.id, keys[p.id] ?? "")); setKeys((k) => ({ ...k, [p.id]: "" })); }}>Save</button>
-                {p.hasKey && <button className="ghost" onClick={() => run(ipc.brainClearKey(p.id))}>Remove</button>}
-              </div>
-              <div className="brain-row">
-                <input spellCheck={false} aria-label={`${p.name} model`} value={models[p.id] ?? p.model}
-                  onChange={(e) => setModels((m) => ({ ...m, [p.id]: e.target.value }))}
-                  onBlur={() => { const v = models[p.id]; if (v !== undefined && v !== p.model) run(ipc.brainSetModel(p.id, v || p.defaultModel)); }} />
-                <small>model</small>
-              </div>
+            <b>{summary.label}</b>
+            <div className="intel-tags">
+              <span className={summary.ready ? "free-tag" : "key-tag"}>{summary.ready ? "Ready" : "Setup needed"}</span>
+              <small>{summary.privacyTag} · {summary.visionTag}</small>
             </div>
           </div>
-        ))}
+          {summary.nextAction === "download" && !dl && (
+            <button type="button" className="primary-btn" onClick={download}>
+              Download offline ({local ? fmtGB(local.sizeBytes) : "1.19 GB"})
+            </button>
+          )}
+          {summary.nextAction === "key" && (
+            <button type="button" className="secondary" onClick={() => setScope("cloud")}>Jump to Cloud APIs</button>
+          )}
+        </div>
+
+        <div className="intel-tabs" role="tablist" aria-label="Brain category">
+          {(["all", "local", "cloud"] as const).map((tab) => (
+            <button key={tab} type="button" role="tab" aria-selected={scope === tab}
+              className={scope === tab ? "on" : ""} onClick={() => setScope(tab)}>
+              {tab === "all" ? "All brains" : tab === "local" ? "On-device" : "Cloud APIs"}
+            </button>
+          ))}
+        </div>
+
+        {scope !== "cloud" && (
+          <label className={`brain-card ${status?.active === "local" ? "on" : ""}`}>
+            <input type="radio" name="brain" checked={status?.active === "local"} disabled={!status}
+              onChange={() => run(ipc.brainSetActive("local"))} />
+            <div>
+              <b>
+                On this computer · {local?.name ?? "Qwen3.5 2B"}
+                {local?.installed && local.supported && <span className="free-tag">Installed</span>}
+              </b>
+              <small>Offline and private: nothing leaves this computer. {local ? `${fmtGB(local.sizeBytes)} · ${local.licence}` : ""}{sys ? ` · ${formatBytes(sys.memoryBytes)} memory` : ""}</small>
+              <small className={local?.installed && local.supported ? "ok" : "warn"}>{localNote}</small>
+              {status && local?.supported && !local.installed && (dl ? (
+                <div className="model-dl" role="progressbar" aria-label="Downloading the on-device model" aria-valuemin={0} aria-valuemax={100}
+                  aria-valuenow={dl.totalBytes ? Math.round((dl.doneBytes / dl.totalBytes) * 100) : 0}>
+                  <i style={{ width: `${dl.totalBytes ? Math.max(3, Math.round((dl.doneBytes / dl.totalBytes) * 100)) : 3}%` }} />
+                  <small>{dl.stage === "verifying" ? "Checking the download…" : `${fmtGB(dl.doneBytes)} of ${fmtGB(dl.totalBytes)}`}</small>
+                </div>
+              ) : (
+                <button type="button" className="primary-btn model-dl-btn" onClick={(e) => { e.preventDefault(); download(); }}>
+                  Download ({local ? fmtGB(local.sizeBytes) : "1.19 GB"})
+                </button>
+              ))}
+              {status && local?.installed && local.supported && (
+                <div className="brain-row">
+                  <button type="button" className="secondary" disabled={testing === "local"}
+                    onClick={(e) => { e.preventDefault(); verify("local"); }}>
+                    {testing === "local" ? "Checking…" : "Verify file"}
+                  </button>
+                  {testNote.local && <small className={testNote.local.ok ? "ok" : "warn"}>{testNote.local.text}</small>}
+                </div>
+              )}
+              {local?.embeddings && <small className="ok">Memory recall by meaning: on this computer ({"multilingual-E5-small"})</small>}
+            </div>
+          </label>
+        )}
+
+        {scope !== "local" && (
+          <>
+            <h4 className="intel-h">Cloud · your own key</h4>
+            {(status?.providers ?? []).map((p) => {
+              const currentModel = models[p.id] ?? p.model;
+              const note = testNote[p.id];
+              return (
+                <div key={p.id} className={`brain-card ${status?.active === p.id ? "on" : ""}`}>
+                  <input type="radio" name="brain" aria-label={`Use ${p.name}`} checked={status?.active === p.id}
+                    onChange={() => run(ipc.brainSetActive(p.id))} />
+                  <div>
+                    <b>
+                      {p.name}
+                      {p.free && <span className="free-tag">Free key</span>}
+                      {p.hasKey && <span className="key-tag">Key saved</span>}
+                      {p.seesPictures && <span className="free-tag">Vision</span>}
+                    </b>
+                    <small>{p.note} <a href={p.keyUrl} target="_blank" rel="noreferrer">Get a key <Icon name="external" size={11} /></a></small>
+                    {p.id === "openrouter" && (
+                      <>
+                        <label className="brain-guard">
+                          <input type="checkbox" checked={!!status?.openrouterAllowPaid}
+                            onChange={(e) => toggleAllowPaid(e.target.checked)} />
+                          <span>{status?.openrouterAllowPaid ? "Paid OpenRouter models allowed" : "Free-only cost guard active (paid models blocked)"}</span>
+                        </label>
+                        <button type="button" className="link brain-more" onClick={onOpenRouter}>Browse live free-model catalogue…</button>
+                      </>
+                    )}
+                    <div className="brain-row">
+                      <input type="password" autoComplete="off" spellCheck={false} placeholder={p.hasKey ? "Replace key…" : "Paste API key"}
+                        aria-label={`${p.name} API key`} value={keys[p.id] ?? ""} onChange={(e) => setKeys((k) => ({ ...k, [p.id]: e.target.value }))} />
+                      <button type="button" className="secondary" disabled={!(keys[p.id] ?? "").trim()}
+                        onClick={() => { run(ipc.brainSaveKey(p.id, keys[p.id] ?? "")); setKeys((k) => ({ ...k, [p.id]: "" })); }}>Save</button>
+                      {p.hasKey && (
+                        <button type="button" className="secondary" disabled={testing === p.id}
+                          onClick={() => verify(p.id)}>{testing === p.id ? "Testing…" : "Test"}</button>
+                      )}
+                      {p.hasKey && <button type="button" className="ghost" onClick={() => run(ipc.brainClearKey(p.id))}>Remove</button>}
+                    </div>
+                    {p.presets.length > 0 && (
+                      <div className="brain-presets" aria-label={`${p.name} presets`}>
+                        {p.presets.map((preset) => (
+                          <button key={preset.id} type="button"
+                            className={`brain-preset ${currentModel === preset.id ? "on" : ""}`}
+                            onClick={() => { setModels((m) => ({ ...m, [p.id]: preset.id })); run(ipc.brainSetModel(p.id, preset.id)); }}>
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <div className="brain-row">
+                      <input spellCheck={false} aria-label={`${p.name} model`} value={currentModel}
+                        onChange={(e) => setModels((m) => ({ ...m, [p.id]: e.target.value }))}
+                        onBlur={() => { const v = models[p.id]; if (v !== undefined && v !== p.model) run(ipc.brainSetModel(p.id, v || p.defaultModel)); }} />
+                      <small>model</small>
+                    </div>
+                    {note && <small className={note.ok ? "ok" : "warn"}>{note.text}</small>}
+                  </div>
+                </div>
+              );
+            })}
+          </>
+        )}
+
         <h4 className="intel-h">If the chosen brain fails</h4>
         <label className="brain-card fallback">
           <input type="checkbox" checked={!!status?.fallbackAny} disabled={!status}
@@ -1388,6 +1498,7 @@ function IntelligenceModal({
           <div>
             <b>Also try my other connected cloud providers</b>
             <small>The brain on this computer is always tried first (nothing leaves your computer). Turn this on to also try the other providers you saved a key for; your conversation is then sent to that provider.</small>
+            {chain.length > 0 && <small className="brain-chain">Order: {chain.join(" → ")}</small>}
           </div>
         </label>
         {error && <p className="chat-error" role="alert">{error}</p>}

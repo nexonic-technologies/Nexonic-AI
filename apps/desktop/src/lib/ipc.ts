@@ -275,6 +275,11 @@ export interface LocalBrain {
   embeddings: boolean;
 }
 
+export interface ModelPreset {
+  id: string;
+  label: string;
+}
+
 export interface BrainProvider {
   id: string;
   name: string;
@@ -283,6 +288,8 @@ export interface BrainProvider {
   keyUrl: string;
   defaultModel: string;
   model: string;
+  presets: ModelPreset[];
+  seesPictures: boolean;
   hasKey: boolean;
 }
 
@@ -303,6 +310,8 @@ export interface BrainStatus {
   fallbackAny: boolean;
   /** The active brain can look at pictures too. */
   pictures: boolean;
+  /** OpenRouter cost guard state (`false` blocks paid OpenRouter models). */
+  openrouterAllowPaid: boolean;
 }
 
 /** Speech recognition on this Mac (services/listen). */
@@ -535,6 +544,7 @@ export const ipc = {
   brainSetModel: (id: string, model: string) => call<BrainStatus>("brain_set_model", { id, model }),
   brainSaveKey: (id: string, key: string) => call<BrainStatus>("brain_save_key", { id, key }),
   brainClearKey: (id: string) => call<BrainStatus>("brain_clear_key", { id }),
+  brainTestProvider: (id: string) => call<string>("brain_test_provider", { id }),
   brainStop: () => call<void>("brain_stop"),
   brainSetFallback: (any: boolean) => call<BrainStatus>("brain_set_fallback", { any }),
   /** Captures the window the user was working in once and reads its text (Screen permission). */
