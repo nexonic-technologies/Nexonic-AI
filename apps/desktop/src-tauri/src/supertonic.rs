@@ -5,28 +5,54 @@
 //! Weights (`supertone-oss-archive/supertonic-3`, OpenRAIL-M) are downloaded on
 //! demand into the app's data directory so the installer stays compact.
 
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+
+use serde::Serialize;
+use tauri::ipc::Channel;
+use tauri::AppHandle;
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::collections::HashMap;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::fs::{self, File};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::io::{BufReader, Read, Write};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use std::path::Path;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use std::sync::atomic::Ordering;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use std::sync::Mutex;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use ort::environment::Environment;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use ort::session::builder::GraphOptimizationLevel;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use ort::session::Session;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use ort::value::Tensor;
-use serde::{Deserialize, Serialize};
-use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use serde::Deserialize;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use tauri::Manager;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use unicode_normalization::UnicodeNormalization;
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::speech_prep::prepare_for_supertonic;
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const HF_BASE: &str = "https://huggingface.co/supertone-oss-archive/supertonic-3/resolve/main";
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const DEFAULT_TOTAL_STEPS: usize = 12;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const SILENCE_BETWEEN_CHUNKS_SECS: f32 = 0.22;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const CONVERSATION_BASE_SPEED: f32 = 0.96;
 const ESTIMATED_TOTAL_BYTES: u64 = 401_000_000;
 
@@ -44,8 +70,10 @@ pub const PRESET_VOICES: &[(&str, &str)] = &[
     ("F5", "Poised & gentle (F5)"),
 ];
 
+#[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
 pub const DEFAULT_CORE_VOICE: &str = "M4";
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const REQUIRED_MODEL_FILES: &[&str] = &[
     "onnx/tts.json",
     "onnx/unicode_indexer.json",
@@ -75,6 +103,7 @@ pub struct LocalVoiceProgress {
 }
 
 pub struct VoiceState {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(crate) engine: Mutex<Option<SupertonicEngine>>,
     pub(crate) downloading: Arc<AtomicBool>,
 }
@@ -82,42 +111,49 @@ pub struct VoiceState {
 impl Default for VoiceState {
     fn default() -> Self {
         Self {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             engine: Mutex::new(None),
             downloading: Arc::new(AtomicBool::new(false)),
         }
     }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[derive(Debug, Clone, Deserialize)]
 struct TtsConfig {
     ae: AeConfig,
     ttl: TtlConfig,
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[derive(Debug, Clone, Deserialize)]
 struct AeConfig {
     sample_rate: u32,
     base_chunk_size: usize,
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[derive(Debug, Clone, Deserialize)]
 struct TtlConfig {
     chunk_compress_factor: usize,
     latent_dim: usize,
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[derive(Debug, Clone, Deserialize)]
 struct StyleFile {
     style_ttl: StyleComponent,
     style_dp: StyleComponent,
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[derive(Debug, Clone, Deserialize)]
 struct StyleComponent {
     data: Vec<Vec<Vec<f32>>>,
     dims: Vec<usize>,
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[derive(Debug, Clone)]
 struct VoiceStyle {
     ttl_dims: [usize; 3],
@@ -126,6 +162,7 @@ struct VoiceStyle {
     dp: Vec<f32>,
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub struct SupertonicEngine {
     model_dir: PathBuf,
     _env: Environment,
@@ -139,14 +176,17 @@ pub struct SupertonicEngine {
     rng_state: u64,
 }
 
+#[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
 pub fn default_voice_for(_agent: &str) -> &'static str {
     DEFAULT_CORE_VOICE
 }
 
+#[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
 pub fn is_valid_voice_id(id: &str) -> bool {
     PRESET_VOICES.iter().any(|(v, _)| *v == id)
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn managed_model_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
         .app_data_dir()
@@ -154,6 +194,7 @@ pub fn managed_model_dir(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|e| format!("failed to locate app data folder: {e}"))
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn candidate_dirs(app: &AppHandle) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Ok(p) = std::env::var("NEXONIC_VOICE_DIR") {
@@ -171,6 +212,7 @@ fn candidate_dirs(app: &AppHandle) -> Vec<PathBuf> {
     dirs
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn is_dir_ready(dir: &Path) -> bool {
     REQUIRED_MODEL_FILES.iter().all(|rel| {
         fs::metadata(dir.join(rel))
@@ -179,14 +221,53 @@ pub fn is_dir_ready(dir: &Path) -> bool {
     })
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn find_ready_dir(app: &AppHandle) -> Option<PathBuf> {
     candidate_dirs(app).into_iter().find(|d| is_dir_ready(d))
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn find_ready_dir(_app: &AppHandle) -> Option<PathBuf> {
+    None
 }
 
 pub fn estimated_bytes() -> u64 {
     ESTIMATED_TOTAL_BYTES
 }
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn download_model(
+    _app: &AppHandle,
+    _state: &VoiceState,
+    _on_event: &Channel<LocalVoiceProgress>,
+) -> Result<PathBuf, String> {
+    Err(
+        "Offline Supertonic ONNX voice runs on desktop; use Android system speech or an API key."
+            .into(),
+    )
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn remove_managed_model(_app: &AppHandle, _state: &VoiceState) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn synthesize(
+    _app: &AppHandle,
+    _state: &VoiceState,
+    _voice: &str,
+    _agent: &str,
+    _text: &str,
+    _speed: f32,
+) -> Result<Vec<u8>, String> {
+    Err(
+        "Offline Supertonic ONNX voice runs on desktop; use Android system speech or an API key."
+            .into(),
+    )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn download_model(
     app: &AppHandle,
     state: &VoiceState,
@@ -215,6 +296,7 @@ pub fn download_model(
     result
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn download_all_files(
     app: &AppHandle,
     on_event: &Channel<LocalVoiceProgress>,
@@ -291,6 +373,7 @@ fn download_all_files(
     Ok(target)
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn remove_managed_model(app: &AppHandle, state: &VoiceState) -> Result<(), String> {
     if let Ok(mut guard) = state.engine.lock() {
         *guard = None;
@@ -303,6 +386,7 @@ pub fn remove_managed_model(app: &AppHandle, state: &VoiceState) -> Result<(), S
 }
 
 /// Synthesizes one sentence cleanly on CPU via Supertonic 3 and returns 44.1 kHz WAV bytes.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn synthesize(
     app: &AppHandle,
     state: &VoiceState,
@@ -343,6 +427,7 @@ pub fn synthesize(
     )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 impl SupertonicEngine {
     pub fn load(model_dir: &Path) -> Result<Self, String> {
         let onnx_dir = model_dir.join("onnx");
@@ -583,6 +668,7 @@ impl SupertonicEngine {
     }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 impl VoiceStyle {
     fn from_file(raw: StyleFile) -> Result<Self, String> {
         if raw.style_ttl.dims.len() < 3 || raw.style_dp.dims.len() < 3 {
@@ -616,12 +702,14 @@ impl VoiceStyle {
     }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T, String> {
     let file = File::open(path).map_err(|e| format!("could not open {}: {e}", path.display()))?;
     serde_json::from_reader(BufReader::new(file))
         .map_err(|e| format!("could not parse {}: {e}", path.display()))
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn encode_text_ids(text: &str, lang: &str, indexer: &[i64]) -> Vec<i64> {
     let normalized: String = text.nfkd().collect();
     let wrapped = format!("<{lang}>{}</{lang}>", normalized.trim());
@@ -634,6 +722,7 @@ fn encode_text_ids(text: &str, lang: &str, indexer: &[i64]) -> Vec<i64> {
         .collect()
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn chunk_text(text: &str, max_len: usize) -> Vec<String> {
     let trimmed = text.trim();
     if trimmed.chars().count() <= max_len {
@@ -661,6 +750,7 @@ fn chunk_text(text: &str, max_len: usize) -> Vec<String> {
     chunks
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn apply_soft_edges(samples: &mut [f32], sample_rate: u32) {
     let fade_in = ((sample_rate as usize) * 5 / 1000).min(samples.len() / 4);
     let fade_out = ((sample_rate as usize) * 15 / 1000).min(samples.len() / 4);
@@ -673,6 +763,7 @@ fn apply_soft_edges(samples: &mut [f32], sample_rate: u32) {
     }
 }
 
+#[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
 pub fn encode_wav(samples: &[f32], sample_rate: u32) -> Vec<u8> {
     let data_bytes = (samples.len() * 2) as u32;
     let riff_size = 36 + data_bytes;
@@ -720,6 +811,7 @@ mod tests {
         assert_eq!(&wav[36..40], b"data");
     }
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[test]
     fn local_synthesis_smoke_test_if_cached() {
         let home = match std::env::var_os("HOME") {

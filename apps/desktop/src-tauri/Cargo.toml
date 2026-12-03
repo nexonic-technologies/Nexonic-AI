@@ -16,7 +16,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2.7", features = [] }
 
 [dependencies]
-tauri = { version = "2.12", features = ["tray-icon"] }
+tauri = { version = "2.12", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
@@ -30,17 +30,20 @@ ring = "0.17"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 # Verifies downloaded models against their pinned SHA-256.
 sha2 = "0.10"
-tauri-plugin-global-shortcut = "2"
 tauri-plugin-notification = "2"
+jiff = "0.2"
+unicode-normalization = "0.1"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri = { version = "2.12", features = ["tray-icon"] }
+tauri-plugin-global-shortcut = "2"
 tauri-plugin-autostart = "2"
 # Signed in-app updates (verified against the public key in tauri.conf.json).
 tauri-plugin-updater = "2"
-jiff = "0.2"
 ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-rustls"] }
-unicode-normalization = "0.1"
 
 # Windows Credential Manager / Linux Secret Service for the memory key and API keys.
-[target.'cfg(not(target_os = "macos"))'.dependencies]
+[target.'cfg(all(not(target_os = "macos"), not(any(target_os = "android", target_os = "ios"))))'.dependencies]
 keyring = { version = "3", features = ["windows-native", "sync-secret-service", "crypto-rust"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

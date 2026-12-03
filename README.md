@@ -2,7 +2,7 @@
 
 **Autonomous Intelligence. Encrypted Local Memory. Built Around You.**
 
-Nexonic AI is a privacy-first personal AI assistant built by [Nexonic Technologies](https://nexonictechnologies.com/). **Sharee** (the default name; each user can rename their assistant) is its one and only assistant: a single, capable agent that talks, remembers, sees (with permission), speaks, and acts on your computer with your confirmation. It runs on the **on-device model** (`Qwen3.5 2B` via `llama.cpp`: bundled on macOS Apple Silicon, one-time SHA-256 verified download on Windows and Linux) or **your own API key** (OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter; Ollama and LM Studio support is planned), keeps memory encrypted on the device, and runs on **macOS, Windows and Linux** (Android next), updating itself automatically when a new release is out.
+Nexonic AI is a privacy-first personal AI assistant built by [Nexonic Technologies](https://nexonictechnologies.com/). **Sharee** (the default name; each user can rename their assistant) is its one and only assistant: a single, capable agent that talks, remembers, sees (with permission), speaks, and acts on your computer with your confirmation. Everything is self-contained inside the app with no external apps or Ollama required: it runs on the built-in **on-device model** (`Qwen3.5 2B` via `llama.cpp`: bundled on macOS Apple Silicon, one-time SHA-256 verified download elsewhere) or **your own API key** (OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter), keeps memory encrypted on the device, and builds for **macOS, Windows, Linux, and Android (`M65`)** with automatic signed updates on desktop.
 
 See the [Master Plan](docs/MASTER_PLAN.md) for goals and roadmap.
 
@@ -64,7 +64,7 @@ docs/            Design system, coverage matrix, milestones, status, evaluation 
 ## Documentation Index
 
 - [Implementation Status](docs/IMPLEMENTATION_STATUS.md) — component-by-component engineering tracker
-- [Milestones](docs/MILESTONES.md) — Phase A–J delivery log (`M01`–`M64`)
+- [Milestones](docs/MILESTONES.md) — Phase A–J delivery log (`M01`–`M65`)
 - [Research & Architecture](docs/RESEARCH_AND_ARCHITECTURE.md) — system decisions and security boundaries
 - [Master Plan](docs/MASTER_PLAN.md) — vision, goals and roadmap for Sharee
 - [Design System](docs/DESIGN_SYSTEM.md) & [Design Coverage Matrix](docs/DESIGN_COVERAGE_MATRIX.md) — tokens, motion rules, and all 19 screens

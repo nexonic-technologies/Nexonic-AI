@@ -5,9 +5,27 @@
 //! Keeps the 256-bit XChaCha20-Poly1305 key inside the user's Keychain rather
 //! than on disk. Never falls back to an unencrypted or hardcoded key.
 
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
 use nexonic_memory_engine::persist::generate_key;
 use zeroize::Zeroizing;
 
+static MOBILE_VAULT_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Sets the app-private directory used for mobile secret storage before opening `AppState`.
+pub fn init_vault_dir(app_data_dir: &Path) {
+    let vault = app_data_dir.join(".nx-vault");
+    let _ = std::fs::create_dir_all(&vault);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&vault, std::fs::Permissions::from_mode(0o700));
+    }
+    let _ = MOBILE_VAULT_DIR.set(vault);
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const SERVICE: &str = "com.nexonictechnologies.ai";
 const ACCOUNT: &str = "memory-db-key";
 
@@ -73,12 +91,18 @@ pub fn load_or_create_key() -> Result<Zeroizing<[u8; 32]>, String> {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(
+    not(target_os = "macos"),
+    not(any(target_os = "android", target_os = "ios"))
+))]
 fn entry(account: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new(SERVICE, account).map_err(|e| format!("secret storage is unavailable: {e}"))
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(
+    not(target_os = "macos"),
+    not(any(target_os = "android", target_os = "ios"))
+))]
 pub fn load_or_create_key() -> Result<Zeroizing<[u8; 32]>, String> {
     let e = entry(ACCOUNT)?;
     match e.get_password() {
@@ -97,6 +121,51 @@ pub fn load_or_create_key() -> Result<Zeroizing<[u8; 32]>, String> {
             "failed to read memory key from secret storage: {err}"
         )),
     }
+}
+
+/// App-private file-backed vault helpers for mobile (UID-isolated sandbox, `0600` files).
+#[cfg(any(test, target_os = "android", target_os = "ios"))]
+fn vault_file_path(dir: &Path, account: &str) -> PathBuf {
+    let safe: String = account
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    dir.join(format!("{safe}.secret"))
+}
+
+#[cfg(any(test, target_os = "android", target_os = "ios"))]
+fn load_or_create_key_in_dir(dir: &Path) -> Result<Zeroizing<[u8; 32]>, String> {
+    let path = vault_file_path(dir, ACCOUNT);
+    if path.is_file() {
+        let bytes = Zeroizing::new(
+            std::fs::read(&path)
+                .map_err(|e| format!("failed to read memory key from app vault: {e}"))?,
+        );
+        return decode_hex(&bytes);
+    }
+    let key = generate_key();
+    let hex = encode_hex(&key);
+    crate::hardening::write_private_file(&path, hex.as_bytes())
+        .map_err(|e| format!("failed to save memory key in app vault: {e}"))?;
+    Ok(key)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn mobile_vault_dir() -> Result<&'static PathBuf, String> {
+    MOBILE_VAULT_DIR
+        .get()
+        .ok_or_else(|| "app secret vault is not initialized yet".to_string())
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn load_or_create_key() -> Result<Zeroizing<[u8; 32]>, String> {
+    load_or_create_key_in_dir(mobile_vault_dir()?)
 }
 
 fn provider_account(provider: &str) -> String {
@@ -144,7 +213,10 @@ pub fn load_provider_key(provider: &str) -> Result<Option<Zeroizing<String>>, St
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(
+    not(target_os = "macos"),
+    not(any(target_os = "android", target_os = "ios"))
+))]
 pub fn load_provider_key(provider: &str) -> Result<Option<Zeroizing<String>>, String> {
     // No secret-storage service (e.g. a minimal Linux desktop) reads as
     // "no key saved"; saving a key still reports the problem clearly.
@@ -162,6 +234,27 @@ pub fn load_provider_key(provider: &str) -> Result<Option<Zeroizing<String>>, St
     }
 }
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn load_provider_key(provider: &str) -> Result<Option<Zeroizing<String>>, String> {
+    let Ok(dir) = mobile_vault_dir() else {
+        return Ok(None);
+    };
+    let path = vault_file_path(dir, &provider_account(provider));
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let raw = Zeroizing::new(
+        std::fs::read_to_string(&path)
+            .map_err(|e| format!("failed to read provider key from app vault: {e}"))?,
+    );
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(Zeroizing::new(trimmed.to_string())))
+    }
+}
+
 #[cfg(target_os = "macos")]
 pub fn save_provider_key(provider: &str, api_key: &str) -> Result<(), String> {
     use security_framework::passwords::set_generic_password;
@@ -175,7 +268,10 @@ pub fn save_provider_key(provider: &str, api_key: &str) -> Result<(), String> {
         .map_err(|e| format!("failed to save provider key in macOS Keychain: {e}"))
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(
+    not(target_os = "macos"),
+    not(any(target_os = "android", target_os = "ios"))
+))]
 pub fn save_provider_key(provider: &str, api_key: &str) -> Result<(), String> {
     let cleaned = api_key.trim();
     if cleaned.is_empty() {
@@ -184,6 +280,17 @@ pub fn save_provider_key(provider: &str, api_key: &str) -> Result<(), String> {
     entry(&provider_account(provider))?
         .set_password(cleaned)
         .map_err(|e| format!("failed to save provider key in secret storage: {e}"))
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn save_provider_key(provider: &str, api_key: &str) -> Result<(), String> {
+    let cleaned = api_key.trim();
+    if cleaned.is_empty() {
+        return Err("API key must not be empty".into());
+    }
+    let path = vault_file_path(mobile_vault_dir()?, &provider_account(provider));
+    crate::hardening::write_private_file(&path, cleaned.as_bytes())
+        .map_err(|e| format!("failed to save provider key in app vault: {e}"))
 }
 
 #[cfg(target_os = "macos")]
@@ -199,7 +306,10 @@ pub fn delete_provider_key(provider: &str) -> Result<(), String> {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(
+    not(target_os = "macos"),
+    not(any(target_os = "android", target_os = "ios"))
+))]
 pub fn delete_provider_key(provider: &str) -> Result<(), String> {
     match entry(&provider_account(provider))?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
@@ -207,6 +317,16 @@ pub fn delete_provider_key(provider: &str) -> Result<(), String> {
             "failed to clear provider key from secret storage: {e}"
         )),
     }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn delete_provider_key(provider: &str) -> Result<(), String> {
+    let path = vault_file_path(mobile_vault_dir()?, &provider_account(provider));
+    if path.exists() {
+        std::fs::remove_file(&path)
+            .map_err(|e| format!("failed to clear provider key from app vault: {e}"))?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -232,5 +352,16 @@ mod tests {
     fn provider_key_mask_hides_middle() {
         assert_eq!(mask_key("sk-or-v1-1234567890abcdef"), "sk-or-…cdef");
         assert_eq!(mask_key("short"), "••••");
+    }
+
+    #[test]
+    fn mobile_app_vault_roundtrips_memory_key() {
+        let dir = std::env::temp_dir().join(format!("nx-vault-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let k1 = load_or_create_key_in_dir(&dir).unwrap();
+        let k2 = load_or_create_key_in_dir(&dir).unwrap();
+        assert_eq!(*k1, *k2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
