@@ -100,6 +100,28 @@ pub fn delta_text(wire: Wire, data: &str) -> Option<String> {
     (!text.is_empty()).then(|| text.to_string())
 }
 
+/// Reasoning/thinking text carried by one SSE `data:` payload, if any
+/// (DeepSeek Reasoner, OpenRouter reasoning streams, Anthropic thinking blocks).
+pub fn reasoning_delta_text(wire: Wire, data: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(data).ok()?;
+    let text = match wire {
+        Wire::OpenAiCompatible => v
+            .pointer("/choices/0/delta/reasoning_content")
+            .or_else(|| v.pointer("/choices/0/delta/reasoning"))?
+            .as_str()?,
+        Wire::Anthropic => {
+            if v.get("type")?.as_str()? != "content_block_delta" {
+                return None;
+            }
+            if v.pointer("/delta/type")?.as_str()? != "thinking_delta" {
+                return None;
+            }
+            v.pointer("/delta/thinking")?.as_str()?
+        }
+    };
+    (!text.is_empty()).then(|| text.to_string())
+}
+
 /// The provider's own error message from an error body or SSE error event.
 pub fn error_message(body: &str) -> Option<String> {
     let v: Value = serde_json::from_str(body).ok()?;
@@ -159,6 +181,7 @@ pub fn chat(
     }
 
     let mut full = String::new();
+    let mut in_think = false;
     for line in BufReader::new(resp).lines() {
         if stop.is_stopped() {
             return Err(RouterError::Cancelled);
@@ -172,7 +195,21 @@ pub fn chat(
         if data == "[DONE]" {
             break;
         }
+        if let Some(r) = reasoning_delta_text(p.wire, data) {
+            if !in_think {
+                in_think = true;
+                full.push_str("<think>\n");
+                on_token("<think>\n");
+            }
+            full.push_str(&r);
+            on_token(&r);
+        }
         if let Some(t) = delta_text(p.wire, data) {
+            if in_think {
+                in_think = false;
+                full.push_str("\n</think>\n");
+                on_token("\n</think>\n");
+            }
             full.push_str(&t);
             on_token(&t);
         } else if data.contains("\"error\"") {
@@ -180,6 +217,10 @@ pub fn chat(
                 return Err(RouterError::Provider(format!("{}: {why}", p.name)));
             }
         }
+    }
+    if in_think {
+        full.push_str("\n</think>\n");
+        on_token("\n</think>\n");
     }
     if full.trim().is_empty() {
         return Err(RouterError::Provider(format!(
@@ -298,6 +339,20 @@ mod tests {
         assert_eq!(
             delta_text(Wire::Anthropic, r#"{"type":"message_start"}"#),
             None
+        );
+        assert_eq!(
+            reasoning_delta_text(
+                Wire::OpenAiCompatible,
+                r#"{"choices":[{"delta":{"reasoning_content":"Check step 1"}}]}"#
+            ),
+            Some("Check step 1".into())
+        );
+        assert_eq!(
+            reasoning_delta_text(
+                Wire::Anthropic,
+                r#"{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"Verify input"}}"#
+            ),
+            Some("Verify input".into())
         );
     }
 

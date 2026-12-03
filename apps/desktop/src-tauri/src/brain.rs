@@ -291,6 +291,8 @@ pub struct BrainStatus {
     pub pictures: bool,
     /// OpenRouter cost guard state (`false` blocks paid OpenRouter models).
     pub openrouter_allow_paid: bool,
+    /// Show step-by-step reasoning and self-check steps on complex asks.
+    pub show_reasoning: bool,
 }
 
 pub(crate) fn status(app: &AppHandle, state: &AppState, brain: &BrainState) -> BrainStatus {
@@ -359,6 +361,7 @@ pub(crate) fn status(app: &AppHandle, state: &AppState, brain: &BrainState) -> B
         fallback_any: fallback_any(state),
         pictures,
         openrouter_allow_paid,
+        show_reasoning: show_reasoning(state),
     }
 }
 
@@ -585,6 +588,9 @@ fn with_custom(
     if can_open {
         out.push_str(crate::custom::ACTION_NOTE);
     }
+    if show_reasoning(state) && crate::custom::is_complex_ask(user_text) {
+        out.push_str(crate::custom::PLANNING_NOTE);
+    }
     if let Some(l) = crate::learn::prompt_section(state) {
         out.push_str(&l);
     }
@@ -648,6 +654,7 @@ fn reply_blocking(
         .collect();
     let order = fallback_order(&st.active, local_ready, &keyed, fallback_any(&state));
     let mut failures: Vec<String> = Vec::new();
+    let allow_thinking = show_reasoning(&state) && crate::custom::is_complex_ask(&user_text);
     for (i, id) in order.iter().enumerate() {
         let note = (i > 0).then(|| format!("{} · answered instead", failures.join(" · ")));
         let streamed = std::cell::Cell::new(false);
@@ -668,6 +675,7 @@ fn reply_blocking(
             remembered.len(),
             note,
             opts,
+            allow_thinking,
             on_event,
             &mut send,
         );
@@ -801,6 +809,7 @@ fn try_brain(
     remembered: usize,
     note: Option<String>,
     opts: GenOptions,
+    allow_thinking: bool,
     on_event: &Channel<ReplyEvent>,
     send: &mut dyn FnMut(&str),
 ) -> Result<String, BrainError> {
@@ -812,7 +821,14 @@ fn try_brain(
             remembered,
             note,
         });
-        return Ok(local_reply(app, brain, messages, opts, send)?);
+        return Ok(local_reply_with_thinking(
+            app,
+            brain,
+            messages,
+            opts,
+            allow_thinking,
+            send,
+        )?);
     }
     let p = provider(id).ok_or_else(|| format!("unknown provider: {id}"))?;
     let key = keychain::load_provider_key(p.id)?
@@ -1009,6 +1025,12 @@ pub(crate) fn local_quiet(
         .map_err(|e| e.to_string())
 }
 
+const REASONING_KEY: &str = "brain.reasoning";
+
+fn show_reasoning(state: &AppState) -> bool {
+    kv(state, REASONING_KEY).as_deref() != Some("off")
+}
+
 #[tauri::command]
 pub fn brain_set_fallback(
     app: AppHandle,
@@ -1017,6 +1039,17 @@ pub fn brain_set_fallback(
     any: bool,
 ) -> Result<BrainStatus, String> {
     set_kv(&state, FALLBACK_KEY, if any { "any" } else { "local" })?;
+    Ok(status(&app, &state, &brain))
+}
+
+#[tauri::command]
+pub fn brain_set_reasoning(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    brain: State<'_, BrainState>,
+    enabled: bool,
+) -> Result<BrainStatus, String> {
+    set_kv(&state, REASONING_KEY, if enabled { "on" } else { "off" })?;
     Ok(status(&app, &state, &brain))
 }
 
@@ -1039,6 +1072,17 @@ fn local_reply(
     brain: &BrainState,
     messages: Vec<Message>,
     opts: GenOptions,
+    send: &mut dyn FnMut(&str),
+) -> Result<String, RouterError> {
+    local_reply_with_thinking(app, brain, messages, opts, false, send)
+}
+
+fn local_reply_with_thinking(
+    app: &AppHandle,
+    brain: &BrainState,
+    messages: Vec<Message>,
+    opts: GenOptions,
+    allow_thinking: bool,
     send: &mut dyn FnMut(&str),
 ) -> Result<String, RouterError> {
     use nexonic_model_router::local::{context_for_memory, LocalEngine};
@@ -1064,7 +1108,13 @@ fn local_reply(
         )?);
     }
     let engine = slot.as_ref().expect("engine was just loaded");
-    engine.chat(messages, opts, Arc::clone(&brain.stop), send)
+    engine.chat_with_thinking(
+        messages,
+        opts,
+        allow_thinking,
+        Arc::clone(&brain.stop),
+        send,
+    )
 }
 
 #[cfg(test)]

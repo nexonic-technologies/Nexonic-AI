@@ -167,14 +167,62 @@ pub fn style_note(stored: &str, _agent: &str) -> Option<String> {
 
 /// Added while Computer automation is on: the agent may propose one action
 /// or a short sequence of up to 5 confirmed steps (each on its own `ACTION:` line).
-pub const ACTION_NOTE: &str = "\n\nYou can act on the user's Mac, but only when they ask you to. End your reply with 1 to 5 ordered lines on their own, each starting with ACTION:, from: \
+pub const ACTION_NOTE: &str = "\n\nYou can act on the user's computer, but only when they ask you to. End your reply with 1 to 5 ordered lines on their own, each starting with ACTION:, from: \
 ACTION: open app <app name> | ACTION: open url <https://…> | ACTION: open folder <~/path> | ACTION: open file <~/path> | \
 ACTION: type <text to type into the app they were using> | ACTION: press <keys, e.g. cmd+s> | ACTION: click <exact name of a button or menu item> | ACTION: wait <ms 100-3000>. \
 The user confirms before anything happens, so never say it is already done; say you will do it once they agree. Never add ACTION lines otherwise.";
 
+/// Added on complex asks when visible reasoning & self-checks are enabled:
+/// lets the brain inspect assumptions in `<think>...</think>` and optionally
+/// lay out short `PLAN:` self-check steps before the spoken final answer.
+pub const PLANNING_NOTE: &str = "\n\nFor complex, analytical, or multi-step requests: start with a concise <think>...</think> block (2 to 4 numbered lines checking facts, edge cases, and missing permissions), optionally list 2 to 5 short PLAN: <step> lines if a step-by-step plan helps, and then write your clear spoken final reply outside those tags.";
+
+/// Heuristic classifier for requests that benefit from visible reasoning & planning.
+pub fn is_complex_ask(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let words = trimmed.split_whitespace().count();
+    if trimmed.contains('\n') || words >= 14 {
+        return true;
+    }
+    const CUES: &[&str] = &[
+        "plan",
+        "step by step",
+        "steps",
+        "compare",
+        "trade-off",
+        "tradeoff",
+        "analyze",
+        "analyse",
+        "debug",
+        "review",
+        "architect",
+        "strategy",
+        "verify",
+        "check why",
+        "how should",
+        "workflow",
+    ];
+    CUES.iter().any(|cue| lower.contains(cue))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn complex_ask_detector_skips_short_greetings_and_flags_planning() {
+        assert!(!is_complex_ask("hi"));
+        assert!(!is_complex_ask("thanks Sharee"));
+        assert!(is_complex_ask("Plan a step by step launch checklist"));
+        assert!(is_complex_ask("Compare SQLite vs SQLCipher trade-offs"));
+        assert!(is_complex_ask(
+            "One two three four five six seven eight nine ten eleven twelve thirteen fourteen"
+        ));
+    }
 
     #[test]
     fn style_note_follows_the_settings() {

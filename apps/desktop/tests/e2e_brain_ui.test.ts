@@ -40,6 +40,7 @@ function makeStatus(overrides: Partial<BrainStatus> = {}): BrainStatus {
     fallbackAny: false,
     pictures: false,
     openrouterAllowPaid: false,
+    showReasoning: true,
     ...overrides,
   };
 }

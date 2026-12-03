@@ -897,6 +897,7 @@ pub fn run() {
             brain::brain_test_provider,
             brain::brain_stop,
             brain::brain_set_fallback,
+            brain::brain_set_reasoning,
             brain::memory_consolidate,
             brain::agent_reply,
             listen::listen_status,

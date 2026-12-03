@@ -342,10 +342,15 @@ impl StopFlag {
     }
 }
 
-/// ChatML prompt for Qwen-family models. Thinking is switched off with an
-/// empty think block so replies start at once (the persona prompt asks for
-/// short, spoken answers).
+/// ChatML prompt for Qwen-family models. Switching thinking off inserts an
+/// empty think block so replies start at once; enabling thinking lets the
+/// model reason inside `<think>...</think>` for complex asks.
 pub fn chatml_prompt(messages: &[Message]) -> String {
+    chatml_prompt_for(messages, false)
+}
+
+/// Builds a ChatML prompt, optionally leaving Qwen thinking unlocked.
+pub fn chatml_prompt_for(messages: &[Message], allow_thinking: bool) -> String {
     let mut out = String::new();
     for m in messages {
         out.push_str("<|im_start|>");
@@ -354,7 +359,11 @@ pub fn chatml_prompt(messages: &[Message]) -> String {
         out.push_str(m.content.trim());
         out.push_str("<|im_end|>\n");
     }
-    out.push_str("<|im_start|>assistant\n<think>\n\n</think>\n\n");
+    if allow_thinking {
+        out.push_str("<|im_start|>assistant\n");
+    } else {
+        out.push_str("<|im_start|>assistant\n<think>\n\n</think>\n\n");
+    }
     out
 }
 
@@ -430,13 +439,18 @@ mod tests {
 
     #[test]
     fn chatml_switches_thinking_off() {
-        let p = chatml_prompt(&[
+        let msgs = [
             Message::new(Role::System, "You are Sharee."),
             Message::new(Role::User, " hi "),
-        ]);
+        ];
+        let p = chatml_prompt(&msgs);
         assert!(p.starts_with("<|im_start|>system\nYou are Sharee.<|im_end|>\n"));
         assert!(p.contains("<|im_start|>user\nhi<|im_end|>\n"));
         assert!(p.ends_with("<|im_start|>assistant\n<think>\n\n</think>\n\n"));
+
+        let open = chatml_prompt_for(&msgs, true);
+        assert!(open.ends_with("<|im_start|>assistant\n"));
+        assert!(!open.ends_with("</think>\n\n"));
     }
 
     #[test]

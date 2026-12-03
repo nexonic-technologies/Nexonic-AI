@@ -7,11 +7,20 @@ import { ipc, type ChatTurn } from "./ipc";
 export type Speaker = "You" | "Sharee";
 export type Agent = "Sharee";
 
+export interface PlanStep {
+  text: string;
+  checked?: boolean;
+}
+
 export interface Turn {
   id: number;
   who: Speaker;
   text: string;
-  /** Which model answered, e.g. "Qwen3.5 2B · on this Mac". */
+  /** Step-by-step reasoning & self-check captured from `<think>...</think>` or reasoning models. */
+  reasoning?: string;
+  /** Multi-step plan & verification steps captured from `PLAN:` lines. */
+  plan?: PlanStep[];
+  /** Which model answered, e.g. "Qwen3.5 2B · on this computer". */
   brain?: string;
   /** How many remembered items Sharee was given for this reply. */
   remembered?: number;
@@ -43,15 +52,55 @@ export interface TurnAction {
   steps?: WorkflowStepItem[];
 }
 
-/** Splits consecutive `ACTION:` lines (1 to 8 confirmed steps) off a reply.
- *  Multiple steps become one `"workflow"` TurnAction so the user can step through
- *  or run the sequence cleanly; single steps behave identically to before. */
-export function splitAction(text: string, done: boolean): { text: string; action?: TurnAction } {
-  const lines = text.split("\n");
+/** Splits `<think>...</think>` reasoning, `PLAN:` steps, and consecutive `ACTION:` lines off a reply.
+ *  Ensures raw tags and action directives stay out of visible reply prose and TTS speech. */
+export function splitReply(
+  raw: string,
+  done: boolean,
+): { text: string; reasoning?: string; plan?: PlanStep[]; action?: TurnAction } {
+  const thinkParts: string[] = [];
+  let body = raw.replace(/<think>([\s\S]*?)<\/think>/gi, (_m, inner: string) => {
+    const trimmed = inner.trim();
+    if (trimmed) thinkParts.push(trimmed);
+    return "";
+  });
+  const orphanClose = body.search(/<\/think>/i);
+  if (orphanClose !== -1) {
+    const pre = body.slice(0, orphanClose).replace(/^<think>/i, "").trim();
+    if (pre) thinkParts.push(pre);
+    body = body.slice(orphanClose + "</think>".length);
+  }
+  const openIdx = body.search(/<think>/i);
+  if (openIdx !== -1) {
+    const partial = body.slice(openIdx + "<think>".length).trim();
+    if (partial) thinkParts.push(partial);
+    body = body.slice(0, openIdx);
+  } else if (!done) {
+    body = body.replace(/<\/?(?:t(?:h(?:i(?:n(?:k)?)?)?)?)?$/i, "");
+  }
+
+  const lines = body.split("\n");
+  const plan: PlanStep[] = [];
   const steps: WorkflowStepItem[] = [];
   const kept: string[] = [];
   lines.forEach((line, i) => {
     const l = line.trim();
+    const p = /^PLAN:\s*(.+)$/i.exec(l);
+    if (p) {
+      if (plan.length < 6) {
+        const rawStep = p[1]!.trim();
+        const chk = /^\[([ x✓])\]\s*(.+)$/i.exec(rawStep);
+        if (chk) {
+          plan.push({
+            checked: chk[1] !== " ",
+            text: chk[2]!.trim(),
+          });
+        } else if (rawStep) {
+          plan.push({ text: rawStep });
+        }
+      }
+      return;
+    }
     const m =
       /^ACTION:\s*open\s+(app|url|file|folder)\s+(.+)$/i.exec(l) ??
       /^ACTION:\s*(type|press|click|wait)\s+(.+)$/i.exec(l);
@@ -66,8 +115,16 @@ export function splitAction(text: string, done: boolean): { text: string; action
       }
       return;
     }
-    if (/^ACTION:/i.test(l)) return;
-    if (!done && i === lines.length - 1 && l && "ACTION:".startsWith(l.toUpperCase().slice(0, 7)) && l.length <= 7) return;
+    if (/^(?:ACTION|PLAN):/i.test(l)) return;
+    if (
+      !done &&
+      i === lines.length - 1 &&
+      l &&
+      (("ACTION:".startsWith(l.toUpperCase().slice(0, 7)) && l.length <= 7) ||
+        ("PLAN:".startsWith(l.toUpperCase().slice(0, 5)) && l.length <= 5))
+    ) {
+      return;
+    }
     kept.push(line);
   });
   let action: TurnAction | undefined;
@@ -82,7 +139,19 @@ export function splitAction(text: string, done: boolean): { text: string; action
       steps,
     };
   }
-  return { text: kept.join("\n").trimEnd(), action };
+  const reasoning = thinkParts.join("\n\n").trim() || undefined;
+  return {
+    text: kept.join("\n").trim(),
+    ...(reasoning ? { reasoning } : {}),
+    ...(plan.length ? { plan } : {}),
+    ...(action ? { action } : {}),
+  };
+}
+
+/** Splits consecutive `ACTION:` lines (1 to 8 confirmed steps) off a reply. */
+export function splitAction(text: string, done: boolean): { text: string; action?: TurnAction } {
+  const { text: clean, action } = splitReply(text, done);
+  return { text: clean, action };
 }
 
 /** Sharee handles every user turn directly. */
@@ -159,18 +228,24 @@ export function useConversation(
               acc += e.text;
               setWaiting(null);
               setSpeaking(agent);
-              const shownText = splitAction(acc, false).text;
-              patch(id, { text: shownText });
-              textSink.current?.(agent, id, shownText, false);
+              const parsed = splitReply(acc, false);
+              patch(id, { text: parsed.text, reasoning: parsed.reasoning, plan: parsed.plan });
+              if (parsed.text) textSink.current?.(agent, id, parsed.text, false);
             }
           });
           if (full === null) {
             patch(id, { streaming: false, error: "Replies need the desktop app." });
           } else {
-            const { text: said, action } = splitAction(full, true);
-            patch(id, { text: said, streaming: false, action });
-            textSink.current?.(agent, id, said, true);
-            if (said.trim()) replies.push({ agent, text: said });
+            const parsed = splitReply(full, true);
+            patch(id, {
+              text: parsed.text,
+              reasoning: parsed.reasoning,
+              plan: parsed.plan,
+              streaming: false,
+              action: parsed.action,
+            });
+            textSink.current?.(agent, id, parsed.text, true);
+            if (parsed.text.trim()) replies.push({ agent, text: parsed.text });
           }
         } catch (err) {
           patch(id, { streaming: false, text: acc, error: String(err) });

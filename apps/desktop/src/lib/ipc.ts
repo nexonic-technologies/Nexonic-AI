@@ -312,6 +312,8 @@ export interface BrainStatus {
   pictures: boolean;
   /** OpenRouter cost guard state (`false` blocks paid OpenRouter models). */
   openrouterAllowPaid: boolean;
+  /** Show step-by-step reasoning and self-check steps on complex asks. */
+  showReasoning: boolean;
 }
 
 /** Speech recognition on this Mac (services/listen). */
@@ -547,6 +549,7 @@ export const ipc = {
   brainTestProvider: (id: string) => call<string>("brain_test_provider", { id }),
   brainStop: () => call<void>("brain_stop"),
   brainSetFallback: (any: boolean) => call<BrainStatus>("brain_set_fallback", { any }),
+  brainSetReasoning: (enabled: boolean) => call<BrainStatus>("brain_set_reasoning", { enabled }),
   /** Captures the window the user was working in once and reads its text (Screen permission). */
   seeScreen: () => call<Seen>("see_screen"),
   /** The text selected in the app the user was working in (Applications permission). */

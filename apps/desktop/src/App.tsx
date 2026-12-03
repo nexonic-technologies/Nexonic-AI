@@ -1273,7 +1273,23 @@ function CollabPanel({
               <b>{t.who}</b>
               {t.context && <small className="chat-attach" title={t.context.text.slice(0, 400)}><Icon name="crosshair" size={11} />{t.context.label}</small>}
               {t.context?.image && <img className="chat-pic" src={t.context.image} alt={`${t.context.label}: the picture sent`} />}
-              {t.text ? <p>{t.text}{t.streaming && <span className="caret" aria-hidden="true" />}</p> : t.streaming ? <p className="muted">Thinking…</p> : null}
+              {t.reasoning && (
+                <details className="chat-reasoning" open={t.streaming && !t.text}>
+                  <summary>{t.streaming && !t.text ? "Reasoning step by step…" : "Reasoning & self-check"}</summary>
+                  <p>{t.reasoning}</p>
+                </details>
+              )}
+              {t.plan && t.plan.length > 0 && (
+                <ol className="chat-plan" aria-label="Execution plan">
+                  {t.plan.map((s, idx) => (
+                    <li key={`${idx}-${s.text}`} className={s.checked ? "checked" : ""}>
+                      <span>{s.checked ? "✓" : `${idx + 1}.`}</span>
+                      <span>{s.text}</span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {t.text ? <p>{t.text}{t.streaming && <span className="caret" aria-hidden="true" />}</p> : t.streaming ? <p className="muted">{t.reasoning ? "Drafting answer…" : "Thinking…"}</p> : null}
               {t.action && t.who !== "You" && <ActionChip who={t.who} action={t.action} onSettle={(a) => onAction(t.id, a)} onRunAction={onRunAction} />}
               {t.error && <p className="chat-error">{t.error}</p>}
               {t.note && !t.streaming && <small className="chat-note" title={t.note}>The chosen brain was unavailable; this one answered instead.</small>}
@@ -1491,7 +1507,15 @@ function IntelligenceModal({
           </>
         )}
 
-        <h4 className="intel-h">If the chosen brain fails</h4>
+        <h4 className="intel-h">Reasoning &amp; fallback</h4>
+        <label className="brain-card fallback">
+          <input type="checkbox" checked={status ? status.showReasoning : true} disabled={!status}
+            onChange={(e) => run(ipc.brainSetReasoning(e.target.checked))} />
+          <div>
+            <b>Visible step-by-step reasoning on complex asks</b>
+            <small>Allows Sharee to verify facts, edge cases, and multi-step plans inside a collapsible self-check block before replying.</small>
+          </div>
+        </label>
         <label className="brain-card fallback">
           <input type="checkbox" checked={!!status?.fallbackAny} disabled={!status}
             onChange={(e) => run(ipc.brainSetFallback(e.target.checked))} />
