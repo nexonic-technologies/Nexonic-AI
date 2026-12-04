@@ -1483,54 +1483,57 @@ pub async fn context_website(
     fetch_website_text(&url).await
 }
 
-/// Fetches and extracts clean readable text from a public `http(s)` URL with SSRF protection.
-pub(crate) async fn fetch_website_text(raw_url: &str) -> Result<ContextText, String> {
+/// Synchronously fetches and extracts clean readable text from a public `http(s)` URL with SSRF protection.
+pub(crate) fn fetch_website_text_sync(raw_url: &str) -> Result<ContextText, String> {
     let url = web_url(raw_url)?;
     let parsed = reqwest::Url::parse(&url).map_err(|e| e.to_string())?;
-    let fetched = url.clone();
-    let html = tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
-        resolve_public_host(&parsed)?;
-        let client = reqwest::blocking::Client::builder()
-            .timeout(std::time::Duration::from_secs(20))
-            .redirect(reqwest::redirect::Policy::custom(|attempt| {
-                if attempt.previous().len() >= 5 {
-                    return attempt.error("Too many redirects.");
-                }
-                let ok = web_url(attempt.url().as_str())
-                    .and_then(|u| reqwest::Url::parse(&u).map_err(|e| e.to_string()))
-                    .and_then(|u| resolve_public_host(&u))
-                    .is_ok();
-                if ok {
-                    attempt.follow()
-                } else {
-                    attempt.error("Blocked redirect to a private or invalid address.")
-                }
-            }))
-            .user_agent("Mozilla/5.0 (Macintosh; Apple Silicon) NexonicAI/0.1 (reads one page the user asked for)")
-            .build()
-            .map_err(|e| e.to_string())?;
-        let resp = client.get(&fetched).send().map_err(|e| format!("The page could not be reached: {e}"))?;
-        if web_url(resp.url().as_str()).is_err() {
-            return Err("Blocked redirect to a private or invalid address.".into());
-        }
-        if !resp.status().is_success() {
-            return Err(format!("The page answered {}.", resp.status()));
-        }
-        let kind = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
-        if !kind.is_empty() && !kind.contains("html") && !kind.contains("text") {
-            return Err("That link is not a web page (it may be a file to download).".into());
-        }
-        let mut bytes = Vec::new();
-        resp.take((MAX_PAGE + 1) as u64)
-            .read_to_end(&mut bytes)
-            .map_err(|e| e.to_string())?;
-        if bytes.len() > MAX_PAGE {
-            return Err("The page is too large to read.".into());
-        }
-        Ok(String::from_utf8_lossy(&bytes).into_owned())
-    })
-    .await
-    .map_err(|e| e.to_string())??;
+    resolve_public_host(&parsed)?;
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 5 {
+                return attempt.error("Too many redirects.");
+            }
+            let ok = web_url(attempt.url().as_str())
+                .and_then(|u| reqwest::Url::parse(&u).map_err(|e| e.to_string()))
+                .and_then(|u| resolve_public_host(&u))
+                .is_ok();
+            if ok {
+                attempt.follow()
+            } else {
+                attempt.error("Blocked redirect to a private or invalid address.")
+            }
+        }))
+        .user_agent("Mozilla/5.0 (Macintosh; Apple Silicon) NexonicAI/0.1 (reads one page the user asked for)")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = client
+        .get(&url)
+        .send()
+        .map_err(|e| format!("The page could not be reached: {e}"))?;
+    if web_url(resp.url().as_str()).is_err() {
+        return Err("Blocked redirect to a private or invalid address.".into());
+    }
+    if !resp.status().is_success() {
+        return Err(format!("The page answered {}.", resp.status()));
+    }
+    let kind = resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !kind.is_empty() && !kind.contains("html") && !kind.contains("text") {
+        return Err("That link is not a web page (it may be a file to download).".into());
+    }
+    let mut bytes = Vec::new();
+    resp.take((MAX_PAGE + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() > MAX_PAGE {
+        return Err("The page is too large to read.".into());
+    }
+    let html = String::from_utf8_lossy(&bytes).into_owned();
     let (title, text) = page_text(&html);
     if text.trim().is_empty() {
         return Err(
@@ -1558,6 +1561,14 @@ pub(crate) async fn fetch_website_text(raw_url: &str) -> Result<ContextText, Str
         truncated,
         preview: None,
     })
+}
+
+/// Fetches and extracts clean readable text from a public `http(s)` URL with SSRF protection.
+pub(crate) async fn fetch_website_text(raw_url: &str) -> Result<ContextText, String> {
+    let raw = raw_url.to_string();
+    tauri::async_runtime::spawn_blocking(move || fetch_website_text_sync(&raw))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

@@ -126,6 +126,20 @@ fn tick(app: &AppHandle) {
         (run, missed)
     };
     let ai = crate::personalize::assistant_name(&state);
+    if !run.is_empty() {
+        if let Ok(mut mem) = state.memory.lock() {
+            for r in &run {
+                crate::triggers::record_timeline_in_mem(
+                    &mut mem,
+                    "routine",
+                    &r.text,
+                    &format!("Routine fired ({}, {})", r.kind, r.repeat),
+                    "done",
+                    None,
+                );
+            }
+        }
+    }
     for r in &run {
         let (title, body) = if r.kind == "ask" {
             (ai.as_str(), format!("Your routine: {}", r.text))
@@ -148,6 +162,7 @@ pub fn start(app: &AppHandle) {
         std::thread::sleep(Duration::from_secs(20));
         tick(&app);
         crate::proactive::maybe_tick(&app);
+        crate::triggers::maybe_tick(&app);
     });
 }
 

@@ -29,6 +29,7 @@ mod skills;
 mod speech_prep;
 mod supertonic;
 mod tools;
+mod triggers;
 mod updater;
 mod voice;
 
@@ -961,6 +962,14 @@ pub fn run() {
             mascot::mascot_hide,
             background::background_settings,
             background::background_set,
+            triggers::triggers_state,
+            triggers::triggers_add,
+            triggers::triggers_toggle,
+            triggers::triggers_pause,
+            triggers::triggers_delete,
+            triggers::triggers_run_now,
+            triggers::activity_timeline_clear,
+            triggers::activity_log_event,
             proactive::proactive_list,
             proactive::proactive_check,
             proactive::proactive_dismiss,

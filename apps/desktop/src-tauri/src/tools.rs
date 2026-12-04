@@ -337,8 +337,24 @@ pub fn outcome_record(
             at: crate::now_secs(),
         },
     );
+    let latest = next.last().cloned();
     let json = serde_json::to_string(&next).map_err(|e| e.to_string())?;
-    mem.put(OUTCOMES_KEY, &json).map_err(|e| e.to_string())
+    mem.put(OUTCOMES_KEY, &json).map_err(|e| e.to_string())?;
+    if let Some(ev) = latest {
+        let st = match ev.status.as_str() {
+            "declined" | "failed" => "blocked",
+            _ => "done",
+        };
+        crate::triggers::record_timeline_in_mem(
+            &mut mem,
+            "tool",
+            &format!("{} · {}", ev.kind, ev.target),
+            &ev.detail,
+            st,
+            None,
+        );
+    }
+    Ok(())
 }
 
 #[tauri::command]

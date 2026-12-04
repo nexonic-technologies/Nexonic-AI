@@ -151,15 +151,18 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     };
     window.addEventListener("nexo-mascot-prefs", onWeb);
     if (!inDesktop()) return () => window.removeEventListener("nexo-mascot-prefs", onWeb);
-    let stop: (() => void) | null = null;
-    void import("@tauri-apps/api/event").then(({ listen }) =>
-      listen<MascotPrefs>("mascot-prefs-changed", (ev) => setPrefs(ev.payload)).then((u) => {
-        stop = u;
-      }),
-    );
+    const offs: (() => void)[] = [];
+    void import("@tauri-apps/api/event").then(async ({ listen }) => {
+      offs.push(await listen<MascotPrefs>("mascot-prefs-changed", (ev) => setPrefs(ev.payload)));
+      offs.push(await listen<{ kind?: string; text?: string }>("nexo-mascot-say", (ev) => {
+        if (ev.payload?.text) {
+          setSay({ kind: ev.payload.kind || "Activity", text: ev.payload.text });
+        }
+      }));
+    });
     return () => {
       window.removeEventListener("nexo-mascot-prefs", onWeb);
-      stop?.();
+      for (const u of offs) u();
     };
   }, [savedPos]);
 
