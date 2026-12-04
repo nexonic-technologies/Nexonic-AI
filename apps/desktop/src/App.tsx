@@ -71,6 +71,14 @@ const NODES: { id: CognitiveNodeId; icon: IconName; pos: string; owner: string; 
   { id: "Action", icon: "play", pos: "n-br", owner: "Computer control (M32)", status: "Computer automation is off", path: "M 466 344 H 404 L 364 282", pin: [466, 344], hub: [364, 282] },
 ];
 
+const NODE_SCREENS: Record<CognitiveNodeId, { screen: Screen; label: string }> = {
+  Reasoning: { screen: "intelligence", label: "Open Intelligence" },
+  Perception: { screen: "awareness", label: "Open Awareness" },
+  Memory: { screen: "memory", label: "Open Memory" },
+  Planning: { screen: "activity", label: "Open Activity" },
+  Learning: { screen: "evolution", label: "Open Evolution" },
+  Action: { screen: "computer", label: "Open Computer Control" },
+};
 interface Task { id: string; text: string; done: boolean }
 /** A note above the message bar, with an optional action. */
 type Notice = ContextNotice;
@@ -499,7 +507,51 @@ export function App() {
     window.addEventListener("keydown", close);
     return () => { window.removeEventListener("pointerdown", close); window.removeEventListener("keydown", close); };
   }, [trayOpen, openPanel]);
-  const [mascotOpen, setMascotOpen] = useState(false);
+  const [mascotOpen, setMascotOpen] = usePersisted<boolean>("mascot-open", true);
+  const coreRef = useRef<HTMLDivElement>(null);
+  const [measuredTraces, setMeasuredTraces] = useState<Partial<Record<Node, { d: string; pin: [number, number]; hub: [number, number] }>>>({});
+  const [traceTick, setTraceTick] = useState(0);
+  useLayoutEffect(() => {
+    if (section !== "presence") return;
+    const core = coreRef.current;
+    if (!core) return;
+    const measure = () => {
+      const cr = core.getBoundingClientRect();
+      if (cr.width < 40 || cr.height < 40) return;
+      const sx = 600 / cr.width;
+      const sy = 400 / cr.height;
+      const next: Partial<Record<Node, { d: string; pin: [number, number]; hub: [number, number] }>> = {};
+      for (const n of NODES) {
+        const btn = core.querySelector<HTMLElement>(`[data-node="${n.id}"]`);
+        if (!btn) continue;
+        const r = btn.getBoundingClientRect();
+        const btnCx = r.left - cr.left + r.width / 2;
+        const onLeft = btnCx <= cr.width / 2;
+        const edgeX = onLeft ? r.right - cr.left : r.left - cr.left;
+        const midY = r.top - cr.top + r.height / 2;
+        const px = Math.max(4, Math.min(596, edgeX * sx));
+        const py = Math.max(4, Math.min(396, midY * sy));
+        const ang = Math.atan2(py - 200, px - 300);
+        const hub: [number, number] = [300 + Math.cos(ang) * 108, 200 + Math.sin(ang) * 92];
+        const mx = px + (hub[0] - px) * 0.42;
+        next[n.id] = {
+          d: `M ${px.toFixed(1)} ${py.toFixed(1)} H ${mx.toFixed(1)} L ${hub[0].toFixed(1)} ${hub[1].toFixed(1)}`,
+          pin: [px, py],
+          hub,
+        };
+      }
+      setMeasuredTraces(next);
+      setTraceTick((t) => t + 1);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(core);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [section, live, nodePos]);
   useEffect(() => {
     const onToggle = () => setMascotOpen((v) => !v);
     window.addEventListener("nexo-mascot-toggle", onToggle);
@@ -741,7 +793,7 @@ export function App() {
         <section className="stage" aria-label={`${ai()} Presence`} data-theme={theme}>
           <StageBackdrop motion={motion} reduced={reduced} activity={coreActivity} focus={coreFocus} theme={theme} />
           <StageAura reduced={reduced} />
-          <div className="core" data-active={coreActivity > 0} data-state={coreState}>
+          <div className="core" ref={coreRef} data-active={coreActivity > 0} data-state={coreState}>
             <NeuralCore motion={motion} reduced={reduced} activity={coreActivity} focus={coreFocus} state={orbState} />
             <svg className="links" viewBox="0 0 600 400" preserveAspectRatio="none" aria-hidden="true">
               <circle className="hud-ring" cx="300" cy="200" r="108" />
@@ -750,14 +802,15 @@ export function App() {
                 const sideClass = n.pos.endsWith("l") ? "left" : "right";
                 const rawPos = nodePos[n.id];
                 const effPos = live ? undefined : rawPos;
+                const trace = measuredTraces[n.id] ?? tracePath(n, effPos);
                 return (
                   <g key={n.id} className={`trace ${sideClass} ${active ? "active" : ""}`} style={{ ["--node-c" as string]: NODE_COLORS[n.id] }}>
-                    <path className="trace-base" data-flow={n.id} d={tracePath(n, effPos).d} />
+                    <path className="trace-base" data-flow={n.id} d={trace.d} />
                   </g>
                 );
               })}
             </svg>
-            <DataLinks colors={NODE_COLORS} focus={coreFocus} burst={burst} activity={coreActivity} reduced={reduced} layoutKey={`${live}-${JSON.stringify(nodePos)}`} />
+            <DataLinks colors={NODE_COLORS} focus={coreFocus} burst={burst} activity={coreActivity} reduced={reduced} layoutKey={`${live}-${traceTick}-${JSON.stringify(nodePos)}`} />
             <span className="sr-only" role="status">Autonomous {ai()} · {coreActivity > 0 ? "voice heartbeat active" : "resting"}</span>
             {nodes.map((n) => {
               const rawPos = nodePos[n.id];
@@ -785,7 +838,7 @@ export function App() {
                 onPointerUp={(e) => {
                   const d = nodeDrag.current;
                   nodeDrag.current = null;
-                  if (d && !d.moved && e.detail < 2) { setNode(n.id); setBurst({ id: n.id, at: performance.now() }); }
+                  if (d && !d.moved && e.detail < 2) { setNode((cur) => (cur === n.id ? null : n.id)); setBurst({ id: n.id, at: performance.now() }); }
                 }}
                 onDoubleClick={() => { setNode(null); setNodePos((p) => { const q = { ...p }; delete q[n.id]; return q; }); }}
                 onPointerEnter={() => setHoverNode(n.id)} onPointerLeave={() => setHoverNode(null)} onFocus={() => setHoverNode(n.id)} onBlur={() => setHoverNode(null)}>
@@ -902,7 +955,7 @@ export function App() {
           onPickContext={context.pickMenu}
         />
       </main>
-      {node && <Inspector node={nodes.find((n) => n.id === node)!} onClose={() => setNode(null)} />}
+      {node && <Inspector node={nodes.find((n) => n.id === node)!} onOpenScreen={(s) => { setNode(null); go(s); }} onClose={() => setNode(null)} />}
       {palette && (
         <CommandPalette
           onClose={() => setPalette(false)}
@@ -1890,7 +1943,8 @@ function Dock({
   );
 }
 
-function Inspector({ node, onClose }: { node: { id: CognitiveNodeId; icon: IconName; owner: string; status: string; active: boolean; ready: boolean }; onClose: () => void }) {
+function Inspector({ node, onOpenScreen, onClose }: { node: { id: CognitiveNodeId; icon: IconName; owner: string; status: string; active: boolean; ready: boolean }; onOpenScreen: (s: Screen) => void; onClose: () => void }) {
+  const dest = NODE_SCREENS[node.id];
   return (
     <aside className="inspector" role="dialog" aria-label={`${node.id} inspector`}>
       <header>
@@ -1903,7 +1957,10 @@ function Inspector({ node, onClose }: { node: { id: CognitiveNodeId; icon: IconN
         <dt>Status</dt><dd>{node.status}</dd>
         <dt>Powered by</dt><dd>{node.owner}</dd>
       </dl>
-      <p className="muted">This node lights up only for real events from its service. Idle drift in the core is decorative.</p>
+      <p className="muted">This node lights up only for real events from its service. Drag any node to reposition it, or double-click to reset.</p>
+      <div className="row-actions">
+        <button type="button" className="secondary" onClick={() => onOpenScreen(dest.screen)}>{dest.label}</button>
+      </div>
     </aside>
   );
 }
