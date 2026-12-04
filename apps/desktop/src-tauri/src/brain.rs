@@ -641,6 +641,9 @@ fn with_custom(
     if let Some(r) = crate::rules::rules_prompt(state) {
         out.push_str(&r);
     }
+    if let Some(sp) = crate::spaces::spaces_prompt(state) {
+        out.push_str(&sp);
+    }
     if let Some(m) = memory {
         out.push_str(&m);
     }

@@ -461,6 +461,9 @@ fn evaluate_once(state: &AppState) -> Vec<FiredEvent> {
                 }
                 let ev_title = format!("{} triggered", tr.title);
                 record_timeline_in_mem(&mut mem, "trigger", &ev_title, &u.detail, "done", u.trace);
+                crate::spaces::add_stream_observation_in_mem(
+                    &mut mem, &tr.title, &u.detail, &tr.kind,
+                );
                 fired_events.push(FiredEvent {
                     title: tr.title.clone(),
                     detail: u.detail,

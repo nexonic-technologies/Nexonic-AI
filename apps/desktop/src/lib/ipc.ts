@@ -479,6 +479,53 @@ export interface TriggersState {
   watcherPaused: boolean;
 }
 
+export interface SpaceNote {
+  id: string;
+  at: number;
+  text: string;
+  source: string;
+}
+export interface ProjectSpace {
+  id: string;
+  name: string;
+  description: string;
+  notes: SpaceNote[];
+  updatedAt: number;
+}
+export interface StreamObservation {
+  id: string;
+  at: number;
+  title: string;
+  note: string;
+  source: string;
+  edited: boolean;
+}
+export interface SpacesState {
+  spaces: ProjectSpace[];
+  activeSpaceId: string | null;
+  stream: StreamObservation[];
+}
+
+export type ParallelWorkerKind = "read_file" | "list_folder" | "fetch_web";
+export interface ParallelStepInput { kind: ParallelWorkerKind; target: string }
+export interface ParallelSubTask {
+  id: string;
+  kind: string;
+  target: string;
+  status: string;
+  summary: string;
+  elapsedMs: number;
+}
+export interface ParallelGoalRun {
+  id: string;
+  goal: string;
+  startedAt: number;
+  completedAt?: number;
+  status: string;
+  consolidated: string;
+  tasks: ParallelSubTask[];
+}
+
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
   if (!inDesktop()) return null;
   return invoke<T>(cmd, args);
@@ -725,6 +772,19 @@ export const ipc = {
   activityTimelineClear: () => call<TriggersState>("activity_timeline_clear"),
   activityLogEvent: (category: TimelineCategory, title: string, detail: string, status: TimelineStatus, trace?: string) =>
     call<TriggersState>("activity_log_event", { category, title, detail, status, trace }),
+  /** M71: Scoped Project Memory Spaces, Proactive Stream & Bounded Parallel Nexo Tasks. */
+  spacesState: () => call<SpacesState>("spaces_state"),
+  spacesCreate: (name: string, description: string) => call<SpacesState>("spaces_create", { name, description }),
+  spacesSelect: (id: string | null) => call<SpacesState>("spaces_select", { id }),
+  spacesAddNote: (spaceId: string, text: string, source?: string) =>
+    call<SpacesState>("spaces_add_note", { spaceId, text, source }),
+  spacesReset: (spaceId: string) => call<SpacesState>("spaces_reset", { spaceId }),
+  spacesDelete: (spaceId: string) => call<SpacesState>("spaces_delete", { spaceId }),
+  streamEditNote: (id: string, note: string) => call<SpacesState>("stream_edit_note", { id, note }),
+  streamDeleteNote: (id: string) => call<SpacesState>("stream_delete_note", { id }),
+  parallelList: () => call<ParallelGoalRun[]>("parallel_list"),
+  parallelRun: (goal: string, steps: ParallelStepInput[], saveToSpace: boolean) =>
+    call<ParallelGoalRun>("parallel_run", { goal, steps, saveToSpace }),
 };
 
 export const capabilityLabel: Record<Capability, string> = {
