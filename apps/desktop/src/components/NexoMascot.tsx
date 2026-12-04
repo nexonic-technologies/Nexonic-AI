@@ -535,7 +535,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     e.preventDefault();
     e.stopPropagation();
     const x = typeof window !== "undefined" ? Math.min(window.innerWidth - 228, Math.max(8, e.clientX)) : e.clientX;
-    const y = typeof window !== "undefined" ? Math.min(window.innerHeight - 405, Math.max(12, e.clientY)) : e.clientY;
+    const y = typeof window !== "undefined" ? Math.min(window.innerHeight - 450, Math.max(12, e.clientY)) : e.clientY;
     setCtxMenu({ x, y });
   };
 
