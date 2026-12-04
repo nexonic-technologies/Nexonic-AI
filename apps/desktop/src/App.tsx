@@ -29,6 +29,7 @@ import { chipShort, isAppleOs, systemTooltip } from "./lib/systemChip";
 const MemoryReview = lazy(() => import("./components/MemoryReview").then((m) => ({ default: m.MemoryReview })));
 const VoiceSettings = lazy(() => import("./components/VoiceSettings").then((m) => ({ default: m.VoiceSettings })));
 const ScreenView = lazy(() => import("./screens/Screens").then((m) => ({ default: m.ScreenView })));
+const NexoMascot = lazy(() => import("./components/NexoMascot").then((m) => ({ default: m.NexoMascot })));
 
 type Section = Screen;
 type Mode = "world" | "collaborate" | "analyze" | "create" | "automate";
@@ -498,6 +499,12 @@ export function App() {
     window.addEventListener("keydown", close);
     return () => { window.removeEventListener("pointerdown", close); window.removeEventListener("keydown", close); };
   }, [trayOpen, openPanel]);
+  const [mascotOpen, setMascotOpen] = useState(false);
+  useEffect(() => {
+    const onToggle = () => setMascotOpen((v) => !v);
+    window.addEventListener("nexo-mascot-toggle", onToggle);
+    return () => window.removeEventListener("nexo-mascot-toggle", onToggle);
+  }, []);
   useEffect(() => {
     void ipc.systemInfo().then(setSys);
     void ipc.permissions().then(setPerms);
@@ -713,6 +720,11 @@ export function App() {
         activityCount={activity.length}
         onSearch={() => setPalette(true)}
         onAbout={() => setAboutOpen(true)}
+        onMascot={() => {
+          if (inDesktop()) void ipc.mascotToggle();
+          else setMascotOpen((v) => !v);
+        }}
+        mascotOpen={mascotOpen}
         onNotifications={() => go("activity")}
         onProfile={() => go("settings")}
         updateAvailable={Boolean(updateInfo?.updateAvailable)}
@@ -907,6 +919,14 @@ export function App() {
           onClose={() => { setProvidersOpen(false); void ipc.brainStatus().then(setBrain); }}
         />
       )}
+      {mascotOpen && (
+        <Suspense fallback={null}>
+          <NexoMascot
+            onClosePreview={() => setMascotOpen(false)}
+            onNavigate={(s) => go(s)}
+          />
+        </Suspense>
+      )}
       {memOpen && (
         <Suspense fallback={null}>
           <MemoryReview
@@ -1088,6 +1108,8 @@ function Header({
   activityCount,
   onSearch,
   onAbout,
+  onMascot,
+  mascotOpen,
   onNotifications,
   onProfile,
   updateAvailable,
@@ -1102,6 +1124,8 @@ function Header({
   activityCount: number;
   onSearch: () => void;
   onAbout: () => void;
+  onMascot: () => void;
+  mascotOpen: boolean;
   onNotifications: () => void;
   onProfile: () => void;
   updateAvailable: boolean;
@@ -1138,6 +1162,14 @@ function Header({
       <button className="icon-btn plain" onClick={onAbout} aria-label="About and updates" title="About Nexonic AI & Check Updates">
         <Icon name="info" size={19} />
         {updateAvailable && <i className="upd-dot" />}
+      </button>
+      <button
+        className={`icon-btn plain${mascotOpen ? " on" : ""}`}
+        onClick={onMascot}
+        aria-label={`Toggle interactive ${ai()} Mascot`}
+        title={`Toggle interactive ${ai()} Mascot (M69)`}
+      >
+        <Icon name="spark" size={19} />
       </button>
       <button className="icon-btn plain" onClick={onTheme} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}>
         <Icon name={theme === "dark" ? "sun" : "moon"} size={20} />
