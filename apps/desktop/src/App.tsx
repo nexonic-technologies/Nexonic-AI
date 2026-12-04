@@ -25,6 +25,7 @@ import type { ActivityItem, ScreenCtx } from "./screens/Screens";
 import { ai, DEFAULT_ASSISTANT_NAME, setAssistantName } from "./lib/assistant";
 import { buildFallbackChain, describeActiveBrain } from "./lib/brainUi";
 import { chipShort, isAppleOs, systemTooltip } from "./lib/systemChip";
+import { trapDialogTabKey } from "./lib/a11y";
 
 const MemoryReview = lazy(() => import("./components/MemoryReview").then((m) => ({ default: m.MemoryReview })));
 const LocalRuntimesPanel = lazy(() => import("./components/LocalRuntimesPanel").then((m) => ({ default: m.LocalRuntimesPanel })));
@@ -763,6 +764,7 @@ export function App() {
 
   return (
     <div className="app" data-mode={mode} data-live={live && section === "presence"} data-desktop={inDesktop()} data-motion={reduced ? "off" : motion}>
+      <a href="#main-content" className="skip-link">Skip to main content</a>
       <div className="titlebar" data-tauri-drag-region />
       {offer && !offerHidden && (
         <UpdatePrompt offer={offer} installing={installing} onInstall={installUpdate} onLater={() => setOfferHidden(true)} />
@@ -788,7 +790,7 @@ export function App() {
         onStop={endSession}
       />
       <Sidebar section={section} onSection={go} sys={sys} live={live} ready={!!brain?.ready} />
-      <main className="main" data-page={section !== "presence"}>
+      <main id="main-content" tabIndex={-1} className="main" data-page={section !== "presence"}>
         {section !== "presence" && <NeuralField motion={motion} reduced={reduced} pulse={section} />}
         {section !== "presence" ? <div className="page-shell" key={section}><Suspense fallback={null}><ScreenView screen={section} ctx={screenCtx} /></Suspense></div> : <>
         <section className="stage" aria-label={`${ai()} Presence`} data-theme={theme}>
@@ -1568,7 +1570,8 @@ function IntelligenceModal({
   const chain = buildFallbackChain(status);
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="about-dialog intel-dialog" role="dialog" aria-modal="true" aria-label="Intelligence" onClick={(e) => e.stopPropagation()}>
+      <div className="about-dialog intel-dialog" role="dialog" aria-modal="true" aria-label="Intelligence" onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => { trapDialogTabKey(e.nativeEvent, e.currentTarget); if (e.key === "Escape") onClose(); }}>
         <header>
           <Icon name="intelligence" size={22} />
           <div>
@@ -2015,7 +2018,8 @@ function AboutModal({
 }) {
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="about-dialog" role="dialog" aria-modal="true" aria-label="About Nexonic AI" onClick={(e) => e.stopPropagation()}>
+      <div className="about-dialog" role="dialog" aria-modal="true" aria-label="About Nexonic AI" onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => { trapDialogTabKey(e.nativeEvent, e.currentTarget); if (e.key === "Escape") onClose(); }}>
         <header>
           <Mark />
           <div>
@@ -2076,7 +2080,8 @@ function CommandPalette({
   ].filter((i) => i.label.toLowerCase().includes(q.toLowerCase()));
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="palette" role="dialog" aria-modal="true" aria-label="Command palette" onClick={(e) => e.stopPropagation()}>
+      <div className="palette" role="dialog" aria-modal="true" aria-label="Command palette" onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => { trapDialogTabKey(e.nativeEvent, e.currentTarget); if (e.key === "Escape") onClose(); }}>
         <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a command…" aria-label="Command"
           onKeyDown={(e) => { if (e.key === "Enter" && items[0]) items[0].run(); }} />
         <ul>{items.map((i) => <li key={i.key}><button onClick={i.run}>{i.label}</button></li>)}</ul>
@@ -2115,7 +2120,8 @@ function ProvidersModal({
 
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="about-dialog providers-dialog" role="dialog" aria-modal="true" aria-label="Intelligence providers and model router" onClick={(e) => e.stopPropagation()}>
+      <div className="about-dialog providers-dialog" role="dialog" aria-modal="true" aria-label="Intelligence providers and model router" onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => { trapDialogTabKey(e.nativeEvent, e.currentTarget); if (e.key === "Escape") onClose(); }}>
         <header>
           <Icon name="intelligence" size={22} />
           <div>

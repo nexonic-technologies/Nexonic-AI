@@ -174,23 +174,86 @@ fn mic_allowed(state: &AppState) -> Result<(), String> {
     }
 }
 
+fn default_bridge_locales() -> Vec<ListenLocale> {
+    vec![
+        ListenLocale {
+            id: "en-US".into(),
+            name: "English (United States)".into(),
+            on_device: true,
+        },
+        ListenLocale {
+            id: "ur-PK".into(),
+            name: "Urdu (Pakistan)".into(),
+            on_device: true,
+        },
+    ]
+}
+
+#[cfg(target_os = "linux")]
+fn has_cmd(bin: &str) -> bool {
+    Command::new("which")
+        .arg(bin)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
 #[tauri::command]
 pub async fn listen_status(app: AppHandle) -> ListenStatus {
-    if !cfg!(target_os = "macos") {
-        return unavailable("Talking by voice needs macOS.");
+    if cfg!(target_os = "android") {
+        return ListenStatus {
+            available: true,
+            reason: None,
+            speech: "bridge".into(),
+            microphone: "prompt".into(),
+            locales: default_bridge_locales(),
+            preferred: vec!["en-US".into(), "ur-PK".into()],
+        };
     }
-    let Some(helper) = helper_path(&app) else {
-        return unavailable(
-            "Listening is not included in this build (development build). Release builds ship it inside the app.",
-        );
-    };
-    let out =
-        tauri::async_runtime::spawn_blocking(move || Command::new(helper).arg("status").output())
-            .await;
-    match out {
-        Ok(Ok(o)) => parse_status(&String::from_utf8_lossy(&o.stdout))
-            .unwrap_or_else(|| unavailable("The listening helper did not answer.")),
-        _ => unavailable("The listening helper could not start."),
+    if cfg!(target_os = "windows") {
+        return ListenStatus {
+            available: true,
+            reason: None,
+            speech: "bridge".into(),
+            microphone: "prompt".into(),
+            locales: default_bridge_locales(),
+            preferred: vec!["en-US".into(), "ur-PK".into()],
+        };
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let audio_ok = has_cmd("parecord") || has_cmd("arecord") || has_cmd("pw-record");
+        if !audio_ok {
+            return unavailable(
+                "Install PipeWire / PulseAudio / ALSA tools for Linux microphone capture.",
+            );
+        }
+        return ListenStatus {
+            available: true,
+            reason: None,
+            speech: "bridge".into(),
+            microphone: "authorized".into(),
+            locales: default_bridge_locales(),
+            preferred: vec!["en-US".into(), "ur-PK".into()],
+        };
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let Some(helper) = helper_path(&app) else {
+            return unavailable(
+                "Listening is not included in this build (development build). Release builds ship it inside the app.",
+            );
+        };
+        let out = tauri::async_runtime::spawn_blocking(move || {
+            Command::new(helper).arg("status").output()
+        })
+        .await;
+        match out {
+            Ok(Ok(o)) => parse_status(&String::from_utf8_lossy(&o.stdout))
+                .unwrap_or_else(|| unavailable("The listening helper did not answer.")),
+            _ => unavailable("The listening helper could not start."),
+        }
     }
 }
 

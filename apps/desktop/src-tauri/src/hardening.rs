@@ -26,7 +26,8 @@ pub fn write_private_file(path: &Path, content: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-/// Checks whether a regular file on Unix has no group or world permission bits (`mode & 0o077 == 0`).
+/// Checks whether a regular file has owner-only permissions (`mode & 0o077 == 0` on Unix;
+/// `icacls` check on Windows verifying no broad group/Everyone grants exist).
 pub fn is_private_file_mode(path: &Path) -> bool {
     #[cfg(unix)]
     {
@@ -36,7 +37,23 @@ pub fn is_private_file_mode(path: &Path) -> bool {
             .filter(|m| m.is_file())
             .is_some_and(|m| (m.permissions().mode() & 0o077) == 0)
     }
-    #[cfg(not(unix))]
+    #[cfg(target_os = "windows")]
+    {
+        if !path.is_file() {
+            return false;
+        }
+        let Ok(out) = std::process::Command::new("icacls").arg(path).output() else {
+            return false;
+        };
+        if !out.status.success() {
+            return false;
+        }
+        let text = String::from_utf8_lossy(&out.stdout).to_ascii_lowercase();
+        !text.contains("everyone")
+            && !text.contains("builtin\\users")
+            && !text.contains("authenticated users")
+    }
+    #[cfg(not(any(unix, target_os = "windows")))]
     {
         path.is_file()
     }
@@ -92,10 +109,120 @@ pub fn build_hardening_status(state: &AppState) -> HardeningStatus {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseCheck {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub passed: bool,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseAudit {
+    pub platform: &'static str,
+    pub version: &'static str,
+    pub signing_macos_ready: bool,
+    pub signing_windows_ready: bool,
+    pub signing_android_ready: bool,
+    pub checks: Vec<ReleaseCheck>,
+}
+
+fn has_env(name: &str) -> bool {
+    std::env::var(name)
+        .ok()
+        .is_some_and(|v| !v.trim().is_empty())
+}
+
+pub fn build_release_audit(state: &AppState) -> ReleaseAudit {
+    let h = build_hardening_status(state);
+    let signing_macos_ready = has_env("APPLE_SIGNING_IDENTITY") && has_env("APPLE_ID");
+    let signing_windows_ready = has_env("WINDOWS_CERTIFICATE") || has_env("AZURE_SIGNING_ENDPOINT");
+    let signing_android_ready = has_env("ANDROID_KEYSTORE_PATH") && has_env("ANDROID_KEY_ALIAS");
+
+    let checks = vec![
+        ReleaseCheck {
+            id: "vault_encryption",
+            label: "At-rest encrypted vault",
+            passed: h.db_encrypted,
+            detail: format!(
+                "{} (Phase K SQLCipher migration ready when enabled)",
+                h.storage_note
+            ),
+        },
+        ReleaseCheck {
+            id: "owner_acl",
+            label: "Owner-only file ACLs",
+            passed: h.db_permissions_private || !state.persistent,
+            detail: if state.persistent {
+                if h.db_permissions_private {
+                    "Database restricted to current user".into()
+                } else {
+                    "Database file permissions broader than owner-only".into()
+                }
+            } else {
+                "Session-only in-memory store".into()
+            },
+        },
+        ReleaseCheck {
+            id: "ssrf_and_kv",
+            label: "SSRF, CSP & scoped KV guards",
+            passed: h.ipc_kv_scoped && h.ssrf_guard_active && h.csp_hardened,
+            detail: "Public HTTPS validation + internal KV namespace isolation enforced".into(),
+        },
+        ReleaseCheck {
+            id: "signing_macos",
+            label: "macOS Developer ID & Notarization",
+            passed: signing_macos_ready,
+            detail: if signing_macos_ready {
+                "APPLE_SIGNING_IDENTITY and APPLE_ID present".into()
+            } else {
+                "Requires user Developer ID certificate + Apple ID notarization credentials".into()
+            },
+        },
+        ReleaseCheck {
+            id: "signing_windows",
+            label: "Windows Authenticode signing",
+            passed: signing_windows_ready,
+            detail: if signing_windows_ready {
+                "Windows Authenticode signing environment configured".into()
+            } else {
+                "Requires user WINDOWS_CERTIFICATE or AZURE_SIGNING_ENDPOINT".into()
+            },
+        },
+        ReleaseCheck {
+            id: "signing_android",
+            label: "Android Play Release keystore",
+            passed: signing_android_ready,
+            detail: if signing_android_ready {
+                "ANDROID_KEYSTORE_PATH and ANDROID_KEY_ALIAS configured".into()
+            } else {
+                "Requires user ANDROID_KEYSTORE_PATH + ANDROID_KEY_ALIAS for release signing".into()
+            },
+        },
+    ];
+
+    ReleaseAudit {
+        platform: std::env::consts::OS,
+        version: env!("CARGO_PKG_VERSION"),
+        signing_macos_ready,
+        signing_windows_ready,
+        signing_android_ready,
+        checks,
+    }
+}
+
 #[tauri::command]
 /// Reports live security and runtime hardening posture for Privacy & Permissions Center.
 pub fn hardening_status(state: State<'_, AppState>) -> HardeningStatus {
     build_hardening_status(&state)
+}
+
+#[tauri::command]
+/// Phase K release readiness, encryption posture, and OS code-signing environment audit.
+pub fn release_audit(state: State<'_, AppState>) -> ReleaseAudit {
+    build_release_audit(&state)
 }
 
 #[cfg(test)]
@@ -145,6 +272,12 @@ mod tests {
         assert!(s2.db_encrypted);
         #[cfg(unix)]
         assert!(s2.db_permissions_private);
+        let audit = build_release_audit(&p_state);
+        assert_eq!(audit.checks.len(), 6);
+        assert!(audit
+            .checks
+            .iter()
+            .any(|c| c.id == "vault_encryption" && c.passed));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -217,6 +217,22 @@ export interface LicensingStatus {
   verifyError?: string | null;
 }
 
+export interface ReleaseCheck {
+  id: string;
+  label: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface ReleaseAudit {
+  platform: string;
+  version: string;
+  signingMacosReady: boolean;
+  signingWindowsReady: boolean;
+  signingAndroidReady: boolean;
+  checks: ReleaseCheck[];
+}
+
 export interface HardeningStatus {
   dbEncrypted: boolean;
   dbPermissionsPrivate: boolean;
@@ -713,6 +729,7 @@ export const ipc = {
   licensingExportBundle: () => call<string>("licensing_export_bundle"),
   /** M43: Live runtime security & hardening posture. */
   hardeningStatus: () => call<HardeningStatus>("hardening_status"),
+  releaseAudit: () => call<ReleaseAudit>("release_audit"),
   /** M34: On-device proactive advice notes gated by BackgroundReasoning. */
   proactiveList: () => call<ProactiveState>("proactive_list"),
   proactiveCheck: () => call<ProactiveCheckResult>("proactive_check"),

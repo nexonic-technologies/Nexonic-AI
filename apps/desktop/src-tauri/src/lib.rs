@@ -1031,6 +1031,7 @@ pub fn run() {
             licensing::licensing_clear,
             licensing::licensing_export_bundle,
             hardening::hardening_status,
+            hardening::release_audit,
             updater::update_offer,
             updater::update_install,
             brain_download::brain_download_local,

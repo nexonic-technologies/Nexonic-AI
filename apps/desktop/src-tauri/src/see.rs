@@ -34,6 +34,7 @@ pub struct Seen {
     pub preview: String,
 }
 
+#[cfg(any(test, target_os = "macos", target_os = "windows"))]
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 enum Line {
@@ -42,6 +43,7 @@ enum Line {
 }
 
 /// Reads the helper's output: what it saw, or its error in words for the user.
+#[cfg(any(test, target_os = "macos", target_os = "windows"))]
 pub fn parse_output(output: &str) -> Result<Seen, String> {
     for line in output.lines() {
         match serde_json::from_str::<Line>(line.trim()) {
@@ -118,21 +120,171 @@ pub(crate) fn run_helper(helper: PathBuf, args: Vec<String>) -> Result<String, S
         .map_err(|_| "The helper output could not be read.".to_string())
 }
 
+#[cfg(target_os = "linux")]
+fn encode_base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
+        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((triple >> 6) & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(triple & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+#[cfg(target_os = "windows")]
+fn capture_windows_screen_blocking() -> Result<Seen, String> {
+    let ps = r#"
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+Add-Type -Namespace Win32 -Name Native -MemberDefinition '
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);
+'
+$bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+$bmp = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+$ms = New-Object System.IO.MemoryStream
+$bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+$bytes = $ms.ToArray()
+$b64 = [Convert]::ToBase64String($bytes)
+$sb = New-Object System.Text.StringBuilder 256
+[void][Win32.Native]::GetWindowText([Win32.Native]::GetForegroundWindow(), $sb, 256)
+$title = $sb.ToString()
+$text = ""
+try {
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime] | Out-Null
+  $ocr = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+  if ($ocr) {
+    $ras = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
+    $writer = New-Object Windows.Storage.Streams.DataWriter($ras)
+    $writer.WriteBytes($bytes)
+    $null = $writer.StoreAsync().GetResults()
+    $null = $writer.FlushAsync().GetResults()
+    $ras.Seek(0)
+    $dec = [Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($ras).GetAwaiter().GetResult()
+    $sbmp = $dec.GetSoftwareBitmapAsync().GetAwaiter().GetResult()
+    $res = $ocr.RecognizeAsync($sbmp).GetAwaiter().GetResult()
+    $text = $res.Text
+  }
+} catch {}
+$lines = ($text -split "`n").Count
+$obj = @{ type = "seen"; app = "Windows"; title = $title; text = $text; lines = $lines; truncated = $false; preview = "data:image/jpeg;base64,$b64" }
+$obj | ConvertTo-Json -Compress
+"#;
+    let out = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", ps])
+        .output()
+        .map_err(|e| format!("Windows screen OCR helper failed: {e}"))?;
+    if !out.status.success() {
+        return Err("Windows screen capture failed.".into());
+    }
+    parse_output(&String::from_utf8_lossy(&out.stdout))
+}
+
+#[cfg(target_os = "linux")]
+fn capture_linux_screen_blocking() -> Result<Seen, String> {
+    let jpeg = Command::new("grim")
+        .args(["-t", "jpeg", "-"])
+        .output()
+        .or_else(|_| Command::new("import").args(["-window", "root", "jpg:-"]).output())
+        .map_err(|_| {
+            "Install `grim` (Wayland) or ImageMagick `import` + `tesseract-ocr` on Linux to read your screen.".to_string()
+        })?;
+    if !jpeg.status.success() || jpeg.stdout.is_empty() {
+        return Err("Linux screen capture could not capture the active display.".into());
+    }
+    let title = Command::new("xdotool")
+        .args(["getactivewindow", "getwindowname"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    let mut text = String::new();
+    if let Ok(mut child) = Command::new("tesseract")
+        .args(["stdin", "stdout", "--psm", "3"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        use std::io::Write;
+        if let Some(mut sin) = child.stdin.take() {
+            let _ = sin.write_all(&jpeg.stdout);
+        }
+        if let Ok(ocr_out) = child.wait_with_output() {
+            text = String::from_utf8_lossy(&ocr_out.stdout).trim().to_string();
+        }
+    }
+    let lines = if text.is_empty() {
+        0
+    } else {
+        text.lines().count()
+    };
+    let preview = if jpeg.stdout.len() <= 2_000_000 {
+        format!("data:image/jpeg;base64,{}", encode_base64(&jpeg.stdout))
+    } else {
+        String::new()
+    };
+    Ok(Seen {
+        app: "Linux Desktop".into(),
+        title,
+        text,
+        lines,
+        truncated: false,
+        preview,
+    })
+}
+
 /// Captures the window the user was working in once and reads its text.
 #[tauri::command]
 pub async fn see_screen(app: AppHandle, state: State<'_, AppState>) -> Result<Seen, String> {
     allowed(&state, Capability::Screen, "Screen")?;
-    if !cfg!(target_os = "macos") {
-        return Err("Looking at the screen needs macOS.".into());
+    #[cfg(target_os = "windows")]
+    {
+        let _ = app;
+        return tauri::async_runtime::spawn_blocking(capture_windows_screen_blocking)
+            .await
+            .map_err(|e| e.to_string())?;
     }
-    let helper = helper_path(&app).ok_or(
-        "Looking at the screen is not included in this build (development build). Release builds ship it inside the app.",
-    )?;
-    let args = vec!["look".to_string(), std::process::id().to_string()];
-    let out = tauri::async_runtime::spawn_blocking(move || run_helper(helper, args))
-        .await
-        .map_err(|e| e.to_string())??;
-    parse_output(&out)
+    #[cfg(target_os = "linux")]
+    {
+        let _ = app;
+        return tauri::async_runtime::spawn_blocking(capture_linux_screen_blocking)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let helper = helper_path(&app).ok_or(
+            "Looking at the screen is not included in this build (development build). Release builds ship it inside the app.",
+        )?;
+        let args = vec!["look".to_string(), std::process::id().to_string()];
+        let out = tauri::async_runtime::spawn_blocking(move || run_helper(helper, args))
+            .await
+            .map_err(|e| e.to_string())??;
+        parse_output(&out)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    {
+        let _ = app;
+        Err("Screen OCR is supported on macOS, Windows, and Linux desktops.".into())
+    }
 }
 
 #[cfg(test)]

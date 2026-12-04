@@ -4,6 +4,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { inDesktop, ipc, type MemoryView, type SpacesState } from "../lib/ipc";
 import { validateSpaceInput, WEB_EMPTY_SPACES } from "../lib/spacesAndParallel";
+import { trapDialogTabKey } from "../lib/a11y";
 import { Icon } from "./Icon";
 import { ai } from "../lib/assistant";
 
@@ -239,7 +240,7 @@ export function MemoryReview({ onClose, onChanged }: { onClose: () => void; onCh
   return (
     <div className="scrim" onClick={onClose}>
       <div className="about-dialog intel-dialog memrev" role="dialog" aria-modal="true" aria-label="Memory" onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+        onKeyDown={(e) => { trapDialogTabKey(e.nativeEvent, e.currentTarget); if (e.key === "Escape") onClose(); }}>
         <header>
           <Icon name="memory" size={22} />
           <div>

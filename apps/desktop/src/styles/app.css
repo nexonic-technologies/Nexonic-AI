@@ -14,6 +14,8 @@ button, input { font: inherit; color: inherit; }
 button { background: none; border: 0; cursor: pointer; }
 button:disabled { cursor: default; }
 :focus-visible { outline: 2px solid rgb(var(--core-rgb) / 0.8); outline-offset: 2px; border-radius: var(--r-control); }
+.skip-link { position: fixed; left: -9999px; top: 8px; z-index: 9999; padding: 8px 14px; border-radius: var(--r-control); background: var(--surface-elevated); color: var(--text); border: 1px solid var(--core); font: var(--text-body-sm); text-decoration: none; }
+.skip-link:focus, .skip-link:focus-visible { left: 12px; }
 .muted { color: var(--text-muted); }
 .c-core { color: var(--core); font-style: normal; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--success); margin-right: 7px; vertical-align: 1px; box-shadow: 0 0 8px rgb(16 185 129 / 0.8); }
