@@ -454,6 +454,33 @@ export interface OutcomeEntry {
   at: number;
 }
 
+export type AuthorityTier = "auto" | "preauthorized" | "ask" | "never";
+export type RuleTargetKind = "all" | "read_file" | "list_folder" | "fetch_web" | "calendar" | "action" | "background";
+
+export interface CustomRule {
+  id: string;
+  title: string;
+  targetKind: RuleTargetKind;
+  pattern: string;
+  tier: AuthorityTier;
+  enabled: boolean;
+  createdAt: number;
+}
+
+export interface CustomRulesState {
+  rules: CustomRule[];
+  notes: string;
+}
+
+export interface AutoReviewVerdict {
+  verdict: "allow" | "ask" | "deny";
+  tier: AuthorityTier;
+  readOnly: boolean;
+  ruleId?: string;
+  ruleTitle?: string;
+  reason: string;
+}
+
 export const ipc = {
   systemInfo: () => call<SystemInfo>("system_info"),
   permissions: () => call<PermissionsView>("permissions"),
@@ -625,6 +652,16 @@ export const ipc = {
   outcomeRecord: (kind: string, target: string, status: string, detail: string) =>
     call<void>("outcome_record", { kind, target, status, detail }),
   outcomeList: () => call<OutcomeEntry[]>("outcome_list"),
+  /** M68: Custom Rules & Preflight Auto-Review (4 authority tiers + read-only background guard). */
+  rulesState: () => call<CustomRulesState>("rules_state"),
+  rulesAdd: (title: string, targetKind: RuleTargetKind, pattern: string, tier: AuthorityTier) =>
+    call<CustomRulesState>("rules_add", { title, targetKind, pattern, tier }),
+  rulesToggle: (id: string, enabled: boolean) => call<CustomRulesState>("rules_toggle", { id, enabled }),
+  rulesSetTier: (id: string, tier: AuthorityTier) => call<CustomRulesState>("rules_set_tier", { id, tier }),
+  rulesDelete: (id: string) => call<CustomRulesState>("rules_delete", { id }),
+  rulesSetNotes: (notes: string) => call<CustomRulesState>("rules_set_notes", { notes }),
+  rulesPreflight: (mode: "interactive" | "background", kind: string, target: string, prompt = "") =>
+    call<AutoReviewVerdict>("rules_preflight", { mode, kind, target, prompt }),
 };
 
 export const capabilityLabel: Record<Capability, string> = {

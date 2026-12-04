@@ -21,6 +21,7 @@ mod listen;
 mod personalize;
 mod proactive;
 mod recall;
+mod rules;
 mod see;
 mod skills;
 #[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
@@ -980,7 +981,14 @@ pub fn run() {
             brain_download::brain_download_local,
             tools::tool_run,
             tools::outcome_record,
-            tools::outcome_list
+            tools::outcome_list,
+            rules::rules_state,
+            rules::rules_add,
+            rules::rules_toggle,
+            rules::rules_set_tier,
+            rules::rules_delete,
+            rules::rules_set_notes,
+            rules::rules_preflight
         ])
         .build(tauri::generate_context!())
         .expect("error while building Nexonic AI")

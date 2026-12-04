@@ -237,6 +237,80 @@ impl Permissions {
     }
 }
 
+/// Four user-configurable authority tiers for Custom Rules (Phase L / M68).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AuthorityTier {
+    /// Allowed without an interactive confirmation prompt (non-high-impact only).
+    AutoRun,
+    /// Allowed without an extra prompt only when explicitly pre-authorized in the current goal.
+    PreAuthorized,
+    /// Always pause and ask the user for confirmation before executing.
+    AskEveryTime,
+    /// Hard-blocked by rule; Nexo hands control back to the user.
+    NeverAllow,
+}
+
+/// Execution context for Auto-review preflight checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExecutionMode {
+    Interactive,
+    BackgroundReadOnly,
+}
+
+/// Security classification of a candidate action or tool call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActionCategory {
+    ReadOnly,
+    Mutating,
+    HighImpact(HighImpactAction),
+}
+
+/// Outcome returned by [`evaluate_authority`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RuleOutcome {
+    Allow,
+    NeedsConfirmation,
+    Deny(DenyReason),
+}
+
+/// Enforces non-overridable safety invariants on top of user Custom Rules:
+/// - Emergency Stop always denies.
+/// - `NeverAllow` always denies.
+/// - `ExecutionMode::BackgroundReadOnly` strictly permits only `ActionCategory::ReadOnly`.
+/// - `ActionCategory::HighImpact` can never be relaxed to `Allow` by any rule.
+pub fn evaluate_authority(
+    stopped: bool,
+    mode: ExecutionMode,
+    category: ActionCategory,
+    tier: AuthorityTier,
+    preauthorized_in_prompt: bool,
+) -> RuleOutcome {
+    if stopped {
+        return RuleOutcome::Deny(DenyReason::EmergencyStopActive);
+    }
+    if tier == AuthorityTier::NeverAllow {
+        return RuleOutcome::Deny(DenyReason::NotGranted);
+    }
+    if mode == ExecutionMode::BackgroundReadOnly && category != ActionCategory::ReadOnly {
+        return RuleOutcome::Deny(DenyReason::NotGranted);
+    }
+    if matches!(category, ActionCategory::HighImpact(_)) {
+        return RuleOutcome::NeedsConfirmation;
+    }
+    match tier {
+        AuthorityTier::AutoRun => RuleOutcome::Allow,
+        AuthorityTier::PreAuthorized => {
+            if preauthorized_in_prompt {
+                RuleOutcome::Allow
+            } else {
+                RuleOutcome::NeedsConfirmation
+            }
+        }
+        AuthorityTier::AskEveryTime => RuleOutcome::NeedsConfirmation,
+        AuthorityTier::NeverAllow => RuleOutcome::Deny(DenyReason::NotGranted),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -349,6 +423,95 @@ mod tests {
         assert_eq!(
             p.check_high_impact(a, true),
             Decision::Denied(DenyReason::EmergencyStopActive)
+        );
+    }
+
+    #[test]
+    fn custom_rule_evaluation_preserves_readonly_background_and_high_impact_invariants() {
+        // Safe interactive read honours AutoRun and PreAuthorized tiers.
+        assert_eq!(
+            evaluate_authority(
+                false,
+                ExecutionMode::Interactive,
+                ActionCategory::ReadOnly,
+                AuthorityTier::AutoRun,
+                false
+            ),
+            RuleOutcome::Allow
+        );
+        assert_eq!(
+            evaluate_authority(
+                false,
+                ExecutionMode::Interactive,
+                ActionCategory::ReadOnly,
+                AuthorityTier::PreAuthorized,
+                false
+            ),
+            RuleOutcome::NeedsConfirmation
+        );
+        assert_eq!(
+            evaluate_authority(
+                false,
+                ExecutionMode::Interactive,
+                ActionCategory::ReadOnly,
+                AuthorityTier::PreAuthorized,
+                true
+            ),
+            RuleOutcome::Allow
+        );
+
+        // Background mode is strictly read-only even if AutoRun is set on a mutating action.
+        assert_eq!(
+            evaluate_authority(
+                false,
+                ExecutionMode::BackgroundReadOnly,
+                ActionCategory::ReadOnly,
+                AuthorityTier::AutoRun,
+                true
+            ),
+            RuleOutcome::Allow
+        );
+        assert_eq!(
+            evaluate_authority(
+                false,
+                ExecutionMode::BackgroundReadOnly,
+                ActionCategory::Mutating,
+                AuthorityTier::AutoRun,
+                true
+            ),
+            RuleOutcome::Deny(DenyReason::NotGranted)
+        );
+
+        // High-impact operations always require confirmation (or stay denied when NeverAllow / stopped).
+        assert_eq!(
+            evaluate_authority(
+                false,
+                ExecutionMode::Interactive,
+                ActionCategory::HighImpact(HighImpactAction::PermanentDeletion),
+                AuthorityTier::AutoRun,
+                true
+            ),
+            RuleOutcome::NeedsConfirmation
+        );
+        assert_eq!(
+            evaluate_authority(
+                false,
+                ExecutionMode::Interactive,
+                ActionCategory::HighImpact(HighImpactAction::FinancialTransaction),
+                AuthorityTier::NeverAllow,
+                true
+            ),
+            RuleOutcome::Deny(DenyReason::NotGranted)
+        );
+        assert_eq!(
+            evaluate_authority(
+                true,
+                ExecutionMode::Interactive,
+                ActionCategory::ReadOnly,
+                AuthorityTier::AutoRun,
+                true
+            ),
+            RuleOutcome::Deny(DenyReason::EmergencyStopActive)
         );
     }
 }

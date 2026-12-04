@@ -7,7 +7,7 @@ import type { PresenceState } from "@nexonic/design-system";
 import type { MotionLevel } from "@nexonic/design-system";
 import { Icon, type IconName } from "../components/Icon";
 import { describeStep } from "../components/ActionChip";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccountProfile, type BackgroundSettings, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MemorySummary, type MemoryView, type PermissionsView, type Personalization, type ProactiveState, type SkillsState, type SystemInfo, type VoiceStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccountProfile, type AuthorityTier, type BackgroundSettings, type CustomRulesState, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MemorySummary, type MemoryView, type PermissionsView, type Personalization, type ProactiveState, type RuleTargetKind, type SkillsState, type SystemInfo, type VoiceStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
 import type { Turn } from "../lib/conversation";
 import type { VoicePrefs } from "../lib/voice";
 import { describe as describeRoutine, type Repeat, type Routine } from "../lib/routines";
@@ -871,7 +871,8 @@ function ActivityScreen({ ctx }: { ctx: ScreenCtx }) {
                   <Toggle on={r.enabled} onChange={(v) => ctx.updateRoutines((l) => l.map((x) => (x.id === r.id ? { ...x, enabled: v, lastRun: v ? undefined : x.lastRun } : x)))} label={`${r.text} on`} />
                   <button className="icon-btn" aria-label={`Delete ${r.text}`} onClick={() => ctx.updateRoutines((l) => l.filter((x) => x.id !== r.id))}><Icon name="x" size={13} /></button>
                 </li>))}</ul>}
-          <p className="muted small">They run whenever Nexonic AI is running, also with its window closed (it stays in the menu bar; see Settings → Background). A reminder shows a Mac notification. One missed while the app was not running for over an hour is skipped and listed under This session.{granted("ProactiveVoice") ? "" : " Saying reminders out loud uses Proactive voice; with it off they appear as a note and a notification."}</p>
+          <p className="muted small">They run whenever Nexonic AI is running, also with its window closed (stays in the menu bar on desktop). Background checks stay strictly read-only and obey your Custom Rules.{granted("ProactiveVoice") ? "" : " Saying reminders out loud uses Proactive voice; with it off they appear as a note and a notification."}</p>
+          <button type="button" className="link" onClick={() => ctx.go("privacy")}>Manage Custom Rules &amp; Auto-review</button>
         </Card>
         <div className="embed focus-embed">{ctx.focusPanel}</div>
         <Card title="This session" icon="activity" meta={`${ctx.activity.length} events`}>
@@ -1073,7 +1074,7 @@ function ComputerScreen({ ctx }: { ctx: ScreenCtx }) {
       .finally(() => finish?.(ok));
   };
   const tools: { title: string; icon: IconName; text: string; cap: Capability; run: () => void }[] = [
-    { title: "Open a file", icon: "file", text: "Text, Word (.docx), ODT, Markdown, HTML, RTF (plus PDF on macOS).", cap: "FilesAndFolders", run: ctx.openFile },
+    { title: "Open a file", icon: "file", text: "PDF, Word (.docx), ODT, text, Markdown, HTML, RTF on every OS.", cap: "FilesAndFolders", run: ctx.openFile },
     { title: "Search your files", icon: "search", text: "Search documents in your home folder.", cap: "FilesAndFolders", run: () => ctx.context("search") },
     { title: "Selected text", icon: "pen", text: "What you selected in the app you're using.", cap: "Applications", run: () => ctx.context("selection") },
     { title: "Look at my screen", icon: "screen", text: "The window you were working in, once.", cap: "Screen", run: () => ctx.context("look") },
@@ -1166,6 +1167,108 @@ const PRIVACY_GROUPS: { title: string; caps: Capability[] }[] = [
   { title: "Not used yet (later milestones)", caps: ["CloudContextSharing", "RawRecordingRetention"] },
 ];
 
+const TIER_LABEL: Record<AuthorityTier, string> = {
+  auto: "Run automatically",
+  preauthorized: "If approved in prompt",
+  ask: "Ask every time",
+  never: "Never allow",
+};
+
+const TARGET_LABEL: Record<RuleTargetKind, string> = {
+  all: "All actions",
+  read_file: "Read file",
+  list_folder: "List folder",
+  fetch_web: "Fetch website",
+  calendar: "Calendar",
+  action: "Desktop actions",
+  background: "Background scans",
+};
+
+function CustomRulesCard({ ctx }: { ctx: ScreenCtx }) {
+  const [st, setSt] = useState<CustomRulesState>({ rules: [], notes: "" });
+  const [notes, setNotes] = useState("");
+  const [title, setTitle] = useState("");
+  const [targetKind, setTargetKind] = useState<RuleTargetKind>("read_file");
+  const [pattern, setPattern] = useState("");
+  const [tier, setTier] = useState<AuthorityTier>("ask");
+  const [testTarget, setTestTarget] = useState("");
+  const [testVerdict, setTestVerdict] = useState<string>("");
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    if (!inDesktop()) return;
+    void ipc.rulesState().then((res) => {
+      if (res) { setSt(res); setNotes(res.notes); }
+    }).catch(() => {});
+  }, []);
+
+  const addRule = (e: FormEvent) => {
+    e.preventDefault();
+    setErr("");
+    setMsg("");
+    if (!inDesktop()) { setErr("Custom Rules save in the desktop/mobile app."); return; }
+    void ipc.rulesAdd(title, targetKind, pattern, tier).then((next) => {
+      if (next) setSt(next);
+      setTitle("");
+      setPattern("");
+      setMsg("Saved Custom Rule.");
+      ctx.log("shield", `Added Custom Rule: ${title.trim()}`);
+    }).catch((ex) => setErr(String(ex)));
+  };
+
+  const runPreflightCheck = () => {
+    setErr("");
+    if (!inDesktop()) { setTestVerdict("Preflight checks run live in the app."); return; }
+    void ipc.rulesPreflight("interactive", targetKind, testTarget, "").then((v) => {
+      if (v) setTestVerdict(`${v.verdict.toUpperCase()} (${TIER_LABEL[v.tier]}): ${v.reason}`);
+    }).catch((ex) => setErr(String(ex)));
+  };
+
+  return (
+    <Card title="Custom Rules &amp; Auto-review (M68)" icon="shield" meta={`${st.rules.length} rules`} wide>
+      <p className="muted small">Control how {ai()} handles files, websites, background scans, and desktop actions. Background research is strictly read-only, and high-impact actions (passwords, permanent deletes, payments) always ask before running.</p>
+      <form className="routine-form" onSubmit={addRule}>
+        <input className="field" maxLength={64} placeholder="Rule title (e.g. Auto-read project notes)" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <select className="field" aria-label="Rule scope" value={targetKind} onChange={(e) => setTargetKind(e.target.value as RuleTargetKind)}>
+          {(Object.keys(TARGET_LABEL) as RuleTargetKind[]).map((k) => <option key={k} value={k}>{TARGET_LABEL[k]}</option>)}
+        </select>
+        <input className="field" maxLength={80} placeholder="Target filter (optional, e.g. ~/Documents)" value={pattern} onChange={(e) => setPattern(e.target.value)} />
+        <select className="field" aria-label="Authority tier" value={tier} onChange={(e) => setTier(e.target.value as AuthorityTier)}>
+          {(Object.keys(TIER_LABEL) as AuthorityTier[]).map((t) => <option key={t} value={t}>{TIER_LABEL[t]}</option>)}
+        </select>
+        <button type="submit" className="primary-btn" disabled={title.trim().length < 3}>Add rule</button>
+      </form>
+      {st.rules.length > 0 && (
+        <ul className="routine-list">
+          {st.rules.map((r) => (
+            <li key={r.id} className={r.enabled ? "" : "off"}>
+              <Icon name="shield" size={14} />
+              <div><b>{r.title}</b><small>{TARGET_LABEL[r.targetKind] ?? r.targetKind}{r.pattern ? ` · matches "${r.pattern}"` : ""} · {TIER_LABEL[r.tier]}</small></div>
+              <select className="field" aria-label={`Tier for ${r.title}`} value={r.tier} onChange={(e) => void ipc.rulesSetTier(r.id, e.target.value as AuthorityTier).then((next) => next && setSt(next))}>
+                {(Object.keys(TIER_LABEL) as AuthorityTier[]).map((t) => <option key={t} value={t}>{TIER_LABEL[t]}</option>)}
+              </select>
+              <Toggle on={r.enabled} onChange={(v) => void ipc.rulesToggle(r.id, v).then((next) => next && setSt(next))} label={`${r.title} enabled`} />
+              <button type="button" className="icon-btn" aria-label={`Delete ${r.title}`} onClick={() => void ipc.rulesDelete(r.id).then((next) => next && setSt(next))}><Icon name="x" size={13} /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="row wrap" style={{ gap: 8, marginTop: 8 }}>
+        <input className="field" maxLength={600} placeholder="Additional boundaries for Nexo (e.g. Never draft external messages without review)" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        <button type="button" className="secondary" disabled={!inDesktop() || notes === st.notes} onClick={() => void ipc.rulesSetNotes(notes).then((next) => { if (next) { setSt(next); setNotes(next.notes); setMsg("Boundary notes saved."); } })}>Save notes</button>
+      </div>
+      <div className="row wrap" style={{ gap: 8, marginTop: 8 }}>
+        <input className="field" placeholder="Test Auto-review target (e.g. ~/Documents/Secrets/key.txt)" value={testTarget} onChange={(e) => setTestTarget(e.target.value)} />
+        <button type="button" className="secondary" onClick={runPreflightCheck}>Test Auto-review</button>
+        {testVerdict && <small className="muted">{testVerdict}</small>}
+      </div>
+      {msg && <p className="ok small">{msg}</p>}
+      {err && <p className="chat-error" role="alert">{err}</p>}
+    </Card>
+  );
+}
+
 function PrivacyScreen({ ctx }: { ctx: ScreenCtx }) {
   const { granted, set } = usePerm(ctx);
   const locked = !ctx.perms || ctx.perms.stopped;
@@ -1205,6 +1308,7 @@ function PrivacyScreen({ ctx }: { ctx: ScreenCtx }) {
           <dl className="facts">{rows.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>
           <p className="muted small">{hardening ? hardening.storageNote : "Hardening policies active (M43)."}</p>
         </Card>
+        <CustomRulesCard ctx={ctx} />
         <Card title="Your data" icon="memory" wide>
           <ul className="checks">
             <li><Icon name="check" size={14} />Memories are encrypted on this computer (XChaCha20-Poly1305); the key is in your system credential vault.</li>

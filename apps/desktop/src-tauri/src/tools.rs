@@ -184,13 +184,32 @@ fn read_calendar(scope: &str) -> Result<ToolOutput, String> {
     }
 }
 
-/// Runs a permission-gated tool (`read_file`, `list_folder`, `fetch_web`, `calendar`).
+/// Runs a permission-gated tool (`read_file`, `list_folder`, `fetch_web`, `calendar`)
+/// after checking Auto-review preflight against Custom Rules and capabilities.
 #[tauri::command]
 pub async fn tool_run(
     state: State<'_, AppState>,
     kind: String,
     target: String,
 ) -> Result<ToolOutput, String> {
+    {
+        let st = {
+            let mem = state.memory.lock().map_err(|e| e.to_string())?;
+            crate::rules::load_rules(&mem)
+        };
+        let mut perms = state.permissions.lock().map_err(|e| e.to_string())?;
+        let verdict = crate::rules::evaluate_preflight(
+            &mut perms,
+            &st,
+            nexonic_permissions::ExecutionMode::Interactive,
+            &kind,
+            &target,
+            "",
+        );
+        if verdict.verdict == "deny" {
+            return Err(verdict.reason);
+        }
+    }
     match kind.as_str() {
         "read_file" => {
             allowed(&state, Capability::FilesAndFolders, "Files & Folders")?;
