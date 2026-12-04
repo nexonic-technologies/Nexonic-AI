@@ -18,7 +18,7 @@ Repository: `Shahrukhalid/stark-ai` v2.2.0, MIT License. Nothing in that reposit
 | Architecture | Python FastAPI service + Next.js web app + PyInstaller desktop launcher; Docker for self-hosting | Different stack. Nexonic AI needs a native app with no bundled Python/Node/Docker requirement, so the code is **not** carried over. |
 | Model access | OpenRouter free-model pool: catalogue fetch, tiered preference lists, per-model cooldown on 429/unavailable, paid models blocked unless explicitly allowed | **Design reused** for the Rust model router (M17/M19): free-only by default, cooldown-based fallback, catalogue discovery. |
 | Credentials | Encrypted credential files whose key lives only in the OS vault, no plaintext fallback, verified migration with backups | **Design reused**; Nexonic AI goes further and keeps secrets in the Keychain itself. |
-| Agent runtime | Agent registry, typed events, messaging, permissions, tool registry, workflows | Concepts inform Sharee's single-agent runtime (M16/M21). |
+| Agent runtime | Agent registry, typed events, messaging, permissions, tool registry, workflows | Concepts inform Nexo's single-assistant runtime (M16/M21). |
 | Computer control | `computer/mac.py` and `computer/win.py` platform adapters | Confirms the adapter split; Nexonic AI implements it natively (Swift + Accessibility APIs). |
 | Voice | Online voice plus an offline STT/TTS fallback | Requirements reference only; Nexonic AI evaluates whisper.cpp / sherpa-onnx / MLX on device. |
 | Tests | Broad pytest suite (~460 API tests) | Testing discipline carried over. |

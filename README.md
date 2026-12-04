@@ -2,7 +2,7 @@
 
 **Autonomous Intelligence. Encrypted Local Memory. Built Around You.**
 
-Nexonic AI is a privacy-first personal AI assistant built by [Nexonic Technologies](https://nexonictechnologies.com/). **Sharee** (the default name; each user can rename their assistant) is its one and only assistant: a single, capable agent that talks, remembers, sees (with permission), speaks, and acts on your computer with your confirmation. Everything is self-contained inside the app with no external apps or Ollama required: it runs on the built-in **on-device model** (`Qwen3.5 2B` via `llama.cpp`: bundled on macOS Apple Silicon, one-time SHA-256 verified download elsewhere) or **your own API key** (OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter), keeps memory encrypted on the device, and builds for **macOS, Windows, Linux, and Android (`M65`)** with automatic signed updates on desktop.
+Nexonic AI is a privacy-first personal AI assistant built by [Nexonic Technologies](https://nexonictechnologies.com/). **Nexo** (the sole persona; customizable label in Settings) is its one and only assistant: a single, capable intelligence that talks, remembers, sees (with permission), speaks, and acts on your computer with your confirmation. Everything is self-contained inside the app with no external apps or Ollama required: it runs on the built-in **on-device model** (`Qwen3.5 2B` via `llama.cpp`: bundled on macOS Apple Silicon, one-time SHA-256 verified download elsewhere) or **your own API key** (OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter), keeps memory encrypted on the device, and builds for **macOS, Windows, Linux, and Android (`M65`)** with automatic signed updates on desktop.
 
 See the [Master Plan](docs/MASTER_PLAN.md) for goals and roadmap.
 
@@ -13,11 +13,11 @@ See the [Master Plan](docs/MASTER_PLAN.md) for goals and roadmap.
 | Layer | Technology | What is implemented today |
 |---|---|---|
 | **Desktop Shell** | Tauri 2 + Rust core + React 19 + TypeScript | Multi-screen workstation (`01`–`19`), Floating Ambient window (`⌘⇧Space`), menu-bar runtime & scheduled routines |
-| **Sharee Presence** | Three.js `WebGL` + reactive shaders | Centered animated 3D `NeuralCore` orb with synapse tethers & heartbeat, fluid silk wave `StageBackdrop`, interactive 6 cognitive nodes, `Overview` card drawer, Nexonic brand theme (navy, indigo→violet, signal orange) in Dark & Light plus 4 alternate palettes, interactive motion layer (3D tilt, magnetic controls, page transitions, cursor aurora) and an interactive synapse background on every page |
+| **Nexo Presence** | Three.js `WebGL` + reactive shaders | Centered animated 3D `NeuralCore` orb with synapse tethers & heartbeat, fluid silk wave `StageBackdrop`, interactive 6 cognitive nodes, `Overview` card drawer, Nexonic brand theme (navy, indigo→violet, signal orange) in Dark & Light plus 4 alternate palettes, interactive motion layer (3D tilt, magnetic controls, page transitions, cursor aurora) and an interactive synapse background on every page |
 | **Local Intelligence** | Embedded `llama.cpp` (Metal on Apple Silicon, CPU on Windows/Linux) + `multilingual-E5-small` | `Qwen3.5 2B Q4_K_M` bundled on Mac (`298 ms` load, `89.2 ms` TTFT, `~56.8 tok/s` on M5 16 GB) or verified in-app download on Windows/Linux (`M59`), dynamic per-turn KV sizing, semantic vector memory recall (Mac) |
 | **Cloud Model Router** | OpenRouter (free-tier default) + BYOK (`OpenAI`, `Anthropic`, `Google Gemini`, `DeepSeek`) | Strict `allow_paid = false` default, `429` cooldown rotation, vision image routing, OS credential vault storage |
-| **Offline Human Voice** | Supertonic 3 CPU ONNX (`~404 MB` on-demand pack) + Speech Prep | Cross-platform offline human voice (`M4` default for Sharee) in English & Pakistani Urdu (Devanagari phonetics) at `~566 MB` RSS; optional ElevenLabs & OpenAI TTS |
-| **Memory & Confidentiality** | Encrypted SQLite (`XChaCha20-Poly1305`) + `WAL` | Strict domain separation (`Private(Sharee)`, `Collective`), `never_share_with` user confidentiality isolation, corrections & consolidation |
+| **Offline Human Voice** | Supertonic 3 CPU ONNX (`~404 MB` on-demand pack) + Speech Prep | Cross-platform offline human voice (`M4` default for Nexo) in English & Pakistani Urdu (Devanagari phonetics) at `~566 MB` RSS; optional ElevenLabs & OpenAI TTS |
+| **Memory & Confidentiality** | Encrypted SQLite (`XChaCha20-Poly1305`) + `WAL` | Strict domain separation (`Private(Nexo)`, `Collective`), `never_share_with` user confidentiality isolation, corrections & consolidation |
 | **Awareness & Computer Control** | Native macOS helpers (`nexonic-see`, `nexonic-listen`) + cross-platform Rust fallback | On-demand window OCR & selected text (macOS), Spotlight or bounded home-folder search, UTF-8/HTML/RTF/`.docx`/`.odt` reading across OSes (PDF on macOS), SSRF-guarded websites, single photo camera capture, user-confirmed 1–8 step workflows |
 | **Evolution & Licensing** | On-device reflection, skills, LoRA curation, `Ed25519` | Pending fact/routine/style/skill approvals, confidential-filtered ChatML/JSONL export, AGPL-3.0 Community base with offline signed `NX1` licences |
 
@@ -66,7 +66,7 @@ docs/            Design system, coverage matrix, milestones, status, evaluation 
 - [Implementation Status](docs/IMPLEMENTATION_STATUS.md) — component-by-component engineering tracker
 - [Milestones](docs/MILESTONES.md) — Phase A–J delivery log (`M01`–`M67`)
 - [Research & Architecture](docs/RESEARCH_AND_ARCHITECTURE.md) — system decisions and security boundaries
-- [Master Plan](docs/MASTER_PLAN.md) — vision, goals and roadmap for Sharee
+- [Master Plan](docs/MASTER_PLAN.md) — vision, goals and roadmap for Nexo
 - [Design System](docs/DESIGN_SYSTEM.md) & [Design Coverage Matrix](docs/DESIGN_COVERAGE_MATRIX.md) — tokens, motion rules, and all 19 screens
 - [Evaluation Framework](docs/EVALUATION.md) — 5-pillar automated metrics & M5 hardware benchmarks
 - [Cross-Platform Roadmap](docs/WINDOWS_ROADMAP.md) — Windows 10/11 & Linux parity plan and low-RAM (`4–8 GB`) targets

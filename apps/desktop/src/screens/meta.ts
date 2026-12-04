@@ -2,7 +2,7 @@ import type { IconName } from "../components/Icon";
 import { ai } from "../lib/assistant";
 
 export type Screen =
-  | "presence" | "sharee" | "group" | "hub" | "memory" | "collective" | "evolution" | "activity"
+  | "presence" | "nexo" | "group" | "hub" | "memory" | "collective" | "evolution" | "activity"
   | "computer" | "awareness" | "voice" | "personality" | "intelligence" | "privacy" | "ambient" | "world"
   | "settings" | "onboarding" | "licensing";
 
@@ -11,7 +11,7 @@ export type Mode = "world" | "collaborate" | "analyze" | "create" | "automate";
 /** The 19 screens of the design coverage matrix, in order. */
 export const SCREENS: { id: Screen; n: string; title: string; sub: string; icon: IconName }[] = [
   { id: "presence", n: "01", get title() { return `${ai()} Presence`; }, get sub() { return `${ai()} & you`; }, icon: "presence" },
-  { id: "sharee", n: "02", get title() { return `${ai()} Studio`; }, sub: "Autonomous agent & status", icon: "spark" },
+  { id: "nexo", n: "02", get title() { return `${ai()} Studio`; }, sub: "Autonomous intelligence & status", icon: "spark" },
   { id: "group", n: "03", title: "Conversation", get sub() { return `You & ${ai()}`; }, icon: "chat" },
   { id: "hub", n: "04", title: "Visual Hub", sub: "Workspaces & every screen", icon: "hub" },
   { id: "memory", n: "05", title: "Memory Studio", get sub() { return `Everything ${ai()} remembers`; }, icon: "memory" },

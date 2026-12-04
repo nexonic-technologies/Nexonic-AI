@@ -35,7 +35,7 @@ const PERMISSION: Record<string, string> = {
   notDetermined: "macOS asks the first time you talk",
 };
 
-/** Voice: how Sharee sounds, and how it hears you. */
+/** Voice: how Nexo sounds, and how it hears you. */
 export function VoiceSettings({
   prefs,
   onPrefs,
@@ -68,10 +68,10 @@ export function VoiceSettings({
       if (!v) return;
       setElevenVoices(v);
       const chosen = { ...prefs.engineVoice.elevenlabs };
-      if (!chosen.Sharee) {
-        const own = v.find((o) => o.label.toLowerCase().startsWith("sharee")) ?? v[0];
+      if (!chosen.Nexo) {
+        const own = v.find((o) => o.label.toLowerCase().startsWith("nexo")) ?? v[0];
         if (own) {
-          chosen.Sharee = own.id;
+          chosen.Nexo = own.id;
           set({ engineVoice: { ...prefs.engineVoice, elevenlabs: chosen } });
         }
       }
@@ -178,7 +178,7 @@ export function VoiceSettings({
           })}
         </div>
         {error && <p className="chat-error" role="alert">{error}</p>}
-        {(["Sharee"] as Agent[]).map((agent) => {
+        {(["Nexo"] as Agent[]).map((agent) => {
           const engine = prefs.engine;
           const list =
             engine === "elevenlabs"

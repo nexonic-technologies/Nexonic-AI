@@ -18,8 +18,8 @@ export interface TelemetryInput {
   memConsent: boolean | null;
   activeRoutines: number;
   convoBusy: boolean;
-  convoWaiting: "Sharee" | null;
-  convoSpeaking: "Sharee" | null;
+  convoWaiting: "Nexo" | null;
+  convoSpeaking: "Nexo" | null;
   convoActiveBrain: string | null;
   hearing: boolean;
   reading: string | null;

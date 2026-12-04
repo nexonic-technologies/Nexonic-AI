@@ -21,17 +21,17 @@ Nexonic AI now runs on **macOS, Windows and Linux** and keeps itself up to date.
 - **Orb and ring are one:** glowing synapse filaments now join the orb to the ring around it. Signals flow outward while your assistant thinks or speaks and inward while you talk, light up where your cursor is, and flash with every heartbeat. The orb tilts with the ring and turns toward your cursor.
 
 ### Your assistant, your name (M54)
-- **Rename your assistant:** Settings → Workspace & profile → Assistant name. Sharee is the default; pick any name and your assistant answers to it, introduces itself with it, and every screen, reminder and the floating Ambient window use it.
+- **Rename your assistant:** Settings → Workspace & profile → Assistant name. **Nexo** is the default (the sole persona across Nexonic AI); pick any label and your assistant answers to it, introduces itself with it, and every screen, reminder and the floating Ambient window use it.
 - **Real brain, documented:** the Master Plan now spells out how the assistant perceives, remembers, thinks, decides and acts, with no demo data anywhere.
 
-## v0.2.0 — Meet Sharee (2 December 2026)
+## v0.2.0 — Meet Nexo (2 December 2026)
 
-Sharee is now the one and only Nexonic AI assistant, with a redesigned, interactive interface in the Nexonic Technologies brand. macOS (Apple Silicon) build.
+Nexo is now the one and only Nexonic AI assistant, with a redesigned, interactive interface in the Nexonic Technologies brand. macOS (Apple Silicon) build.
 
-### A new heart for Sharee (M53)
-- **Dotted orb at the centre of the core:** rings of light in the same colours as the ring around it, reacting to your cursor and clicks together with the ring, that turn slowly at rest, sway while Sharee thinks, ripple while you talk, pulse with Sharee's voice, sweep a spiral while she works, and fold into a cube when an action needs your approval.
-- **Heartbeat:** the whole core (ring, orb and glow) beats while you talk or chat with Sharee, faster while she speaks, and settles when the conversation does.
-- **Cleaner stage:** the name badge is gone; Sharee is the only assistant, so the core speaks for itself.
+### A new heart for Nexo (M53)
+- **Dotted orb at the centre of the core:** rings of light in the same colours as the ring around it, reacting to your cursor and clicks together with the ring, that turn slowly at rest, sway while Nexo thinks, ripple while you talk, pulse with Nexo's voice, sweep a spiral while it works, and fold into a cube when an action needs your approval.
+- **Heartbeat:** the whole core (ring, orb and glow) beats while you talk or chat with Nexo, faster while it speaks, and settles when the conversation does.
+- **Cleaner stage:** the name badge is gone; Nexo is the only assistant, so the core speaks for itself.
 
 ### Nexonic Brand Theme & Living Background (M52)
 - **On brand:** the default look now matches Nexonic Technologies: deep navy, indigo→violet actions and signal-orange highlights, in both Dark and Light. Prefer the old look? Pick **Cyan & Amber** in Settings → Appearance.
@@ -44,9 +44,9 @@ Sharee is now the one and only Nexonic AI assistant, with a redesigned, interact
 - **Ambient light:** a soft aurora follows the cursor, and an orbiting gradient ring wraps the composer while you type or speak.
 - **In your control:** Settings → Appearance & motion (Off / Minimal / Balanced / Cinematic) scales or disables it all; macOS Reduce Motion turns it off.
 
-### Sharee Single-Agent Architecture
-- **One autonomous agent (`Sharee`):** Consolidated Nexonic AI around **Sharee** as the single primary intelligence across Rust (`nexonic-permissions`, `nexonic-memory-engine`, `brain.rs`, `recall.rs`, `proactive.rs`, `learn.rs`), React UI, and native helpers.
-- **Redesigned live dashboard:** Centered the interactive 3D `NeuralCore` on the main stage with orbiting `--core` / `--core-glow` bands, added the live `SHAREE` telemetry pill, and updated the Ambient Assistant (`?ambient=1`) badge for `Sharee`.
-- **Streamlined Voice & Personality:** Standardized offline Supertonic 3 ONNX voice synthesis on `Sharee`'s calibrated `M4` preset with OS fallback and unified personality/routine tuning.
-- **Updated 19-screen matrix:** Rebuilt screen `02` as **Sharee Studio** and aligned screens `01`–`19` and [DESIGN_COVERAGE_MATRIX.md](./DESIGN_COVERAGE_MATRIX.md) with single-agent workflows.
+### Nexo Single-Assistant Architecture
+- **One autonomous assistant (`Nexo`):** Consolidated Nexonic AI around **Nexo** as the sole primary intelligence across Rust (`nexonic-permissions`, `nexonic-memory-engine`, `brain.rs`, `recall.rs`, `proactive.rs`, `learn.rs`), React UI, and native helpers.
+- **Redesigned live dashboard:** Centered the interactive 3D `NeuralCore` on the main stage with orbiting `--core` / `--core-glow` bands, added the live `NEXO` telemetry pill, and updated the Ambient Assistant (`?ambient=1`) badge for `Nexo`.
+- **Streamlined Voice & Personality:** Standardized offline Supertonic 3 ONNX voice synthesis on `Nexo`'s calibrated `M4` preset with OS fallback and unified personality/routine tuning.
+- **Updated 19-screen matrix:** Rebuilt screen `02` as **Nexo Studio** and aligned screens `01`–`19` and [DESIGN_COVERAGE_MATRIX.md](./DESIGN_COVERAGE_MATRIX.md) with single-assistant workflows.
 - **Removed multi-character overhead:** Deleted legacy character portraits, video loops, live-face canvases, avatar modals/services, mutual-learning commands, and deprecated avatar CI workflows.

@@ -54,7 +54,7 @@ export function NeuralCore({
   motion?: MotionLevel;
   reduced?: boolean;
   focus?: string | null;
-  /** Sharee's real presence state: shapes the orb and drives the heartbeat. */
+  /** Nexo's real presence state: shapes the orb and drives the heartbeat. */
   state?: PresenceState;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -113,7 +113,7 @@ export function NeuralCore({
       uFocusK: { value: 0 },
       // Real-time voice heartbeat driven strictly by live audio levels (0 in rest/text chat).
       uBeat: { value: 0 },
-      // Heartbeat (lub-dub) while Sharee is engaged: listening, thinking, speaking or acting.
+      // Heartbeat (lub-dub) while Nexo is engaged: listening, thinking, speaking or acting.
       uHeart: { value: 0 },
       // Orb state mix (smoothed): thinking, speaking, listening, working, cube morph, dim.
       uThink: { value: 0 },
@@ -367,7 +367,7 @@ export function NeuralCore({
 
     // ---------- Orb: a dotted sphere in the middle (rings of dots, depth-shaded) ----------
     // Sits upright in its own group (not the tumbling ring) and changes shape
-    // with Sharee's real state; folds into a cube while an action awaits approval.
+    // with Nexo's real state; folds into a cube while an action awaits approval.
     const ORB = 0.8; // orb radius, well inside the ring's hole (R - r = 1.16)
     const rings = B.nucleus;
     const dirs: number[] = [];
@@ -405,7 +405,7 @@ export function NeuralCore({
           float sway = sin(uTime * 2.4 - ph * 5.0) * 0.42 * uThink;
           float cs = cos(sway), sn = sin(sway);
           d = vec3(d.x * cs - d.z * sn, d.y, d.x * sn + d.z * cs);
-          // speaking: rings breathe with Sharee's voice; listening: a soft ripple with yours
+          // speaking: rings breathe with Nexo's voice; listening: a soft ripple with yours
           float rad = 1.0
             + uHeart * 0.09
             + uSpeak * (0.03 + uVoice * 0.11) * sin(ph * 9.0 - uTime * 7.0)
@@ -463,7 +463,7 @@ export function NeuralCore({
     // ---------- Tethers: synapse filaments from the orb to the ring's inner rim ----------
     // One body: each filament starts on the orb and ends on the (tilting) ring at
     // the same angle, in the ring's colour there. Signals run outward while
-    // Sharee thinks or speaks and inward while you talk; every heartbeat flashes
+    // Nexo thinks or speaks and inward while you talk; every heartbeat flashes
     // them; filaments near the cursor light up.
     const TETHERS = Math.round(rings * 2.5);
     const SEG = 14;
@@ -668,7 +668,7 @@ export function NeuralCore({
       if (voiceEnv < 0.002 && rawVoice === 0) voiceEnv = 0;
       const beat = voiceEnv > 0 ? Math.pow(voiceEnv, 0.72) : 0;
 
-      // Orb shape follows Sharee's real state (smoothed).
+      // Orb shape follows Nexo's real state (smoothed).
       const st = stateRef.current;
       const ease = Math.min(dt * 3, 1);
       const to = (u: { value: number }, v: number) => { u.value += (v - u.value) * ease; };
@@ -680,7 +680,7 @@ export function NeuralCore({
       to(shared.uDim, st === "offline" ? 1 : 0);
       shared.uVoice.value = voiceEnv;
 
-      // Heartbeat (lub-dub) for the whole core while you talk or chat with Sharee.
+      // Heartbeat (lub-dub) for the whole core while you talk or chat with Nexo.
       const engaged = st === "listening" || st === "thinking" || st === "speaking" || st === "executing" || st === "attention" || voiceEnv > 0.02;
       const bpm = st === "speaking" ? 84 : st === "listening" ? 78 : 68;
       heartPhase = (heartPhase + dt * (bpm / 60)) % 1;

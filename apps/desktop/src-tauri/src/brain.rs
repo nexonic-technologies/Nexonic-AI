@@ -43,7 +43,7 @@ impl Default for BrainState {
     }
 }
 
-const SHAREE: &str = "You are Sharee, the autonomous intelligence living inside Nexonic AI on the user's computer. \
+const NEXO: &str = "You are Nexo, the autonomous intelligence living inside Nexonic AI on the user's computer. \
 You are calm, thoughtful, sharp, and genuinely helpful—like a trusted partner sitting right across \
 the table, never robotic, stiff, or overly formal. \
 Speak in short, natural spoken sentences (two to four, easy to breathe between) using everyday words and contractions. \
@@ -55,7 +55,7 @@ Never claim to have done something you have not done, and never invent facts.";
 
 pub fn persona(agent: &str) -> Result<&'static str, String> {
     match agent {
-        "Sharee" => Ok(SHAREE),
+        "Nexo" | "Sharee" => Ok(NEXO),
         other => Err(format!("unknown agent: {other}")),
     }
 }
@@ -101,8 +101,8 @@ pub fn build_messages_as(
         return Err("the last message must come from the user".into());
     }
     let mut system = persona(agent)?.to_string();
-    if name != agent && !name.trim().is_empty() {
-        system = system.replace(agent, name.trim());
+    if name != "Nexo" && !name.trim().is_empty() {
+        system = system.replacen("You are Nexo,", &format!("You are {},", name.trim()), 1);
     }
     if let Some(r) = remembered {
         system.push_str(r);
@@ -1168,15 +1168,15 @@ mod tests {
             m(Role::User, "Look at this"),
             m(Role::User, "What is it?").with_images(vec!["data:image/jpeg;base64,QQ==".into()]),
         ];
-        let out = build_messages("Sharee", &h, 10_000, None).unwrap();
+        let out = build_messages("Nexo", &h, 10_000, None).unwrap();
         assert_eq!(out.len(), 2);
         assert_eq!(out[1].images.len(), 1);
         assert!(without_pictures(out).iter().all(|x| x.images.is_empty()));
     }
 
     #[test]
-    fn persona_exists_for_sharee() {
-        assert!(persona("Sharee").unwrap().contains("Sharee"));
+    fn persona_exists_for_nexo() {
+        assert!(persona("Nexo").unwrap().contains("You are Nexo,"));
         assert!(persona("Bob").is_err());
     }
 
@@ -1188,7 +1188,7 @@ mod tests {
             m(Role::Assistant, "hello"),
             m(Role::User, "how are you?"),
         ];
-        let out = build_messages("Sharee", &h, 10_000, None).unwrap();
+        let out = build_messages("Nexo", &h, 10_000, None).unwrap();
         assert_eq!(out[0].role, Role::System);
         assert_eq!(out[1], m(Role::User, "hi"));
         assert_eq!(out.last().unwrap(), &m(Role::User, "how are you?"));
@@ -1203,7 +1203,7 @@ mod tests {
             h.push(m(Role::Assistant, &long));
         }
         h.push(m(Role::User, "latest"));
-        let out = build_messages("Sharee", &h, 1_000, None).unwrap();
+        let out = build_messages("Nexo", &h, 1_000, None).unwrap();
         assert!(out.len() < 6);
         assert_eq!(out.last().unwrap().content, "latest");
     }
@@ -1211,7 +1211,7 @@ mod tests {
     #[test]
     fn consecutive_turns_are_merged() {
         let h = vec![m(Role::User, "hi"), m(Role::User, "follow up")];
-        let out = build_messages("Sharee", &h, 1000, None).unwrap();
+        let out = build_messages("Nexo", &h, 1000, None).unwrap();
         assert_eq!(out.len(), 2);
         assert_eq!(out[1].content, "hi\n\nfollow up");
     }
@@ -1245,13 +1245,13 @@ mod tests {
     #[test]
     fn remembered_items_go_into_the_system_prompt() {
         let out = build_messages(
-            "Sharee",
+            "Nexo",
             &[m(Role::User, "hi")],
             1000,
             Some("\n\n- likes tea"),
         )
         .unwrap();
-        assert!(out[0].content.starts_with("You are Sharee"));
+        assert!(out[0].content.starts_with("You are Nexo"));
         assert!(out[0].content.ends_with("- likes tea"));
     }
 
@@ -1293,10 +1293,10 @@ mod tests {
 
     #[test]
     fn history_must_end_with_user() {
-        assert!(build_messages("Sharee", &[m(Role::Assistant, "hi")], 1000, None).is_err());
-        let named =
-            build_messages_as("Sharee", "Nova", &[m(Role::User, "hi")], 1000, None).unwrap();
+        assert!(build_messages("Nexo", &[m(Role::Assistant, "hi")], 1000, None).is_err());
+        let named = build_messages_as("Nexo", "Nova", &[m(Role::User, "hi")], 1000, None).unwrap();
         assert!(named[0].content.starts_with("You are Nova,"));
-        assert!(!named[0].content.contains("Sharee"));
+        assert!(named[0].content.contains("Nexonic AI"));
+        assert!(!named[0].content.contains("You are Nexo"));
     }
 }

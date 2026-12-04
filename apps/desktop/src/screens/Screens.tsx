@@ -16,7 +16,7 @@ import "./screens.css";
 import { ai } from "../lib/assistant";
 
 export { SCREENS, screenInfo, type Mode, type Screen };
-type Agent = "Sharee";
+type Agent = "Nexo";
 
 export interface ScreenCtx {
   go: (s: Screen) => void;
@@ -137,7 +137,7 @@ const PERSONA = {
   colour: "core",
 };
 
-function ShareeEmblem({ size = 84 }: { size?: number }) {
+function NexoEmblem({ size = 84 }: { size?: number }) {
   return (
     <div className="core-emblem" style={{ width: size, height: size }} aria-hidden="true">
       <span className="core-emblem-ring" />
@@ -149,19 +149,19 @@ function ShareeEmblem({ size = 84 }: { size?: number }) {
 
 /* ------------------------------------------------------------- screens */
 
-function ShareeScreen({ ctx }: { ctx: ScreenCtx }) {
+function NexoScreen({ ctx }: { ctx: ScreenCtx }) {
   const all = useAllMemories();
-  const own = (all ?? []).filter((m) => m.domain === "sharee");
+  const own = (all ?? []).filter((m) => m.domain === "nexo");
   const shared = (all ?? []).filter((m) => m.domain === "collective");
-  const said = ctx.turns.filter((t) => t.who === "Sharee" && t.text.trim());
+  const said = ctx.turns.filter((t) => t.who === "Nexo" && t.text.trim());
   const engine = ctx.voicePrefs.engine;
   const voiceReady = !!ctx.voiceStatus?.[engine].available;
   return (
-    <Page id="sharee" actions={<button className="primary-btn" onClick={() => ctx.talkTo("Sharee")}><Icon name="mic" size={14} />Talk to {ai()}</button>}>
+    <Page id="nexo" actions={<button className="primary-btn" onClick={() => ctx.talkTo("Nexo")}><Icon name="mic" size={14} />Talk to {ai()}</button>}>
       <div className={`agent-hero ${PERSONA.colour}`}>
-        <div className="agent-face agent-face-core"><ShareeEmblem size={148} /></div>
+        <div className="agent-face agent-face-core"><NexoEmblem size={148} /></div>
         <div className="agent-info">
-          <h3>SHAREE</h3>
+          <h3>{ai().toUpperCase()}</h3>
           <p className="lead">{PERSONA.role}</p>
           <div className="chips">{PERSONA.traits.map((t) => <span key={t} className="chip-tag">{t}</span>)}</div>
           <p className="muted">{PERSONA.speaks}</p>
@@ -231,7 +231,7 @@ function MemoryScreen({ ctx }: { ctx: ScreenCtx }) {
       <div className="stats">
         <Stat label="Stored" value={ctx.memoryInfo?.userVisible ?? "—"} />
         <Stat label="Shared" value={all ? count("collective") : "—"} />
-        <Stat label={`${ai()}`} value={all ? count("sharee") : "—"} />
+        <Stat label={`${ai()}`} value={all ? count("nexo") : "—"} />
         <Stat label="Storage" value={ctx.memoryInfo ? (ctx.memoryInfo.encrypted ? "Encrypted" : "Temporary") : "—"} note={ctx.memoryInfo?.persistent ? "SQLite, key in Keychain" : undefined} />
       </div>
       <div className="embed">{ctx.memoryReview}</div>
@@ -424,7 +424,7 @@ function SkillsCard({ ctx }: { ctx: ScreenCtx }) {
       setErr("Custom skills save to your encrypted Mac vault in the desktop app.");
       return;
     }
-    void ipc.skillsCreate("Sharee", name, triggers, steps).then((s) => {
+    void ipc.skillsCreate("Nexo", name, triggers, steps).then((s) => {
       if (s) setSkills(s);
       const msg = `Saved skill "${name.trim()}".`;
       setName("");
@@ -836,7 +836,7 @@ function ProactiveCard({ ctx }: { ctx: ScreenCtx }) {
                   </div>
                   <button className="primary-btn" onClick={() => {
                     void ipc.proactiveMarkSeen(a.id);
-                    ctx.talkTo("Sharee", `"${a.title}"`);
+                    ctx.talkTo("Nexo", `"${a.title}"`);
                   }}>Ask {ai()}</button>
                   <button className="icon-btn" aria-label={`Dismiss: ${a.title}`} onClick={() => dismiss(a.id, a.title)}><Icon name="x" size={12} /></button>
                 </li>
@@ -1265,16 +1265,16 @@ function Seg<T extends string>({ label, value, options, onChange }: { label: str
 }
 
 function PersonalityScreen({ ctx }: { ctx: ScreenCtx }) {
-  const [styles, setStyles] = useState<{ Sharee: Style } | null>(null);
-  const [saved, setSaved] = useState<{ Sharee: Style } | null>(null);
+  const [styles, setStyles] = useState<{ Nexo: Style } | null>(null);
+  const [saved, setSaved] = useState<{ Nexo: Style } | null>(null);
   const [state, setState] = useState<"idle" | "saved" | "error">("idle");
   useEffect(() => {
-    const blank = { Sharee: { ...STYLE_DEFAULT } };
+    const blank = { Nexo: { ...STYLE_DEFAULT } };
     const load = () => {
       if (!inDesktop()) { setStyles(blank); setSaved(blank); return; }
       void ipc.kvGet(STYLE_KEY).then((raw) => {
         let v = blank;
-        try { if (raw) { const p = JSON.parse(raw) as Partial<Record<"Sharee" | "Core", Partial<Style>>>; v = { Sharee: { ...STYLE_DEFAULT, ...(p.Sharee ?? p.Core) } }; } } catch { /* start fresh */ }
+        try { if (raw) { const p = JSON.parse(raw) as Partial<Record<"Nexo" | "Sharee" | "Core", Partial<Style>>>; v = { Nexo: { ...STYLE_DEFAULT, ...(p.Nexo ?? p.Sharee ?? p.Core) } }; } } catch { /* start fresh */ }
         setStyles(v); setSaved(v);
       });
     };
@@ -1288,23 +1288,23 @@ function PersonalityScreen({ ctx }: { ctx: ScreenCtx }) {
     return () => { gone = true; stop?.(); };
   }, []);
   const dirty = !!styles && JSON.stringify(styles) !== JSON.stringify(saved);
-  const edit = (p: Partial<Style>) => { setState("idle"); setStyles((s) => (s ? { Sharee: { ...s.Sharee, ...p } } : s)); };
+  const edit = (p: Partial<Style>) => { setState("idle"); setStyles((s) => (s ? { Nexo: { ...s.Nexo, ...p } } : s)); };
   const save = () => {
     if (!styles) return;
     if (!inDesktop()) { setSaved(styles); setState("saved"); return; }
     ipc.kvSet(STYLE_KEY, JSON.stringify(styles)).then(() => { setSaved(styles); setState("saved"); ctx.log("target", `Changed how ${ai()} speaks`); }).catch(() => setState("error"));
   };
-  const st = styles?.Sharee ?? STYLE_DEFAULT;
+  const st = styles?.Nexo ?? STYLE_DEFAULT;
   return (
     <Page id="personality" actions={<>
       {state === "saved" && !dirty && <span className="ok small">Saved · used from the next reply</span>}
       {state === "error" && <span className="chat-error">Could not save</span>}
-      <button className="secondary" disabled={!styles} onClick={() => { setStyles({ Sharee: { ...STYLE_DEFAULT } }); setState("idle"); }}>Reset</button>
+      <button className="secondary" disabled={!styles} onClick={() => { setStyles({ Nexo: { ...STYLE_DEFAULT } }); setState("idle"); }}>Reset</button>
       <button className="primary-btn" disabled={!dirty} onClick={save}><Icon name="check" size={13} />Save</button>
     </>}>
       <div className="page-grid">
         <Card title={`${ai()}`} icon="spark" className={`persona ${PERSONA.colour}`} wide>
-          <div className="persona-top"><div className="persona-face persona-face-core"><ShareeEmblem size={64} /></div><p className="lead">{PERSONA.role}</p></div>
+          <div className="persona-top"><div className="persona-face persona-face-core"><NexoEmblem size={64} /></div><p className="lead">{PERSONA.role}</p></div>
           <div className="chips">{PERSONA.traits.map((t) => <span key={t} className="chip-tag">{t}</span>)}</div>
           <div className="style-grid" aria-disabled={!styles}>
             <Seg label="Tone" value={st.formality} onChange={(v) => edit({ formality: v })} options={[["casual", "Casual"], ["balanced", "Balanced"], ["formal", "Formal"]]} />
@@ -1317,7 +1317,7 @@ function PersonalityScreen({ ctx }: { ctx: ScreenCtx }) {
               <small className="muted">{st.notes.length}/400</small>
             </label>
           </div>
-          <button className="link" onClick={() => ctx.go("sharee")}>Open {ai()} Studio</button>
+          <button className="link" onClick={() => ctx.go("nexo")}>Open {ai()} Studio</button>
         </Card>
         <Card title="Style storage" icon="shield" wide>
           <p className="muted small">These choices are added to {ai()}'s instructions and kept encrypted on this Mac. {ai()}'s core safety guardrails always remain active.</p>
@@ -1468,7 +1468,7 @@ function SettingsScreen({ ctx }: { ctx: ScreenCtx }) {
                 maxLength={24}
                 value={aiName}
                 onChange={(e) => setAiName(e.target.value)}
-                placeholder="Sharee"
+                placeholder="Nexo"
                 aria-describedby="ai-name-help"
               />
               <small id="ai-name-help" className="muted">What you call your assistant. It answers to this name and uses it for itself.</small>
@@ -1841,7 +1841,7 @@ function LicensingScreen({ ctx }: { ctx: ScreenCtx }) {
 export function ScreenView({ screen, ctx }: { screen: Screen; ctx: ScreenCtx }) {
   const body = useMemo(() => screen, [screen]);
   switch (body) {
-    case "sharee": return <ShareeScreen ctx={ctx} />;
+    case "nexo": return <NexoScreen ctx={ctx} />;
     case "hub": return <HubScreen ctx={ctx} />;
     case "memory": return <MemoryScreen ctx={ctx} />;
     case "collective": return <CollectiveScreen ctx={ctx} />;

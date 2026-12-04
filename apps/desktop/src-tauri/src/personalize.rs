@@ -1,6 +1,6 @@
-//! M41: Workspace and Sharee personalization.
+//! M41: Workspace and Nexo personalization.
 //!
-//! Stores the user's preferred name (how Sharee addresses them), custom
+//! Stores the user's preferred name (how Nexo addresses them), custom
 //! workspace title, colour palette preset (`classic`, `aurora`, `cobalt`, `violet`),
 //! and default mode in encrypted SQLite (`personalization`). Preferred name is
 //! subtly added to system instructions; everything stays strictly on this Mac.
@@ -14,14 +14,14 @@ use crate::AppState;
 pub const PERSONALIZATION_KEY: &str = "personalization";
 pub const DEFAULT_WORKSPACE_TITLE: &str = "My Intelligence Environment";
 /// The assistant's name until the user picks their own.
-pub const DEFAULT_ASSISTANT_NAME: &str = "Sharee";
+pub const DEFAULT_ASSISTANT_NAME: &str = "Nexo";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Personalization {
     pub user_name: String,
-    /// What the user calls their assistant (default "Sharee"). The assistant
-    /// uses it as its own name; the internal agent id stays "Sharee".
+    /// What the user calls their assistant (default "Nexo"). The assistant
+    /// uses it as its own name; the internal agent id stays "Nexo".
     pub assistant_name: String,
     pub workspace_title: String,
     pub accent: String,
@@ -262,7 +262,7 @@ mod tests {
             ..base.clone()
         })
         .unwrap();
-        assert_eq!(blank.assistant_name, "Sharee");
+        assert_eq!(blank.assistant_name, "Nexo");
         let named = validate(Personalization {
             assistant_name: "  Jarvis  ".into(),
             ..base.clone()
@@ -284,6 +284,6 @@ mod tests {
             r#"{"userName":"Ali","workspaceTitle":"Lab","accent":"classic","defaultMode":"world"}"#,
         )
         .unwrap();
-        assert_eq!(old.assistant_name, "Sharee");
+        assert_eq!(old.assistant_name, "Nexo");
     }
 }

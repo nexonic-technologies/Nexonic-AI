@@ -110,7 +110,7 @@ fn clean_text(raw: &str) -> String {
     raw.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Builds the on-device prompt for Sharee to consider one gentle proactive note.
+/// Builds the on-device prompt for Nexo to consider one gentle proactive note.
 pub fn build_request(
     now: &Now,
     focus: &[FocusTask],
@@ -118,9 +118,9 @@ pub fn build_request(
     learned: &[Learned],
     skip_titles: &[String],
 ) -> (String, String) {
-    let system = "You are deciding whether Sharee should gently offer ONE brief, helpful proactive note right now based ONLY on the user's open Focus items, enabled routines, and learned facts. \
+    let system = "You are deciding whether Nexo should gently offer ONE brief, helpful proactive note right now based ONLY on the user's open Focus items, enabled routines, and learned facts. \
 Write AT MOST one line in this exact format:\n\
-ADVICE | Sharee | focus|routine|care | <short title 3-56 chars> | <1-2 warm, concrete sentences 12-240 chars>\n\
+ADVICE | Nexo | focus|routine|care | <short title 3-56 chars> | <1-2 warm, concrete sentences 12-240 chars>\n\
 Never repeat anything in Already noted or dismissed. If nothing genuinely useful or timely stands out, write exactly: NONE"
         .to_string();
 
@@ -197,7 +197,7 @@ Never repeat anything in Already noted or dismissed. If nothing genuinely useful
 
 fn normalize_agent(raw: &str) -> Option<&'static str> {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "sharee" | "core" => Some("Sharee"),
+        "nexo" | "sharee" | "core" => Some("Nexo"),
         _ => None,
     }
 }
@@ -414,9 +414,7 @@ pub fn maybe_tick(app: &AppHandle) {
 fn run_check_blocking(app: &AppHandle) -> Result<ProactiveCheckResult, String> {
     let state = app.state::<AppState>();
     if !reasoning_on(&state) {
-        return Err(
-            "Turn on Background reasoning first so Sharee can check in proactively.".into(),
-        );
+        return Err("Turn on Background reasoning first so Nexo can check in proactively.".into());
     }
     let now_secs = crate::now_secs();
     let (gathered, cur_state) = {
@@ -606,10 +604,10 @@ mod tests {
         let raw = "\
 Some thinking preamble
 ADVICE | unknown | focus | Bad agent | Should be ignored completely.
-ADVICE | Sharee | bogus_kind | Bad kind | Should also be ignored completely.
-ADVICE | Sharee | care | Take a short breather | You cleared two heavy tasks already; stretch your shoulders before starting the next PR.";
+ADVICE | Nexo | bogus_kind | Bad kind | Should also be ignored completely.
+ADVICE | Nexo | care | Take a short breather | You cleared two heavy tasks already; stretch your shoulders before starting the next PR.";
         let parsed = parse_advice(raw, 1234).unwrap();
-        assert_eq!(parsed.agent, "Sharee");
+        assert_eq!(parsed.agent, "Nexo");
         assert_eq!(parsed.kind, "care");
         assert_eq!(parsed.title, "Take a short breather");
         assert!(!parsed.seen);
@@ -622,7 +620,7 @@ ADVICE | Sharee | care | Take a short breather | You cleared two heavy tasks alr
         let dismissed = vec!["morning review".to_string()];
         let mut items = vec![ProactiveAdvice {
             id: "adv_1".into(),
-            agent: "Sharee".into(),
+            agent: "Nexo".into(),
             kind: "focus".into(),
             title: "Focus block ready".into(),
             body: "Start with your open PR review while morning quiet holds.".into(),
@@ -630,21 +628,21 @@ ADVICE | Sharee | care | Take a short breather | You cleared two heavy tasks alr
             seen: false,
         }];
         let dup_dismissed = parse_advice(
-            "ADVICE | Sharee | routine | Morning review! | Time to check open routines.",
+            "ADVICE | Nexo | routine | Morning review! | Time to check open routines.",
             20,
         )
         .unwrap();
         assert!(merge_advice(&mut items, dup_dismissed, &dismissed).is_none());
 
         let dup_existing = parse_advice(
-            "ADVICE | Sharee | focus | Focus block ready | Another phrasing.",
+            "ADVICE | Nexo | focus | Focus block ready | Another phrasing.",
             30,
         )
         .unwrap();
         assert!(merge_advice(&mut items, dup_existing, &dismissed).is_none());
 
         let fresh = parse_advice(
-            "ADVICE | Sharee | care | Screen break soon | Step away from the screen for five minutes after this commit.",
+            "ADVICE | Nexo | care | Screen break soon | Step away from the screen for five minutes after this commit.",
             40,
         )
         .unwrap();
@@ -658,7 +656,7 @@ ADVICE | Sharee | care | Take a short breather | You cleared two heavy tasks alr
         let mut m = state.memory.lock().unwrap();
         let a1 = store_generated(
             &mut m,
-            "ADVICE | Sharee | focus | Review Focus list | You still have two open items before lunch.",
+            "ADVICE | Nexo | focus | Review Focus list | You still have two open items before lunch.",
             500,
         )
         .unwrap()
@@ -672,7 +670,7 @@ ADVICE | Sharee | care | Take a short breather | You cleared two heavy tasks alr
         // Same title is skipped after dismiss.
         let retry = store_generated(
             &mut m,
-            "ADVICE | Sharee | focus | Review Focus list | Repeating after dismissal.",
+            "ADVICE | Nexo | focus | Review Focus list | Repeating after dismissal.",
             600,
         )
         .unwrap();
@@ -680,7 +678,7 @@ ADVICE | Sharee | care | Take a short breather | You cleared two heavy tasks alr
 
         let _ = store_generated(
             &mut m,
-            "ADVICE | Sharee | routine | Evening walk ahead | Your 18:00 routine comes up in half an hour.",
+            "ADVICE | Nexo | routine | Evening walk ahead | Your 18:00 routine comes up in half an hour.",
             700,
         )
         .unwrap();

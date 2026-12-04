@@ -1,4 +1,4 @@
-//! Model routing for Sharee.
+//! Model routing for Nexo.
 //!
 //! Two kinds of brain:
 //! - **On this computer**: a small open model shipped inside the app (or
@@ -440,11 +440,11 @@ mod tests {
     #[test]
     fn chatml_switches_thinking_off() {
         let msgs = [
-            Message::new(Role::System, "You are Sharee."),
+            Message::new(Role::System, "You are Nexo."),
             Message::new(Role::User, " hi "),
         ];
         let p = chatml_prompt(&msgs);
-        assert!(p.starts_with("<|im_start|>system\nYou are Sharee.<|im_end|>\n"));
+        assert!(p.starts_with("<|im_start|>system\nYou are Nexo.<|im_end|>\n"));
         assert!(p.contains("<|im_start|>user\nhi<|im_end|>\n"));
         assert!(p.ends_with("<|im_start|>assistant\n<think>\n\n</think>\n\n"));
 

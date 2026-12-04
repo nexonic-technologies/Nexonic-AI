@@ -1,6 +1,6 @@
 # Design system
 
-Product branding is **Nexonic AI** across all surfaces, centered around **Sharee** as the single autonomous intelligence agent.
+Product branding is **Nexonic AI** across all surfaces, centered around **Nexo** as the sole autonomous intelligence and persona.
 
 ## Brand
 
@@ -77,7 +77,7 @@ Listening · Speaking · Thinking · Executing · Learning · Completed · Atten
 ## Main dashboard composition
 
 - **Header:** window controls, Nexonic AI wordmark, customizable workspace title & tagline, Start/Stop session button, global search (`⌘K`), theme toggle, notifications, profile avatar.
-- **Left navigation:** Presence, Visual Hub, Memory, Evolution, Activity, Computer Control, Intelligence, Settings; detected Local System hardware card; live Sharee availability chip.
+- **Left navigation:** Presence, Visual Hub, Memory, Evolution, Activity, Computer Control, Intelligence, Settings; detected Local System hardware card; live Nexo availability chip.
 - **Centre stage:** Centered 3D `NeuralCore` orb with six interactive, draggable cognitive nodes (`Reasoning`, `Perception`, `Memory`, `Planning`, `Learning`, `Action`) connected via optical `DataLinks`.
 - **Stage controls:** Collapsible Workspace mode switcher (`Your World`, `Collaborate`, `Analyze`, `Create`, `Automate`) and `Overview` popover drawer (`Today's Focus`, `Conversation`, `Memories`, `Awareness & System`).
 - **Dock:** Voice-first console in idle view and full text/voice composer with context crosshair menu in live mode.
@@ -116,21 +116,21 @@ Rules for new UI:
 
 ## Core orb & heartbeat (M53)
 
-The centre of `NeuralCore` is a dotted orb: latitude rings of points (18 / 24 / 30 rings for Minimal / Balanced / Cinematic) on a 0.94-radius sphere inside the ring, upright in its own group, depth-shaded (front dots larger and brighter, back dots smaller and fainter), with a soft glow behind it. It is integrated with the ring: each dot takes the ring's colour at its angle (the six node colours, the drifting energy bands, voice glow), a hovered node floods the orb and the ring together, and the same pointer field (magnetic pull, swirl, click shockwaves) moves the ring and the orb's dots. Its shape follows Sharee's real `PresenceState`:
+The centre of `NeuralCore` is a dotted orb: latitude rings of points (18 / 24 / 30 rings for Minimal / Balanced / Cinematic) on a 0.94-radius sphere inside the ring, upright in its own group, depth-shaded (front dots larger and brighter, back dots smaller and fainter), with a soft glow behind it. It is integrated with the ring: each dot takes the ring's colour at its angle (the six node colours, the drifting energy bands, voice glow), a hovered node floods the orb and the ring together, and the same pointer field (magnetic pull, swirl, click shockwaves) moves the ring and the orb's dots. Its shape follows Nexo's real `PresenceState`:
 
 | State | Orb |
 |---|---|
 | idle / ready | slow turn |
 | listening | soft ripple, stronger with your voice level |
 | thinking | rings sway in a travelling wave, faster turn |
-| speaking | rings breathe with Sharee's voice level |
+| speaking | rings breathe with Nexo's voice level |
 | executing / learning | bright spiral sweeps the surface |
 | attention (an action awaits approval) | folds into a cube |
 | offline | dimmed |
 
-Tethers (M55): curved synapse filaments (2.5 per orb ring) join the orb's surface to the ring's inner rim at the same angle, following the ring's tilt in real time and coloured like the ring there. Signals travel outward while Sharee thinks or speaks and inward while you talk; filaments near the cursor light up; each heartbeat flashes them. The orb tilts with the ring and turns toward the cursor.
+Tethers (M55): curved synapse filaments (2.5 per orb ring) join the orb's surface to the ring's inner rim at the same angle, following the ring's tilt in real time and coloured like the ring there. Signals travel outward while Nexo thinks or speaks and inward while you talk; filaments near the cursor light up; each heartbeat flashes them. The orb tilts with the ring and turns toward the cursor.
 
-Heartbeat: a lub-dub envelope (68 bpm thinking, 78 listening, 84 speaking) whose strength rises while Sharee is engaged in voice or text chat and fades at rest. It scales the ring (2.5%), the orb (7%) and the glow (12%) and feeds the ring's existing `uBeat`. Reduce Motion keeps it at 30%.
+Heartbeat: a lub-dub envelope (68 bpm thinking, 78 listening, 84 speaking) whose strength rises while Nexo is engaged in voice or text chat and fades at rest. It scales the ring (2.5%), the orb (7%) and the glow (12%) and feeds the ring's existing `uBeat`. Reduce Motion keeps it at 30%.
 
 ## Motion & Accessibility
 

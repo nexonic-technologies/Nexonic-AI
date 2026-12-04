@@ -3,7 +3,7 @@ import { Icon, type IconName } from "./Icon";
 import type { FoundFile } from "../lib/ipc";
 import { ai } from "../lib/assistant";
 
-/** Something the user is about to hand to Sharee. */
+/** Something the user is about to hand to Nexo. */
 export interface PendingContext {
   icon: IconName;
   /** Sheet title, e.g. "Look at my screen". */

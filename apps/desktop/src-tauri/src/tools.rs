@@ -2,7 +2,7 @@
 //!
 //! Every tool enforces its capability permission gate and strict path / SSRF
 //! bounds. Action and tool outcomes are stored encrypted in `outcomes.log` so
-//! Sharee adapts future suggestions from what succeeded, failed, or was declined.
+//! Nexo adapts future suggestions from what succeeded, failed, or was declined.
 
 use std::io::Read;
 use std::path::Path;

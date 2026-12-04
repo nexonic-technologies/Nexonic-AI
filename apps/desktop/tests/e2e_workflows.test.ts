@@ -38,17 +38,17 @@ test("splitAction parses single steps, capped 8-step workflows, and suppresses i
   assert.equal(workflow.action?.steps?.[7]?.kind, "folder");
 });
 
-test("single Sharee agent turn routing and conversation history behave deterministically", () => {
-  assert.deepEqual(responders("Plan my afternoon"), ["Sharee"]);
-  assert.deepEqual(responders("Brainstorm a launch headline"), ["Sharee"]);
+test("single Nexo agent turn routing and conversation history behave deterministically", () => {
+  assert.deepEqual(responders("Plan my afternoon"), ["Nexo"]);
+  assert.deepEqual(responders("Brainstorm a launch headline"), ["Nexo"]);
 
   const turns: Turn[] = [
     { id: 1, who: "You", text: "Review our Q4 roadmap" },
-    { id: 2, who: "Sharee", text: "Keep scope tight and hit launch dates." },
+    { id: 2, who: "Nexo", text: "Keep scope tight and hit launch dates." },
   ];
 
-  const forSharee = historyFor("Sharee", turns);
-  assert.deepEqual(forSharee, [
+  const forNexo = historyFor("Nexo", turns);
+  assert.deepEqual(forNexo, [
     { role: "user", content: "Review our Q4 roadmap" },
     { role: "assistant", content: "Keep scope tight and hit launch dates." },
   ]);
@@ -63,13 +63,13 @@ test("voice defaults migrate legacy engines cleanly and speakable/takeSentences 
   const migrated = withDefaults({ engine: "kokoro" as unknown as "local", rate: 2.5 });
   assert.equal(migrated.engine, "local");
   assert.equal(migrated.rate, 1.2);
-  assert.equal(engineVoiceFor(DEFAULT_VOICE_PREFS, "local", "Sharee"), "M4");
+  assert.equal(engineVoiceFor(DEFAULT_VOICE_PREFS, "local", "Nexo"), "M4");
 
   const cleaned = speakable("Check `npm test` and [docs](https://example.com):\n```sh\necho hi\n```\n**Great work!** 🚀");
   assert.equal(cleaned, "Check npm test and docs: Great work!");
 
-  const [sentences, rest] = takeSentences("Welcome back Sharee. یہاں سب ٹھیک ہے؟ Pending tail");
-  assert.deepEqual(sentences, ["Welcome back Sharee.", "یہاں سب ٹھیک ہے؟"]);
+  const [sentences, rest] = takeSentences("Welcome back Nexo. یہاں سب ٹھیک ہے؟ Pending tail");
+  assert.deepEqual(sentences, ["Welcome back Nexo.", "یہاں سب ٹھیک ہے؟"]);
   assert.equal(rest, "Pending tail");
 
   assert.equal(

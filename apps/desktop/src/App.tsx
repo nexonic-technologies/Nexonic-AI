@@ -33,7 +33,7 @@ const ScreenView = lazy(() => import("./screens/Screens").then((m) => ({ default
 type Section = Screen;
 type Mode = "world" | "collaborate" | "analyze" | "create" | "automate";
 type Node = "Reasoning" | "Memory" | "Learning" | "Perception" | "Planning" | "Action";
-type Agent = "Sharee";
+type Agent = "Nexo";
 
 const NAV: { id: Section; icon: IconName; title: string; sub: string }[] = [
   { id: "presence", icon: "presence", title: "Presence", get sub() { return `${ai()} & You`; } },
@@ -199,7 +199,7 @@ export function App() {
   // One note above the message bar, with an optional action (turn a permission on, open a setting).
   const [notice, setNotice] = useState<Notice | null>(null);
   const missingSaid = useRef(new Set<string>());
-  // Real sound levels only: Sharee's spoken words drive the stage, your voice drives the mic.
+  // Real sound levels only: Nexo's spoken words drive the stage, your voice drives the mic.
   const level = useCallback((_who: Agent, v: number) => {
     setLevel("core", v);
   }, []);
@@ -208,7 +208,7 @@ export function App() {
     for (const el of document.querySelectorAll<HTMLElement>(".dock .mic, .dock .voice-hero-btn")) el.style.setProperty("--lvl", v.toFixed(2));
   }, []);
   const speaker = useSpeaker(voicePrefs, level, (reason) => {
-    // Said once per session: without a voice Sharee simply answers in text.
+    // Said once per session: without a voice Nexo simply answers in text.
     if (missingSaid.current.has(reason)) return;
     missingSaid.current.add(reason);
     setNotice({ text: `${ai()} is answering in text. ${reason}`, action: { label: "Open Voice", run: () => setVoiceOpen(true) } });
@@ -266,7 +266,7 @@ export function App() {
     } else {
       log("bell", `Reminder: ${r.text}`);
       setNotice({ text: `Reminder: ${r.text}`, action: { label: "Done", run: () => setNotice(null) } });
-      if (granted("ProactiveVoice", permsRef.current)) speaker.feed("Sharee", reminderId.current--, `Reminder: ${r.text}`, true);
+      if (granted("ProactiveVoice", permsRef.current)) speaker.feed("Nexo", reminderId.current--, `Reminder: ${r.text}`, true);
     }
     void import("@tauri-apps/api/window").then(({ getCurrentWindow, UserAttentionType }) =>
       getCurrentWindow().requestUserAttention(UserAttentionType.Informational)).catch(() => undefined);
@@ -308,7 +308,7 @@ export function App() {
           },
         });
         if (granted("ProactiveVoice", permsRef.current)) {
-          speakerRef.current.feed("Sharee", reminderId.current--, `${a.title}. ${a.body}`, true);
+          speakerRef.current.feed("Nexo", reminderId.current--, `${a.title}. ${a.body}`, true);
         }
       }).then((u) => { if (gone) u(); else stop = u; }),
     );
@@ -554,14 +554,14 @@ export function App() {
     : convo.waiting === who ? "thinking"
     : convo.busy ? "listening"
     : "idle";
-  const coreState = stateOf("Sharee");
+  const coreState = stateOf("Nexo");
   // An action or tool waiting for your approval folds the orb into a cube.
   const awaitingApproval = convo.turns.some((t) => t.action?.state === "ask" || t.tool?.state === "ask");
   const orbState: PresenceState = awaitingApproval && coreState !== "speaking" ? "attention" : coreState;
   const activeMode = MODES.find((m) => m.id === mode) ?? MODES[0]!;
   const coreFocus = hoverNode ?? node ?? liveTelemetryFocus;
   // Voice drives the ring's energy bands; the core's heartbeat follows
-  // Sharee's state (voice or text chat) inside NeuralCore.
+  // Nexo's state (voice or text chat) inside NeuralCore.
   const coreActivity = speaker.talking || hearing ? 1 : 0;
 
   // A new message (typed, spoken or with context) opens the live layout.
@@ -1055,7 +1055,7 @@ function Sidebar({ section, onSection, sys, live, ready }: { section: Section; o
         </div>
         <Icon name="chart" size={16} className="bars" />
       </div>
-      <button className="agents-chip" aria-label={`Open ${ai()} Studio`} onClick={() => onSection("sharee")}>
+      <button className="agents-chip" aria-label={`Open ${ai()} Studio`} onClick={() => onSection("nexo")}>
         <span className={`core-av ${live ? "live" : ""}`} aria-hidden="true"><Icon name="spark" size={15} /></span>
         <span><span className={`dot ${live || ready ? "" : "off"}`} />{live ? `${ai()} live` : ready ? `${ai()} ready` : `${ai()} on standby`}</span>
         <Icon name="chev" size={14} />
@@ -1619,7 +1619,7 @@ function IntelligenceModal({
             onChange={(e) => run(ipc.brainSetReasoning(e.target.checked))} />
           <div>
             <b>Visible step-by-step reasoning on complex asks</b>
-            <small>Allows Sharee to verify facts, edge cases, and multi-step plans inside a collapsible self-check block before replying.</small>
+            <small>Allows Nexo to verify facts, edge cases, and multi-step plans inside a collapsible self-check block before replying.</small>
           </div>
         </label>
         <label className="brain-card fallback">

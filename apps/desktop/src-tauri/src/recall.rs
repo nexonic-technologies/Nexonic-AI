@@ -64,20 +64,20 @@ const STOP: &[&str] = &[
     "any", "our", "out", "who", "why", "when", "where", "which", "will", "just", "from", "they",
     "them", "then", "than", "there", "here", "into", "also", "some", "tell", "please", "me", "my",
     "is", "it", "to", "of", "in", "on", "a", "an", "do", "does", "did", "be", "am", "i", "we",
-    "hi", "hello", "hey", "ok", "okay", "yes", "no", "sharee", "said", "replied", "kya", "hai",
-    "ho", "ka", "ki", "ke", "ko", "se", "mein", "main", "aur", "bhi", "tum", "aap",
+    "hi", "hello", "hey", "ok", "okay", "yes", "no", "nexo", "sharee", "said", "replied", "kya",
+    "hai", "ho", "ka", "ki", "ke", "ko", "se", "mein", "main", "aur", "bhi", "tum", "aap",
 ];
 
 pub fn agent_id(name: &str) -> Option<AgentId> {
     match name {
-        "Sharee" | "Core" => Some(AgentId::Sharee),
+        "Nexo" | "Sharee" | "Core" => Some(AgentId::Nexo),
         _ => None,
     }
 }
 
 fn agent_name(a: AgentId) -> &'static str {
     match a {
-        AgentId::Sharee => "Sharee",
+        AgentId::Nexo => "Nexo",
     }
 }
 
@@ -121,9 +121,8 @@ pub fn explicit_fact(message: &str) -> Option<(String, Option<AgentId>)> {
     let before = lower[..pos].trim().trim_end_matches([',', ':', '!']).trim();
     let to = match before {
         "" | "please" => None,
-        "sharee" | "hey sharee" | "sharee please" | "core" | "hey core" | "core please" => {
-            Some(AgentId::Sharee)
-        }
+        "nexo" | "hey nexo" | "nexo please" | "sharee" | "hey sharee" | "sharee please"
+        | "core" | "hey core" | "core please" => Some(AgentId::Nexo),
         _ => return None,
     };
     let fact = message[pos + len..]
@@ -316,7 +315,7 @@ const NOTE_CHARS: usize = 220;
 /// never mixing areas and never touching confidential records.
 pub fn consolidation_due(store: &PersistentMemory) -> Option<(Domain, Vec<(MemoryId, String)>)> {
     let all = store.recent(Reader::User, usize::MAX);
-    for domain in [Domain::Collective, Domain::Private(AgentId::Sharee)] {
+    for domain in [Domain::Collective, Domain::Private(AgentId::Nexo)] {
         // `recent` is newest first.
         let mut snippets: Vec<&Memory> = all
             .iter()
@@ -413,12 +412,12 @@ mod tests {
             Some(("my sister is called Ayesha".into(), None))
         );
         assert_eq!(
-            explicit_fact("Sharee, remember: I deploy on Fridays"),
-            Some(("I deploy on Fridays".into(), Some(AgentId::Sharee)))
+            explicit_fact("Nexo, remember: I deploy on Fridays"),
+            Some(("I deploy on Fridays".into(), Some(AgentId::Nexo)))
         );
         assert_eq!(
-            explicit_fact("sharee yaad rakhna meri meeting 5 baje hai"),
-            Some(("meri meeting 5 baje hai".into(), Some(AgentId::Sharee)))
+            explicit_fact("nexo yaad rakhna meri meeting 5 baje hai"),
+            Some(("meri meeting 5 baje hai".into(), Some(AgentId::Nexo)))
         );
         assert_eq!(explicit_fact("Do you remember what I said?"), None);
         assert_eq!(explicit_fact("remember"), None);
@@ -431,7 +430,7 @@ mod tests {
             &mut s,
             "I am building a WordPress plugin for news",
             &[(
-                AgentId::Sharee,
+                AgentId::Nexo,
                 "Great, start with the custom post type and a REST route.".into(),
             )],
         )
@@ -447,7 +446,7 @@ mod tests {
         assert_eq!(n, 1);
         let got = recall(
             &s,
-            AgentId::Sharee,
+            AgentId::Nexo,
             "what colour should the logo be?",
             &Similar::new(),
         );
@@ -462,35 +461,30 @@ mod tests {
             &mut s,
             "Plan the launch of the Nexonic website",
             &[(
-                AgentId::Sharee,
+                AgentId::Nexo,
                 "Launch checklist: domain, hosting, analytics and a press page.".into(),
             )],
         )
         .unwrap();
-        let recalled = recall(
-            &s,
-            AgentId::Sharee,
-            "what about the launch?",
-            &Similar::new(),
-        )
-        .join("\n");
+        let recalled =
+            recall(&s, AgentId::Nexo, "what about the launch?", &Similar::new()).join("\n");
         assert!(recalled.contains("The user said: Plan the launch"));
         assert!(recalled.contains("checklist"));
     }
 
     #[test]
-    fn confidential_facts_excluded_from_sharee_stay_hidden() {
+    fn confidential_facts_excluded_from_nexo_stay_hidden() {
         let mut s = store();
         s.remember(NewMemory {
-            domain: Domain::Private(AgentId::Sharee),
+            domain: Domain::Private(AgentId::Nexo),
             kind: Kind::Semantic,
             text: "the server password rotates monthly".into(),
             source: "user asked".into(),
             confidence: 1.0,
-            never_share_with: [AgentId::Sharee].into_iter().collect(),
+            never_share_with: [AgentId::Nexo].into_iter().collect(),
         })
         .unwrap();
-        assert!(recall(&s, AgentId::Sharee, "server password", &Similar::new()).is_empty());
+        assert!(recall(&s, AgentId::Nexo, "server password", &Similar::new()).is_empty());
     }
 
     #[test]
@@ -500,7 +494,7 @@ mod tests {
         store_exchange(&mut s, "Help me choose a laptop for video editing", &[]).unwrap();
         assert!(recall(
             &s,
-            AgentId::Sharee,
+            AgentId::Nexo,
             "write a poem about rain",
             &Similar::new()
         )
@@ -519,12 +513,7 @@ mod tests {
             )
             .unwrap();
         }
-        let got = recall(
-            &s,
-            AgentId::Sharee,
-            "project alpha testing",
-            &Similar::new(),
-        );
+        let got = recall(&s, AgentId::Nexo, "project alpha testing", &Similar::new());
         assert!(got.len() <= RECALL_ITEMS);
         assert!(got.iter().map(String::len).sum::<usize>() <= RECALL_CHARS);
     }
@@ -534,13 +523,13 @@ mod tests {
         let mut s = store();
         s.put(CONSENT_KEY, "on").unwrap();
         store_exchange(&mut s, "My sister Ayesha moved to Lahore last month", &[]).unwrap();
-        let id = readable(&s, AgentId::Sharee, 10)[0].0;
+        let id = readable(&s, AgentId::Nexo, 10)[0].0;
         let q = "what is my sibling's name?";
-        assert!(recall(&s, AgentId::Sharee, q, &Similar::new()).is_empty());
+        assert!(recall(&s, AgentId::Nexo, q, &Similar::new()).is_empty());
         let close: Similar = [(id, 0.88)].into();
-        assert_eq!(recall(&s, AgentId::Sharee, q, &close).len(), 1);
+        assert_eq!(recall(&s, AgentId::Nexo, q, &close).len(), 1);
         let far: Similar = [(id, 0.73)].into();
-        assert!(recall(&s, AgentId::Sharee, q, &far).is_empty());
+        assert!(recall(&s, AgentId::Nexo, q, &far).is_empty());
     }
 
     #[test]
@@ -556,7 +545,7 @@ mod tests {
         ] {
             store_exchange(&mut s, t, &[]).unwrap();
         }
-        let ids: Vec<MemoryId> = readable(&s, AgentId::Sharee, 10)
+        let ids: Vec<MemoryId> = readable(&s, AgentId::Nexo, 10)
             .into_iter()
             .map(|r| r.0)
             .collect();
@@ -566,14 +555,14 @@ mod tests {
             .zip([0.777, 0.768, 0.762, 0.765, 0.770])
             .map(|(i, v)| (*i, v))
             .collect();
-        assert!(recall(&s, AgentId::Sharee, "zzz", &flat).is_empty());
+        assert!(recall(&s, AgentId::Nexo, "zzz", &flat).is_empty());
         // One clearly stands out: only that one.
         let peak: Similar = ids
             .iter()
             .zip([0.72, 0.71, 0.80, 0.72, 0.70])
             .map(|(i, v)| (*i, v))
             .collect();
-        let got = recall(&s, AgentId::Sharee, "zzz", &peak);
+        let got = recall(&s, AgentId::Nexo, "zzz", &peak);
         assert_eq!(got.len(), 1);
     }
 
@@ -581,16 +570,16 @@ mod tests {
     fn meaning_never_crosses_privacy() {
         let mut s = store();
         s.remember(NewMemory {
-            domain: Domain::Private(AgentId::Sharee),
+            domain: Domain::Private(AgentId::Nexo),
             kind: Kind::Semantic,
             text: "Private user secret about the surprise party plans".into(),
             source: "explicit".into(),
             confidence: 1.0,
-            never_share_with: [AgentId::Sharee].into_iter().collect(),
+            never_share_with: [AgentId::Nexo].into_iter().collect(),
         })
         .unwrap();
-        // Confidential user-only record cannot be read or surfaced by Sharee.
-        let got = recall(&s, AgentId::Sharee, "surprise party", &Similar::new()).join("\n");
+        // Confidential user-only record cannot be read or surfaced by Nexo.
+        let got = recall(&s, AgentId::Nexo, "surprise party", &Similar::new()).join("\n");
         assert!(!got.contains("surprise party"));
     }
 
@@ -629,8 +618,8 @@ mod tests {
     fn consolidation_keeps_areas_apart_and_spares_facts() {
         let mut s = store();
         store_exchange(&mut s, "Remember that my garden has tomatoes", &[]).unwrap();
-        fill(&mut s, CONSOLIDATE_AT + 1, Some(AgentId::Sharee));
-        // Shared area first; Sharee's private area is due too but handled separately.
+        fill(&mut s, CONSOLIDATE_AT + 1, Some(AgentId::Nexo));
+        // Shared area first; Nexo's private area is due too but handled separately.
         let (domain, batch) = consolidation_due(&s).unwrap();
         assert_eq!(domain, Domain::Collective);
         assert!(batch.iter().all(|(_, t)| t.starts_with("The user said")));
@@ -640,17 +629,17 @@ mod tests {
             CONSOLIDATE_BATCH
         );
         let (domain, batch) = consolidation_due(&s).unwrap();
-        assert_eq!(domain, Domain::Private(AgentId::Sharee));
+        assert_eq!(domain, Domain::Private(AgentId::Nexo));
         apply_consolidation(
             &mut s,
             domain,
             &batch,
-            &["Sharee suggested garden plans.".into()],
+            &["Nexo suggested garden plans.".into()],
         )
         .unwrap();
         assert!(consolidation_due(&s).is_none());
         assert!(
-            recall(&s, AgentId::Sharee, "garden tomatoes", &Similar::new())
+            recall(&s, AgentId::Nexo, "garden tomatoes", &Similar::new())
                 .contains(&"my garden has tomatoes".to_string())
         );
     }

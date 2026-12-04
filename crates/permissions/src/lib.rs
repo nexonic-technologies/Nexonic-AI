@@ -242,7 +242,7 @@ mod tests {
     use super::*;
 
     fn agent() -> Actor {
-        Actor::Agent("sharee".into())
+        Actor::Agent("nexo".into())
     }
 
     #[test]

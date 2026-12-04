@@ -1,4 +1,4 @@
-/** Review what Sharee remembers: search, filter by area, correct,
+/** Review what Nexo remembers: search, filter by area, correct,
  *  delete and export. Everything here is the real encrypted store. */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -6,13 +6,13 @@ import { ipc, type MemoryView } from "../lib/ipc";
 import { Icon } from "./Icon";
 import { ai } from "../lib/assistant";
 
-type Area = "all" | "collective" | "sharee";
+type Area = "all" | "collective" | "nexo";
 const AREAS: { id: Area; label: string }[] = [
   { id: "all", label: "All" },
   { id: "collective", label: "Shared" },
-  { id: "sharee", get label() { return ai(); } },
+  { id: "nexo", get label() { return ai(); } },
 ];
-const AREA_LABEL: Record<string, string> = { collective: "Shared", get sharee() { return ai(); } };
+const AREA_LABEL: Record<string, string> = { collective: "Shared", get nexo() { return ai(); }, get sharee() { return ai(); } };
 const KIND_LABEL: Record<string, string> = {
   episodic: "Conversation",
   semantic: "Fact",
