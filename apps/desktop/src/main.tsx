@@ -1,15 +1,32 @@
-import { StrictMode } from "react";
+import { Suspense, StrictMode, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { Ambient } from "./Ambient";
 import "./styles/app.css";
 import "./styles/motion.css";
 
-// The floating Ambient Assistant window loads the same page with ?ambient=1.
-const ambient = new URLSearchParams(location.search).has("ambient");
+const MascotWindow = lazy(() => import("./components/NexoMascot").then((m) => ({ default: m.NexoMascot })));
+
+// Floating companion windows share the bundle cleanly via query params (?ambient=1 or ?mascot=1).
+const params = new URLSearchParams(location.search);
+const ambient = params.has("ambient");
+const mascot = params.has("mascot");
+
+if (mascot) {
+  document.documentElement.classList.add("mascot-mode");
+  document.body.classList.add("mascot-body");
+}
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {ambient ? <Ambient /> : <App />}
+    {mascot ? (
+      <Suspense fallback={null}>
+        <MascotWindow standalone />
+      </Suspense>
+    ) : ambient ? (
+      <Ambient />
+    ) : (
+      <App />
+    )}
   </StrictMode>,
 );

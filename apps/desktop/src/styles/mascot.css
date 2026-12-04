@@ -1,0 +1,351 @@
+/* Persistent Interactive Nexo Desktop Mascot (M69) */
+
+html.mascot-mode, body.mascot-body {
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+.mascot-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 12px;
+  box-sizing: border-box;
+  color: var(--text, #eef2ff);
+  font-family: var(--font-sans, Inter, system-ui, sans-serif);
+  background: radial-gradient(280px 260px at 50% 80%, rgb(91 84 232 / 0.16), rgb(11 15 26 / 0.96) 72%);
+  border: 1px solid rgb(91 84 232 / 0.35);
+  border-radius: 20px;
+}
+
+.mascot-shell--left { align-items: flex-start; }
+.mascot-shell--right { align-items: flex-end; }
+
+/* Browser / in-app floating overlay mode */
+.mascot-float {
+  position: fixed;
+  bottom: 84px;
+  right: 18px;
+  z-index: 9980;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+  max-width: min(340px, calc(100vw - 24px));
+}
+.mascot-float--left {
+  right: auto;
+  left: 18px;
+  align-items: flex-start;
+}
+.mascot-float > * { pointer-events: auto; }
+
+.mascot-topbar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: auto;
+  padding: 4px 6px;
+  border-radius: 12px;
+  background: rgb(22 26 42 / 0.72);
+  border: 1px solid rgb(148 163 184 / 0.16);
+  backdrop-filter: blur(10px);
+  cursor: grab;
+}
+.mascot-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+.mascot-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 8px #22c55e;
+}
+.mascot-status-dot.busy { background: #f8bc24; box-shadow: 0 0 8px #f8bc24; }
+.mascot-status-dot.gaze { background: #00dec6; box-shadow: 0 0 8px #00dec6; }
+
+.mascot-win-btns { display: inline-flex; gap: 4px; }
+.mascot-icon-btn {
+  border: 0;
+  background: rgb(148 163 184 / 0.12);
+  color: #e2e8f0;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background .15s, transform .15s;
+}
+.mascot-icon-btn:hover { background: rgb(91 84 232 / 0.45); transform: translateY(-1px); }
+
+/* Speech bubble */
+.nexo-say {
+  position: relative;
+  max-width: 292px;
+  background: rgb(15 20 34 / 0.94);
+  color: #f1f5f9;
+  border: 1px solid rgb(108 102 242 / 0.45);
+  border-radius: 16px;
+  padding: 10px 13px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  box-shadow: 0 16px 38px -12px rgb(0 0 0 / 0.6);
+  backdrop-filter: blur(12px);
+  animation: nxSayIn .24s cubic-bezier(.22, 1, .36, 1);
+}
+.nexo-say-k {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #818cf8;
+  margin-bottom: 3px;
+}
+.nexo-say-k::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f26b1b;
+}
+.nexo-say-close {
+  position: absolute;
+  top: 5px;
+  right: 8px;
+  border: 0;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+}
+@keyframes nxSayIn {
+  from { opacity: 0; transform: translateY(6px) scale(.96); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Interactive Ask Nexo Drawer */
+.nexo-drawer {
+  width: min(312px, calc(100vw - 24px));
+  max-height: 290px;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  background: rgb(13 18 32 / 0.96);
+  border: 1px solid rgb(108 102 242 / 0.45);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 22px 54px -14px rgb(0 0 0 / 0.72);
+  backdrop-filter: blur(16px);
+}
+.nexo-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-bottom: 1px solid rgb(148 163 184 / 0.14);
+  font-size: 12px;
+  font-weight: 600;
+}
+.nexo-drawer-chat {
+  list-style: none;
+  margin: 0;
+  padding: 8px 10px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.2px;
+  min-height: 84px;
+  max-height: 156px;
+}
+.nexo-drawer-turn b {
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #818cf8;
+  display: block;
+}
+.nexo-drawer-turn.you b { color: #94a3b8; }
+.nexo-drawer-turn p { margin: 2px 0 0; white-space: pre-wrap; color: #e2e8f0; }
+.nexo-drawer-foot {
+  padding: 6px 8px;
+  border-top: 1px solid rgb(148 163 184 / 0.14);
+  display: grid;
+  gap: 5px;
+}
+.nexo-quick-pills { display: flex; flex-wrap: wrap; gap: 4px; }
+.nexo-qpill {
+  border: 1px solid rgb(148 163 184 / 0.2);
+  background: rgb(148 163 184 / 0.08);
+  color: #cbd5e1;
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.nexo-qpill:hover:not(:disabled) { border-color: #6c66f2; color: #fff; }
+.nexo-qpill:disabled { opacity: 0.45; cursor: not-allowed; }
+.nexo-drawer-form { display: flex; align-items: center; gap: 5px; }
+.nexo-drawer-form input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid rgb(148 163 184 / 0.24);
+  background: rgb(2 6 23 / 0.55);
+  color: #f8fafc;
+  border-radius: 10px;
+  padding: 6px 8px;
+  font-size: 12px;
+  outline: none;
+}
+.nexo-drawer-form input:focus { border-color: #6c66f2; }
+
+/* Mascot body stage */
+.nexo-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.nexo-stage-svg {
+  width: 112px;
+  height: 132px;
+  cursor: pointer;
+  user-select: none;
+  filter: drop-shadow(0 14px 24px rgb(42 35 135 / 0.45));
+  transition: transform .18s cubic-bezier(.22, 1, .36, 1);
+  overflow: visible;
+}
+.nexo-stage-svg.squish { transform: scale(1.1, 0.88); }
+.nexo-stage-svg.idle-bob .nexo-whole { animation: nxIdleBob 3.8s ease-in-out infinite; }
+.nexo-stage-svg.act-dance .nexo-whole { animation: nxDance .55s ease-in-out infinite; }
+.nexo-stage-svg.act-ride .nexo-whole { animation: nxRide 1.4s ease-in-out infinite; }
+.nexo-stage-svg.act-sulk { filter: saturate(1.4) hue-rotate(-38deg) drop-shadow(0 10px 18px rgb(220 38 38 / 0.4)); }
+@keyframes nxIdleBob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+@keyframes nxDance {
+  0%, 100% { transform: translateY(0) rotate(-4deg); }
+  50% { transform: translateY(-8px) rotate(4deg); }
+}
+@keyframes nxRide {
+  0%, 100% { transform: translate(0, -6px) rotate(-6deg); }
+  50% { transform: translate(8px, -14px) rotate(5deg); }
+}
+
+.nexo-bulb-pulse { animation: nxBulbPulse 2.2s ease-in-out infinite; }
+.nexo-stage-svg.fast-bulb .nexo-bulb-pulse { animation-duration: 0.45s; }
+@keyframes nxBulbPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+/* Particle & Bubble FX overlay */
+.nexo-fx-layer {
+  position: absolute;
+  inset: -44px -32px 0;
+  pointer-events: none;
+  overflow: visible;
+}
+.nexo-bubble {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid rgb(158 197 255 / 0.75);
+  background: radial-gradient(circle at 30% 30%, rgb(255 255 255 / 0.6), rgb(108 102 242 / 0.2) 60%, transparent);
+  pointer-events: auto;
+  cursor: crosshair;
+  animation: nxBubbleUp 4.2s ease-out forwards;
+}
+@keyframes nxBubbleUp {
+  0% { opacity: 0; transform: translateY(12px) scale(0.5); }
+  20% { opacity: 0.95; }
+  100% { opacity: 0; transform: translateY(-110px) scale(1.15); }
+}
+.nexo-pop-word {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #f26b1b;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  box-shadow: 0 6px 14px rgb(242 107 27 / 0.45);
+  animation: nxPopOut .9s ease-out forwards;
+}
+@keyframes nxPopOut {
+  0% { opacity: 1; transform: translate(-50%, 0) scale(0.85); }
+  100% { opacity: 0; transform: translate(-50%, -26px) scale(1.06); }
+}
+
+/* Action Dock under mascot */
+.nexo-dock {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: rgb(15 20 34 / 0.9);
+  border: 1px solid rgb(108 102 242 / 0.35);
+  box-shadow: 0 10px 26px -8px rgb(0 0 0 / 0.65);
+  backdrop-filter: blur(12px);
+}
+.nexo-dock-btn {
+  border: 0;
+  background: transparent;
+  color: #cbd5e1;
+  border-radius: 999px;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.nexo-dock-btn:hover { background: rgb(108 102 242 / 0.3); color: #fff; }
+.nexo-dock-btn.on { background: #4338ca; color: #fff; }
+
+@media (max-width: 760px) {
+  .mascot-float {
+    bottom: 146px;
+    right: 10px;
+  }
+  .mascot-float--left {
+    left: 10px;
+    right: auto;
+  }
+  .nexo-stage-svg {
+    width: 90px;
+    height: 106px;
+  }
+  .nexo-dock-btn {
+    padding: 0 6px;
+    font-size: 10.5px;
+  }
+}

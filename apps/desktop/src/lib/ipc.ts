@@ -433,6 +433,20 @@ export interface LearnedSuggestion {
 
 export interface BackgroundSettings { keepRunning: boolean; openAtLogin: boolean }
 
+export type MascotScreenAccess = "off" | "ask" | "read_only";
+export type MascotSide = "left" | "right";
+export interface MascotPrefs {
+  enabled: boolean;
+  autoOnMinimize: boolean;
+  alwaysOnTop: boolean;
+  screenAccess: MascotScreenAccess;
+  cameraGaze: boolean;
+  proactiveTips: boolean;
+  funActivities: boolean;
+  soundFx: boolean;
+  side: MascotSide;
+}
+
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
   if (!inDesktop()) return null;
   return invoke<T>(cmd, args);
@@ -662,6 +676,12 @@ export const ipc = {
   rulesSetNotes: (notes: string) => call<CustomRulesState>("rules_set_notes", { notes }),
   rulesPreflight: (mode: "interactive" | "background", kind: string, target: string, prompt = "") =>
     call<AutoReviewVerdict>("rules_preflight", { mode, kind, target, prompt }),
+  /** M69: Persistent Interactive Nexo Desktop Mascot. */
+  mascotPrefsGet: () => call<MascotPrefs>("mascot_prefs_get"),
+  mascotPrefsSet: (prefs: MascotPrefs) => call<MascotPrefs>("mascot_prefs_set", { prefs }),
+  mascotToggle: () => call<boolean>("mascot_toggle"),
+  mascotShow: () => call<boolean>("mascot_show"),
+  mascotHide: () => call<void>("mascot_hide"),
 };
 
 export const capabilityLabel: Record<Capability, string> = {

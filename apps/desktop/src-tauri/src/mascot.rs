@@ -1,0 +1,308 @@
+//! Persistent Interactive Nexo Desktop Mascot (M69): floats in the desktop
+//! corner when Nexonic AI is minimized or running in the background tray,
+//! carries Nexo's full brain, voice, memory, Custom Rules, and screen/browser
+//! context tools, and obeys user-configurable access boundaries.
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, State};
+
+use crate::AppState;
+
+pub const MASCOT_KEY: &str = "mascot.prefs";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MascotPrefs {
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    #[serde(default = "yes")]
+    pub auto_on_minimize: bool,
+    #[serde(default = "yes")]
+    pub always_on_top: bool,
+    #[serde(default = "default_screen_access")]
+    pub screen_access: String,
+    #[serde(default)]
+    pub camera_gaze: bool,
+    #[serde(default = "yes")]
+    pub proactive_tips: bool,
+    #[serde(default = "yes")]
+    pub fun_activities: bool,
+    #[serde(default = "yes")]
+    pub sound_fx: bool,
+    #[serde(default = "default_side")]
+    pub side: String,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn default_screen_access() -> String {
+    "ask".into()
+}
+
+fn default_side() -> String {
+    "right".into()
+}
+
+impl Default for MascotPrefs {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            auto_on_minimize: true,
+            always_on_top: true,
+            screen_access: default_screen_access(),
+            camera_gaze: false,
+            proactive_tips: true,
+            fun_activities: true,
+            sound_fx: true,
+            side: default_side(),
+        }
+    }
+}
+
+pub fn sanitize_prefs(mut p: MascotPrefs) -> MascotPrefs {
+    p.screen_access = match p.screen_access.as_str() {
+        "off" | "ask" | "read_only" => p.screen_access,
+        _ => default_screen_access(),
+    };
+    p.side = match p.side.as_str() {
+        "left" | "right" => p.side,
+        _ => default_side(),
+    };
+    p
+}
+
+pub fn load_prefs(state: &AppState) -> MascotPrefs {
+    state
+        .memory
+        .lock()
+        .ok()
+        .and_then(|m| m.get_value(MASCOT_KEY).ok().flatten())
+        .and_then(|raw| serde_json::from_str::<MascotPrefs>(&raw).ok())
+        .map(sanitize_prefs)
+        .unwrap_or_default()
+}
+
+#[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
+pub fn should_auto_pop(prefs: &MascotPrefs, backgrounded: bool) -> bool {
+    prefs.enabled && prefs.auto_on_minimize && backgrounded
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod desktop {
+    use super::*;
+    use tauri::{Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
+
+    pub const LABEL: &str = "mascot";
+    const WIN_W: f64 = 340.0;
+    const WIN_H: f64 = 450.0;
+
+    fn place_corner(win: &tauri::WebviewWindow, side: &str) {
+        let Ok(Some(mon)) = win.primary_monitor() else {
+            return;
+        };
+        let area = mon.work_area();
+        let scale = win.scale_factor().unwrap_or(1.0);
+        let w = (WIN_W * scale) as i32;
+        let h = (WIN_H * scale) as i32;
+        let pad = (18.0 * scale) as i32;
+        let x = if side == "left" {
+            area.position.x + pad
+        } else {
+            area.position.x + area.size.width as i32 - w - pad
+        };
+        let y = area.position.y + area.size.height as i32 - h - pad;
+        let _ = win.set_position(PhysicalPosition::new(x, y));
+    }
+
+    fn ensure_window(app: &AppHandle, prefs: &MascotPrefs) -> tauri::Result<tauri::WebviewWindow> {
+        if let Some(w) = app.get_webview_window(LABEL) {
+            let _ = w.set_always_on_top(prefs.always_on_top);
+            return Ok(w);
+        }
+        let w =
+            WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html?mascot=1".into()))
+                .title("Nexo Mascot")
+                .inner_size(WIN_W, WIN_H)
+                .min_inner_size(280.0, 360.0)
+                .decorations(false)
+                .always_on_top(prefs.always_on_top)
+                .visible_on_all_workspaces(true)
+                .skip_taskbar(true)
+                .resizable(false)
+                .visible(false)
+                .background_color(tauri::window::Color(9, 13, 24, 255))
+                .build()?;
+        place_corner(&w, &prefs.side);
+        Ok(w)
+    }
+
+    pub fn show(app: &AppHandle) -> Result<bool, String> {
+        let state = app.state::<AppState>();
+        let prefs = load_prefs(&state);
+        if !prefs.enabled {
+            return Ok(false);
+        }
+        let w = ensure_window(app, &prefs).map_err(|e| e.to_string())?;
+        place_corner(&w, &prefs.side);
+        w.show().map_err(|e| e.to_string())?;
+        let _ = app.emit("mascot-visibility", true);
+        Ok(true)
+    }
+
+    pub fn hide(app: &AppHandle) -> Result<(), String> {
+        if let Some(w) = app.get_webview_window(LABEL) {
+            w.hide().map_err(|e| e.to_string())?;
+        }
+        let _ = app.emit("mascot-visibility", false);
+        Ok(())
+    }
+
+    pub fn toggle(app: &AppHandle) -> Result<bool, String> {
+        let state = app.state::<AppState>();
+        let prefs = load_prefs(&state);
+        if let Some(w) = app.get_webview_window(LABEL) {
+            if w.is_visible().unwrap_or(false) {
+                w.hide().map_err(|e| e.to_string())?;
+                let _ = app.emit("mascot-visibility", false);
+                return Ok(false);
+            }
+        }
+        if !prefs.enabled {
+            return Ok(false);
+        }
+        show(app)
+    }
+
+    pub fn on_main_backgrounded(app: &AppHandle, backgrounded: bool) {
+        let state = app.state::<AppState>();
+        let prefs = load_prefs(&state);
+        if !prefs.enabled {
+            let _ = hide(app);
+            return;
+        }
+        if should_auto_pop(&prefs, backgrounded) {
+            let _ = show(app);
+        } else if !backgrounded && prefs.auto_on_minimize {
+            let _ = hide(app);
+        }
+    }
+
+    pub fn apply_prefs_to_window(app: &AppHandle, prefs: &MascotPrefs) {
+        if !prefs.enabled {
+            let _ = hide(app);
+            return;
+        }
+        if let Some(w) = app.get_webview_window(LABEL) {
+            let _ = w.set_always_on_top(prefs.always_on_top);
+            place_corner(&w, &prefs.side);
+        }
+    }
+}
+
+#[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
+pub fn on_main_backgrounded(app: &AppHandle, backgrounded: bool) {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    desktop::on_main_backgrounded(app, backgrounded);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let _ = (app, backgrounded);
+}
+
+#[tauri::command]
+pub fn mascot_prefs_get(state: State<'_, AppState>) -> MascotPrefs {
+    load_prefs(&state)
+}
+
+#[tauri::command]
+pub fn mascot_prefs_set(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    prefs: MascotPrefs,
+) -> Result<MascotPrefs, String> {
+    let clean = sanitize_prefs(prefs);
+    let json = serde_json::to_string(&clean).map_err(|e| e.to_string())?;
+    {
+        let mut m = state.memory.lock().map_err(|e| e.to_string())?;
+        m.put(MASCOT_KEY, &json).map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    desktop::apply_prefs_to_window(&app, &clean);
+    let _ = app.emit("mascot-prefs-changed", &clean);
+    Ok(clean)
+}
+
+#[tauri::command]
+pub fn mascot_toggle(app: AppHandle) -> Result<bool, String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        desktop::toggle(&app)
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+pub fn mascot_show(app: AppHandle) -> Result<bool, String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        desktop::show(&app)
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+pub fn mascot_hide(app: AppHandle) -> Result<(), String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        desktop::hide(&app)
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mascot_prefs_default_and_sanitize() {
+        let def = MascotPrefs::default();
+        assert!(def.enabled);
+        assert!(def.auto_on_minimize);
+        assert_eq!(def.screen_access, "ask");
+        assert!(!def.camera_gaze);
+        assert_eq!(def.side, "right");
+
+        let dirty = MascotPrefs {
+            screen_access: "invalid".into(),
+            side: "center".into(),
+            ..def.clone()
+        };
+        let clean = sanitize_prefs(dirty);
+        assert_eq!(clean.screen_access, "ask");
+        assert_eq!(clean.side, "right");
+    }
+
+    #[test]
+    fn should_auto_pop_respects_enabled_and_auto_on_minimize() {
+        let mut p = MascotPrefs::default();
+        assert!(should_auto_pop(&p, true));
+        assert!(!should_auto_pop(&p, false));
+        p.auto_on_minimize = false;
+        assert!(!should_auto_pop(&p, true));
+        p.auto_on_minimize = true;
+        p.enabled = false;
+        assert!(!should_auto_pop(&p, true));
+    }
+}

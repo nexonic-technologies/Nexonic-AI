@@ -231,13 +231,14 @@ pub fn tray(app: &AppHandle) -> tauri::Result<()> {
     use tauri::menu::{MenuBuilder, MenuItemBuilder};
     use tauri::tray::TrayIconBuilder;
     let open = MenuItemBuilder::with_id("open", "Open Nexonic AI").build(app)?;
+    let mascot_item = MenuItemBuilder::with_id("mascot", "Nexo Mascot").build(app)?;
     let ambient = MenuItemBuilder::with_id("ambient", "Ambient Assistant")
         .accelerator("Cmd+Shift+Space")
         .build(app)?;
     let updates = MenuItemBuilder::with_id("updates", "Check for Updates…").build(app)?;
     let quit = MenuItemBuilder::with_id("quit", "Quit Nexonic AI").build(app)?;
     let menu = MenuBuilder::new(app)
-        .items(&[&open, &ambient])
+        .items(&[&open, &mascot_item, &ambient])
         .separator()
         .item(&updates)
         .separator()
@@ -248,6 +249,9 @@ pub fn tray(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .on_menu_event(|app, e| match e.id().as_ref() {
             "open" => show_main(app),
+            "mascot" => {
+                let _ = crate::mascot::mascot_toggle(app.clone());
+            }
             "ambient" => {
                 let _ = crate::ambient::toggle(app);
             }

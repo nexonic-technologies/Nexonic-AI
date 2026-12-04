@@ -7,7 +7,8 @@ import type { PresenceState } from "@nexonic/design-system";
 import type { MotionLevel } from "@nexonic/design-system";
 import { Icon, type IconName } from "../components/Icon";
 import { describeStep } from "../components/ActionChip";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccountProfile, type AuthorityTier, type BackgroundSettings, type CustomRulesState, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MemorySummary, type MemoryView, type PermissionsView, type Personalization, type ProactiveState, type RuleTargetKind, type SkillsState, type SystemInfo, type VoiceStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccountProfile, type AuthorityTier, type BackgroundSettings, type CustomRulesState, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MascotPrefs, type MemorySummary, type MemoryView, type PermissionsView, type Personalization, type ProactiveState, type RuleTargetKind, type SkillsState, type SystemInfo, type VoiceStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
+import { DEFAULT_MASCOT_PREFS, loadMascotPrefs, saveMascotPrefs } from "../lib/mascot";
 import type { Turn } from "../lib/conversation";
 import type { VoicePrefs } from "../lib/voice";
 import { describe as describeRoutine, type Repeat, type Routine } from "../lib/routines";
@@ -1309,6 +1310,7 @@ function PrivacyScreen({ ctx }: { ctx: ScreenCtx }) {
           <p className="muted small">{hardening ? hardening.storageNote : "Hardening policies active (M43)."}</p>
         </Card>
         <CustomRulesCard ctx={ctx} />
+        <MascotControlsCard ctx={ctx} />
         <Card title="Your data" icon="memory" wide>
           <ul className="checks">
             <li><Icon name="check" size={14} />Memories are encrypted on this computer (XChaCha20-Poly1305); the key is in your system credential vault.</li>
@@ -1324,14 +1326,105 @@ function PrivacyScreen({ ctx }: { ctx: ScreenCtx }) {
   );
 }
 
+function MascotControlsCard({ ctx }: { ctx: ScreenCtx }) {
+  const [mp, setMp] = useState<MascotPrefs>(DEFAULT_MASCOT_PREFS);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    void loadMascotPrefs().then(setMp);
+  }, []);
+
+  const update = (patch: Partial<MascotPrefs>) => {
+    const next = { ...mp, ...patch };
+    setMp(next);
+    setSaving(true);
+    void saveMascotPrefs(next)
+      .then((saved) => setMp(saved))
+      .finally(() => setSaving(false));
+  };
+
+  const toggleMascotNow = () => {
+    if (inDesktop()) {
+      void ipc.mascotToggle();
+    } else {
+      window.dispatchEvent(new CustomEvent("nexo-mascot-toggle"));
+    }
+    ctx.log("spark", `Toggled interactive ${ai()} Mascot`);
+  };
+
+  return (
+    <Card
+      title={`${ai()} Desktop Mascot & Access Boundaries (M69)`}
+      icon="spark"
+      meta={<Tag kind={mp.enabled ? "live" : "partial"}>{mp.enabled ? "Active on minimize" : "Disabled"}</Tag>}
+      wide
+    >
+      <p className="muted small">
+        Keep an interactive {ai()} companion floating in the corner whenever Nexonic AI is minimized or running in the background tray. Decide exactly what screen, camera gaze, proactive tips, and fun activities {ai()} may use.
+      </p>
+      <ul className="switch-list">
+        <li>
+          <span>Enable interactive {ai()} Desktop Mascot</span>
+          <Toggle on={mp.enabled} disabled={saving} onChange={(v) => update({ enabled: v })} label={`Enable ${ai()} Mascot`} />
+        </li>
+        <li>
+          <span>Auto-activate when minimized or closed to tray</span>
+          <Toggle on={mp.autoOnMinimize} disabled={!mp.enabled} onChange={(v) => update({ autoOnMinimize: v })} label="Auto-activate on minimize" />
+        </li>
+        <li>
+          <span>Camera gaze reactivity (on-device centroid only, never saved)</span>
+          <Toggle on={mp.cameraGaze} disabled={!mp.enabled} onChange={(v) => update({ cameraGaze: v })} label="Camera gaze reactivity" />
+        </li>
+        <li>
+          <span>Proactive companion speech tips &amp; focus reminders</span>
+          <Toggle on={mp.proactiveTips} disabled={!mp.enabled} onChange={(v) => update({ proactiveTips: v })} label="Proactive tips" />
+        </li>
+        <li>
+          <span>Fun mini-activities (cookies, bubbles, jetpack, dance)</span>
+          <Toggle on={mp.funActivities} disabled={!mp.enabled} onChange={(v) => update({ funActivities: v })} label="Fun mini-activities" />
+        </li>
+        <li>
+          <span>Gentle chime sound effects</span>
+          <Toggle on={mp.soundFx} disabled={!mp.enabled} onChange={(v) => update({ soundFx: v })} label="Sound effects" />
+        </li>
+      </ul>
+      <div className="style-grid" style={{ marginTop: 10 }}>
+        <Seg
+          label="Screen & active window access"
+          value={mp.screenAccess}
+          onChange={(v) => update({ screenAccess: v })}
+          options={[["off", "Off"], ["ask", "Ask first"], ["read_only", "Read-only"]]}
+        />
+        <Seg
+          label="Corner position"
+          value={mp.side}
+          onChange={(v) => update({ side: v })}
+          options={[["left", "Bottom left"], ["right", "Bottom right"]]}
+        />
+      </div>
+      <div className="row-actions" style={{ marginTop: 10 }}>
+        <button type="button" className="primary-btn" onClick={toggleMascotNow}>
+          <Icon name="spark" size={14} /> Show interactive {ai()} Mascot
+        </button>
+      </div>
+    </Card>
+  );
+}
+
 function AmbientScreen({ ctx }: { ctx: ScreenCtx }) {
   const [shortcut, setShortcut] = useState<boolean | null>(null);
   useEffect(() => { void ipc.ambientShortcutOk().then(setShortcut).catch(() => setShortcut(false)); }, []);
   const mac = /Mac/i.test(navigator.platform || navigator.userAgent);
   const keys = mac ? ["⌘", "⇧", "Space"] : ["Ctrl", "Shift", "Space"];
   return (
-    <Page id="ambient" actions={<button className="primary-btn" disabled={!inDesktop()} onClick={() => void ipc.ambientToggle()}><Icon name="layers" size={14} />Show ambient window</button>}>
+    <Page id="ambient" actions={<>
+      <button className="secondary" onClick={() => inDesktop() ? void ipc.mascotToggle() : window.dispatchEvent(new CustomEvent("nexo-mascot-toggle"))}>
+        <Icon name="spark" size={14} />Show {ai()} Mascot
+      </button>
+      <button className="primary-btn" disabled={!inDesktop()} onClick={() => void ipc.ambientToggle()}><Icon name="layers" size={14} />Show ambient window</button>
+    </>}>
       <div className="page-grid">
+        <MascotControlsCard ctx={ctx} />
         <Card title={`${ai()} beside your work`} icon="layers" meta={<Tag kind={inDesktop() ? "live" : "partial"}>{inDesktop() ? "Active" : "Mac app"}</Tag>} wide>
           <p>A small floating window that stays above your other apps. Type or talk to {ai()} without leaving what you're doing.</p>
           <div className="kbd-row">{keys.map((k) => <kbd key={k}>{k}</kbd>)}<span className="muted">shows or hides it from any app · Esc hides it</span></div>

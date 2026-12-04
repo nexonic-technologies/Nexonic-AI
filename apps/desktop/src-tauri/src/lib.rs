@@ -18,6 +18,7 @@ mod keychain;
 mod learn;
 mod licensing;
 mod listen;
+mod mascot;
 mod personalize;
 mod proactive;
 mod recall;
@@ -847,6 +848,17 @@ pub fn run() {
                 {
                     api.prevent_close();
                     let _ = w.hide();
+                    mascot::on_main_backgrounded(w.app_handle(), true);
+                }
+                tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Moved(_) => {
+                    if w.is_minimized().unwrap_or(false) {
+                        mascot::on_main_backgrounded(w.app_handle(), true);
+                    }
+                }
+                tauri::WindowEvent::Focused(true) => {
+                    if !w.is_minimized().unwrap_or(false) && w.is_visible().unwrap_or(true) {
+                        mascot::on_main_backgrounded(w.app_handle(), false);
+                    }
                 }
                 // The floating window must not keep the app alive on its own.
                 tauri::WindowEvent::Destroyed => w.app_handle().exit(0),
@@ -942,6 +954,11 @@ pub fn run() {
             ambient::ambient_hide,
             ambient::ambient_open_main,
             ambient::ambient_shortcut_ok,
+            mascot::mascot_prefs_get,
+            mascot::mascot_prefs_set,
+            mascot::mascot_toggle,
+            mascot::mascot_show,
+            mascot::mascot_hide,
             background::background_settings,
             background::background_set,
             proactive::proactive_list,
