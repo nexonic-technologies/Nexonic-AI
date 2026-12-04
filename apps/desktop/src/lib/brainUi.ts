@@ -29,6 +29,17 @@ export function describeActiveBrain(status: BrainStatus | null): ActiveBrainSumm
       nextAction: ready ? "ready" : "download",
     };
   }
+  const rt = status.localRuntimes?.find((r) => r.id === status.active);
+  if (rt) {
+    const hasModel = rt.model.trim().length > 0;
+    return {
+      label: hasModel ? `${rt.name} · ${rt.model}` : `${rt.name} (localhost)`,
+      ready: hasModel,
+      privacyTag: "Offline · localhost",
+      visionTag: "Text only",
+      nextAction: hasModel ? "ready" : "download",
+    };
+  }
   const active = status.providers.find((p) => p.id === status.active);
   if (!active) {
     return {
@@ -58,6 +69,8 @@ export function buildFallbackChain(status: BrainStatus | null): string[] {
   if (!status) return [];
   const labelFor = (id: string) => {
     if (id === "local") return `${status.local.name} (offline)`;
+    const rt = status.localRuntimes?.find((r) => r.id === id);
+    if (rt) return `${rt.name}${rt.model ? ` · ${rt.model}` : ""} (localhost)`;
     return status.providers.find((p) => p.id === id)?.name ?? id;
   };
   const chain: string[] = [labelFor(status.active)];

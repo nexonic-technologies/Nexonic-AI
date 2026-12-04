@@ -21,6 +21,7 @@ pub mod embed;
 #[cfg(feature = "local")]
 pub mod local;
 pub mod openrouter;
+pub mod runtimes;
 
 // The OpenRouter catalogue router (free-only default, cooldown fallback, test completion).
 pub use openrouter::{
