@@ -258,16 +258,16 @@ pub async fn see_screen(app: AppHandle, state: State<'_, AppState>) -> Result<Se
     #[cfg(target_os = "windows")]
     {
         let _ = app;
-        return tauri::async_runtime::spawn_blocking(capture_windows_screen_blocking)
+        tauri::async_runtime::spawn_blocking(capture_windows_screen_blocking)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string())?
     }
     #[cfg(target_os = "linux")]
     {
         let _ = app;
-        return tauri::async_runtime::spawn_blocking(capture_linux_screen_blocking)
+        tauri::async_runtime::spawn_blocking(capture_linux_screen_blocking)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string())?
     }
     #[cfg(target_os = "macos")]
     {
