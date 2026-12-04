@@ -303,11 +303,28 @@ export interface ModelProgress {
   totalBytes: number;
 }
 
+export interface LocalRuntimeView {
+  id: string;
+  name: string;
+  baseUrl: string;
+  model: string;
+}
+
+export interface LocalRuntimeProbe {
+  id: string;
+  name: string;
+  baseUrl: string;
+  online: boolean;
+  models: string[];
+  error?: string;
+}
+
 export interface BrainStatus {
-  /** "local" or a provider id. */
+  /** "local", "ollama", "lmstudio", or a provider id. */
   active: string;
   ready: boolean;
   local: LocalBrain;
+  localRuntimes?: LocalRuntimeView[];
   providers: BrainProvider[];
   /** If the chosen brain fails, also try other connected cloud providers. */
   fallbackAny: boolean;
@@ -741,6 +758,9 @@ export const ipc = {
   testCompletion: (prompt: string) => call<CompletionResult>("test_completion", { prompt }),
   brainStatus: () => call<BrainStatus>("brain_status"),
   brainSetActive: (id: string) => call<BrainStatus>("brain_set_active", { id }),
+  brainProbeLocalEngines: () => call<LocalRuntimeProbe[]>("brain_probe_local_engines"),
+  brainSetLocalRuntime: (id: string, baseUrl: string, model: string, activate: boolean) =>
+    call<BrainStatus>("brain_set_local_runtime", { id, baseUrl, model, activate }),
   brainSetModel: (id: string, model: string) => call<BrainStatus>("brain_set_model", { id, model }),
   brainSaveKey: (id: string, key: string) => call<BrainStatus>("brain_save_key", { id, key }),
   brainClearKey: (id: string) => call<BrainStatus>("brain_clear_key", { id }),

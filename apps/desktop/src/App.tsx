@@ -27,6 +27,7 @@ import { buildFallbackChain, describeActiveBrain } from "./lib/brainUi";
 import { chipShort, isAppleOs, systemTooltip } from "./lib/systemChip";
 
 const MemoryReview = lazy(() => import("./components/MemoryReview").then((m) => ({ default: m.MemoryReview })));
+const LocalRuntimesPanel = lazy(() => import("./components/LocalRuntimesPanel").then((m) => ({ default: m.LocalRuntimesPanel })));
 const VoiceSettings = lazy(() => import("./components/VoiceSettings").then((m) => ({ default: m.VoiceSettings })));
 const ScreenView = lazy(() => import("./screens/Screens").then((m) => ({ default: m.ScreenView })));
 const NexoMascot = lazy(() => import("./components/NexoMascot").then((m) => ({ default: m.NexoMascot })));
@@ -1605,44 +1606,49 @@ function IntelligenceModal({
         </div>
 
         {scope !== "cloud" && (
-          <label className={`brain-card ${status?.active === "local" ? "on" : ""}`}>
-            <input type="radio" name="brain" aria-label={`Use on-device ${local?.name ?? "Qwen3.5 2B"}`} checked={status?.active === "local"} disabled={!status}
-              onChange={() => run(ipc.brainSetActive("local"))} />
-            <div>
-              <b>
-                On this computer · {local?.name ?? "Qwen3.5 2B"}
-                {local?.installed && local.supported && <span className="free-tag">Installed</span>}
-              </b>
-              <small>Offline and private: nothing leaves this computer. {local ? `${fmtGB(local.sizeBytes)} · ${local.licence}` : ""}{sys ? ` · ${formatBytes(sys.memoryBytes)} memory` : ""}</small>
-              <small className={local?.installed && local.supported ? "ok" : "warn"}>{localNote}</small>
-              {local?.memoryTier && (
-                <small className={local.recommendedLocal === false ? "warn" : "muted"}>
-                  {local.memoryTier}{local.memoryNote ? ` — ${local.memoryNote}` : ""}
-                </small>
-              )}
-              {status && local?.supported && !local.installed && (dl ? (
-                <div className="model-dl" role="progressbar" aria-label="Downloading the on-device model" aria-valuemin={0} aria-valuemax={100}
-                  aria-valuenow={dl.totalBytes ? Math.round((dl.doneBytes / dl.totalBytes) * 100) : 0}>
-                  <i style={{ width: `${dl.totalBytes ? Math.max(3, Math.round((dl.doneBytes / dl.totalBytes) * 100)) : 3}%` }} />
-                  <small>{dl.stage === "verifying" ? "Checking the download…" : `${fmtGB(dl.doneBytes)} of ${fmtGB(dl.totalBytes)}`}</small>
-                </div>
-              ) : (
-                <button type="button" className="primary-btn model-dl-btn" onClick={(e) => { e.preventDefault(); download(); }}>
-                  Download ({local ? fmtGB(local.sizeBytes) : "1.19 GB"})
-                </button>
-              ))}
-              {status && local?.installed && local.supported && (
-                <div className="brain-row">
-                  <button type="button" className="secondary" disabled={testing === "local"}
-                    onClick={(e) => { e.preventDefault(); verify("local"); }}>
-                    {testing === "local" ? "Checking…" : "Verify file"}
+          <>
+            <label className={`brain-card ${status?.active === "local" ? "on" : ""}`}>
+              <input type="radio" name="brain" aria-label={`Use on-device ${local?.name ?? "Qwen3.5 2B"}`} checked={status?.active === "local"} disabled={!status}
+                onChange={() => run(ipc.brainSetActive("local"))} />
+              <div>
+                <b>
+                  On this computer · {local?.name ?? "Qwen3.5 2B"}
+                  {local?.installed && local.supported && <span className="free-tag">Installed</span>}
+                </b>
+                <small>Offline and private: nothing leaves this computer. {local ? `${fmtGB(local.sizeBytes)} · ${local.licence}` : ""}{sys ? ` · ${formatBytes(sys.memoryBytes)} memory` : ""}</small>
+                <small className={local?.installed && local.supported ? "ok" : "warn"}>{localNote}</small>
+                {local?.memoryTier && (
+                  <small className={local.recommendedLocal === false ? "warn" : "muted"}>
+                    {local.memoryTier}{local.memoryNote ? ` — ${local.memoryNote}` : ""}
+                  </small>
+                )}
+                {status && local?.supported && !local.installed && (dl ? (
+                  <div className="model-dl" role="progressbar" aria-label="Downloading the on-device model" aria-valuemin={0} aria-valuemax={100}
+                    aria-valuenow={dl.totalBytes ? Math.round((dl.doneBytes / dl.totalBytes) * 100) : 0}>
+                    <i style={{ width: `${dl.totalBytes ? Math.max(3, Math.round((dl.doneBytes / dl.totalBytes) * 100)) : 3}%` }} />
+                    <small>{dl.stage === "verifying" ? "Checking the download…" : `${fmtGB(dl.doneBytes)} of ${fmtGB(dl.totalBytes)}`}</small>
+                  </div>
+                ) : (
+                  <button type="button" className="primary-btn model-dl-btn" onClick={(e) => { e.preventDefault(); download(); }}>
+                    Download ({local ? fmtGB(local.sizeBytes) : "1.19 GB"})
                   </button>
-                  {testNote.local && <small className={testNote.local.ok ? "ok" : "warn"}>{testNote.local.text}</small>}
-                </div>
-              )}
-              {local?.embeddings && <small className="ok">Memory recall by meaning: on this computer ({"multilingual-E5-small"})</small>}
-            </div>
-          </label>
+                ))}
+                {status && local?.installed && local.supported && (
+                  <div className="brain-row">
+                    <button type="button" className="secondary" disabled={testing === "local"}
+                      onClick={(e) => { e.preventDefault(); verify("local"); }}>
+                      {testing === "local" ? "Checking…" : "Verify file"}
+                    </button>
+                    {testNote.local && <small className={testNote.local.ok ? "ok" : "warn"}>{testNote.local.text}</small>}
+                  </div>
+                )}
+                {local?.embeddings && <small className="ok">Memory recall by meaning: on this computer ({"multilingual-E5-small"})</small>}
+              </div>
+            </label>
+            <Suspense fallback={null}>
+              <LocalRuntimesPanel status={status} onStatus={onStatus} />
+            </Suspense>
+          </>
         )}
 
         {scope !== "local" && (

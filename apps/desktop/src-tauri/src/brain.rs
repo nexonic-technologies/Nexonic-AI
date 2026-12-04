@@ -9,8 +9,13 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use nexonic_model_router::{
-    accepts_images, cloud, provider, GenOptions, Message, ModelPreset, Role, RouterError, StopFlag,
-    BUNDLED_MODEL, EMBED_MODEL, PROVIDERS,
+    accepts_images, cloud, provider,
+    runtimes::{
+        chat_local_runtime, probe_local_runtime, validate_loopback_base_url, LocalRuntimeKind,
+        LocalRuntimeProbe,
+    },
+    GenOptions, Message, ModelPreset, Role, RouterError, StopFlag, BUNDLED_MODEL, EMBED_MODEL,
+    PROVIDERS,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
@@ -294,12 +299,34 @@ pub struct ProviderView {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LocalRuntimeView {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub base_url: String,
+    pub model: String,
+}
+
+fn runtime_url_for(state: &AppState, kind: LocalRuntimeKind) -> String {
+    kv(state, &format!("brain.runtime_url.{}", kind.id()))
+        .and_then(|u| validate_loopback_base_url(&u).ok())
+        .unwrap_or_else(|| kind.default_base_url().to_string())
+}
+
+fn runtime_model_for(state: &AppState, kind: LocalRuntimeKind) -> String {
+    kv(state, &format!("brain.runtime_model.{}", kind.id()))
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BrainStatus {
-    /// "local" or a provider id.
+    /// "local", "ollama", "lmstudio", or a provider id.
     pub active: String,
     /// The active brain can answer right now.
     pub ready: bool,
     pub local: LocalStatus,
+    pub local_runtimes: Vec<LocalRuntimeView>,
     pub providers: Vec<ProviderView>,
     /// If the chosen brain fails, also try other connected cloud providers
     /// (the on-device brain is always tried first).
@@ -353,9 +380,20 @@ pub(crate) fn status(app: &AppHandle, state: &AppState, brain: &BrainState) -> B
     let pictures = sees_pictures(state, &active);
     let ready = if active == LOCAL {
         installed && supported
+    } else if let Some(rt) = LocalRuntimeKind::from_id(&active) {
+        !runtime_model_for(state, rt).trim().is_empty()
     } else {
         providers.iter().any(|p| p.id == active && p.has_key)
     };
+    let local_runtimes = [LocalRuntimeKind::Ollama, LocalRuntimeKind::LmStudio]
+        .into_iter()
+        .map(|rt| LocalRuntimeView {
+            id: rt.id(),
+            name: rt.name(),
+            base_url: runtime_url_for(state, rt),
+            model: runtime_model_for(state, rt),
+        })
+        .collect();
     let openrouter_allow_paid = state
         .router
         .lock()
@@ -378,6 +416,7 @@ pub(crate) fn status(app: &AppHandle, state: &AppState, brain: &BrainState) -> B
             recommended_local: tier.recommended_local,
             memory_note: tier.note,
         },
+        local_runtimes,
         providers,
         fallback_any: fallback_any(state),
         pictures,
@@ -420,10 +459,58 @@ pub fn brain_set_active(
     brain: State<'_, BrainState>,
     id: String,
 ) -> Result<BrainStatus, String> {
-    if id != LOCAL && provider(&id).is_none() {
+    if id != LOCAL && LocalRuntimeKind::from_id(&id).is_none() && provider(&id).is_none() {
         return Err(format!("unknown brain: {id}"));
     }
     set_kv(&state, ACTIVE_KEY, &id)?;
+    Ok(status(&app, &state, &brain))
+}
+
+#[tauri::command]
+pub async fn brain_probe_local_engines(app: AppHandle) -> Result<Vec<LocalRuntimeProbe>, String> {
+    let state = app.state::<AppState>();
+    let ollama_url = runtime_url_for(&state, LocalRuntimeKind::Ollama);
+    let lm_url = runtime_url_for(&state, LocalRuntimeKind::LmStudio);
+    tauri::async_runtime::spawn_blocking(move || {
+        vec![
+            probe_local_runtime(LocalRuntimeKind::Ollama, Some(&ollama_url)),
+            probe_local_runtime(LocalRuntimeKind::LmStudio, Some(&lm_url)),
+        ]
+    })
+    .await
+    .map_err(|e| format!("local runtime scan failed: {e}"))
+}
+
+#[tauri::command]
+pub fn brain_set_local_runtime(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    brain: State<'_, BrainState>,
+    id: String,
+    base_url: String,
+    model: String,
+    activate: bool,
+) -> Result<BrainStatus, String> {
+    let kind = LocalRuntimeKind::from_id(&id)
+        .ok_or_else(|| format!("unknown local runtime engine: {id}"))?;
+    let clean_url = validate_loopback_base_url(&base_url)?;
+    let clean_model = model.trim();
+    if clean_model.len() > 200 || clean_model.contains(char::is_whitespace) {
+        return Err("Model identifier must not contain spaces.".into());
+    }
+    set_kv(
+        &state,
+        &format!("brain.runtime_url.{}", kind.id()),
+        &clean_url,
+    )?;
+    set_kv(
+        &state,
+        &format!("brain.runtime_model.{}", kind.id()),
+        clean_model,
+    )?;
+    if activate && !clean_model.is_empty() {
+        set_kv(&state, ACTIVE_KEY, kind.id())?;
+    }
     Ok(status(&app, &state, &brain))
 }
 
@@ -495,6 +582,46 @@ fn test_provider_blocking(app: &AppHandle, id: &str) -> Result<String, String> {
         return Ok(format!(
             "{} verified on this computer (ready offline).",
             BUNDLED_MODEL.name
+        ));
+    }
+
+    if let Some(rt) = LocalRuntimeKind::from_id(id) {
+        let state = app.state::<AppState>();
+        let base = runtime_url_for(&state, rt);
+        let probe = probe_local_runtime(rt, Some(&base));
+        if !probe.online {
+            return Err(probe
+                .error
+                .unwrap_or_else(|| format!("{} is not running on {base}.", rt.name())));
+        }
+        let mut model = runtime_model_for(&state, rt);
+        if model.is_empty() {
+            if let Some(first) = probe.models.first() {
+                model = first.clone();
+            } else {
+                return Err(format!(
+                    "{} is running at {base}, but no model is loaded/pulled yet.",
+                    rt.name()
+                ));
+            }
+        }
+        let prompt = [
+            Message::new(Role::System, "Reply concisely."),
+            Message::new(Role::User, "Reply with OK."),
+        ];
+        let stop = StopFlag::default();
+        let opts = GenOptions {
+            max_tokens: 24,
+            temperature: 0.0,
+        };
+        let mut noop = |_: &str| {};
+        let reply = chat_local_runtime(rt, &base, &model, &prompt, opts, &stop, &mut noop)
+            .map_err(|e| e.to_string())?;
+        return Ok(format!(
+            "{} ({}) answered: {}",
+            rt.name(),
+            model,
+            reply.trim()
         ));
     }
 
@@ -887,6 +1014,27 @@ fn try_brain(
             send,
         )?);
     }
+    if let Some(rt) = LocalRuntimeKind::from_id(id) {
+        let name = crate::personalize::assistant_name(state);
+        let messages = without_pictures(build_messages_as(agent, &name, history, 16_000, section)?);
+        let base = runtime_url_for(state, rt);
+        let model = runtime_model_for(state, rt);
+        let _ = on_event.send(ReplyEvent::Start {
+            brain: format!("{model} · {} (localhost)", rt.name()),
+            remembered,
+            note,
+        });
+        return Ok(chat_local_runtime(
+            rt,
+            &base,
+            &model,
+            &messages,
+            opts,
+            &brain.stop,
+            send,
+        )?);
+    }
+
     let p = provider(id).ok_or_else(|| format!("unknown provider: {id}"))?;
     let key = keychain::load_provider_key(p.id)?
         .ok_or_else(|| RouterError::MissingKey(p.name.to_string()).to_string())?;

@@ -921,6 +921,8 @@ pub fn run() {
             test_completion,
             brain::brain_status,
             brain::brain_set_active,
+            brain::brain_probe_local_engines,
+            brain::brain_set_local_runtime,
             brain::brain_set_model,
             brain::brain_save_key,
             brain::brain_clear_key,
