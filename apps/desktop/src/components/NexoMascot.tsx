@@ -1,11 +1,12 @@
-/** Persistent Interactive Nexo Desktop Mascot (M69).
- *  Matches nexonictechnologies.com's glossy indigo Nexo companion while connecting
- *  directly to Nexo's full on-device/cloud brain, voice, memory, Custom Rules, and
- *  user-configured screen/camera boundaries. */
+/** Persistent Interactive 3D Nexo Desktop Mascot (M69+).
+ *  Renders the glossy 3D Three.js Nexo robot matching nexonictechnologies.com,
+ *  supports free dragging & throwing anywhere on screen, rich right-click context menu,
+ *  full brain/voice/Custom Rules drawer, optional local camera gaze, and fun mini-activities. */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { ActionChip } from "./ActionChip";
+import { NexoRobot3D } from "./NexoRobot3D";
 import { ai } from "../lib/assistant";
 import { useConversation } from "../lib/conversation";
 import { inDesktop, ipc, type BrainStatus, type MascotPrefs, type PermissionsView } from "../lib/ipc";
@@ -15,6 +16,7 @@ import {
   MASCOT_TIPS,
   computeGaze,
   loadMascotPrefs,
+  saveMascotPrefs,
   type MascotActivity,
   type MascotFace,
   type MascotZone,
@@ -26,11 +28,8 @@ import { DEFAULT_VOICE_PREFS, useSpeaker, withDefaults, type VoicePrefs } from "
 import "../styles/mascot.css";
 
 interface Props {
-  /** True when running inside its own Tauri ?mascot=1 floating corner window. */
   standalone?: boolean;
-  /** Optional callback to hide/close preview in the main browser view. */
   onClosePreview?: () => void;
-  /** Opens a specific section when in browser/preview mode (e.g. "privacy" or "ambient"). */
   onNavigate?: (screen: "privacy" | "ambient") => void;
 }
 
@@ -58,7 +57,24 @@ function playTone(freq: number, enabled: boolean) {
     osc.start();
     osc.stop(ctx.currentTime + 0.15);
     osc.onended = () => void ctx.close();
-  } catch { /* ignore audio policy errors */ }
+  } catch { /* ignore */ }
+}
+
+function defaultPosition(side: "left" | "right"): { x: number; y: number } {
+  if (typeof window === "undefined") return { x: 40, y: 40 };
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const x = side === "left" ? 16 : Math.max(16, w - 332);
+  const y = h <= 920 ? Math.max(72, h - 415) : Math.max(72, h - 355);
+  return { x, y };
+}
+
+function clampPos(x: number, y: number): { x: number; y: number } {
+  if (typeof window === "undefined") return { x, y };
+  return {
+    x: Math.max(8, Math.min(window.innerWidth - 328, x)),
+    y: Math.max(56, Math.min(window.innerHeight - 255, y)),
+  };
 }
 
 export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: Props) {
@@ -66,6 +82,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
   const [brain, setBrain] = useState<BrainStatus | null>(null);
   const [perms, setPerms] = useState<PermissionsView | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
   const [draft, setDraft] = useState("");
   const [say, setSay] = useState<{ kind: string; text: string } | null>(() => ({
     kind: ai(),
@@ -74,18 +91,37 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
   const [face, setFace] = useState<MascotFace>("happy");
   const [activity, setActivity] = useState<MascotActivity>("idle");
   const [popWord, setPopWord] = useState<string | null>(null);
-  const [squish, setSquish] = useState(false);
-  const [blinking, setBlinking] = useState(false);
+  const [tapPulse, setTapPulse] = useState(0);
   const [gaze, setGaze] = useState({ ex: 0, ey: 0, tilt: 0 });
   const [fx, setFx] = useState<FloatingFx[]>([]);
+  const [roaming, setRoaming] = usePersisted<boolean>("mascot-roam", true);
+  const [savedPos, setSavedPos] = usePersisted<{ x: number; y: number } | null>("mascot-xy", null);
+  const [pos, setPos] = useState<{ x: number; y: number }>(() => savedPos ? clampPos(savedPos.x, savedPos.y) : defaultPosition("right"));
+  const [dragging, setDragging] = useState(false);
+  const [velocity, setVelocity] = useState({ vx: 0, vy: 0 });
 
-  const svgRef = useRef<SVGSVGElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const dragState = useRef<{
+    sx: number;
+    sy: number;
+    ox: number;
+    oy: number;
+    lx: number;
+    ly: number;
+    lt: number;
+    vx: number;
+    vy: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressClick = useRef(false);
   const clickStreak = useRef(0);
   const cookieStreak = useRef(0);
+  const petStreak = useRef({ count: 0, lastX: 0, lastDir: 0 });
   const fxId = useRef(1);
   const tipIdx = useRef(0);
   const faceTimer = useRef<number | null>(null);
   const actTimer = useRef<number | null>(null);
+  const idleSince = useRef(Date.now());
 
   const [storedVoice] = usePersisted<VoicePrefs>("voice", DEFAULT_VOICE_PREFS);
   const prefsVoice = withDefaults(storedVoice);
@@ -102,9 +138,11 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     onLevel: () => undefined,
   });
 
-  // Sync mascot prefs, brain & permissions
   useEffect(() => {
-    void loadMascotPrefs().then(setPrefs);
+    void loadMascotPrefs().then((p) => {
+      setPrefs(p);
+      if (!savedPos) setPos(defaultPosition(p.side));
+    });
     void ipc.brainStatus().then(setBrain).catch(() => undefined);
     void ipc.permissions().then(setPerms).catch(() => undefined);
     const onWeb = (e: Event) => {
@@ -123,50 +161,85 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
       window.removeEventListener("nexo-mascot-prefs", onWeb);
       stop?.();
     };
-  }, []);
+  }, [savedPos]);
 
-  // Natural blinking loop (every 2.4 - 5s)
+  // Keep mascot within viewport on window resize
   useEffect(() => {
-    let alive = true;
-    let id = 0;
-    const schedule = () => {
-      id = window.setTimeout(() => {
-        if (!alive) return;
-        setBlinking(true);
-        window.setTimeout(() => alive && setBlinking(false), 120);
-        schedule();
-      }, 2400 + Math.random() * 2600);
-    };
-    schedule();
-    return () => {
-      alive = false;
-      window.clearTimeout(id);
-    };
-  }, []);
+    if (standalone) return;
+    const onResize = () => setPos((p) => clampPos(p.x, p.y));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [standalone]);
 
-  // Sync expression with real brain/voice state
+  // Dismiss context menu on outside click or Escape
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const close = () => setCtxMenu(null);
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [ctxMenu]);
+
+  // Sync face with active conversation/voice
   useEffect(() => {
     if (convo.speaking) setFace("speaking");
     else if (convo.waiting || convo.busy) setFace("thinking");
     else if (listening.phase === "listening") setFace("listening");
     else if (activity === "sulk") setFace("shy");
-    else if (activity === "idle") setFace("normal");
+    else if (activity === "idle" && Date.now() - idleSince.current > 30000) setFace("sleep");
   }, [convo.speaking, convo.waiting, convo.busy, listening.phase, activity]);
 
-  // Pointer gaze tracking
+  // Pointer gaze tracking + petting detection
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
+      idleSince.current = Date.now();
       if (prefs.cameraGaze) return;
-      const el = svgRef.current;
+      const el = stageRef.current;
       if (!el) return;
       const r = el.getBoundingClientRect();
       const cx = r.left + r.width / 2;
       const cy = r.top + r.height * 0.42;
       setGaze(computeGaze(e.clientX - cx, e.clientY - cy));
+
+      // Petting check (cursor moving back and forth across Nexo 5x)
+      if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+        const dx = e.clientX - petStreak.current.lastX;
+        const dir = dx > 6 ? 1 : dx < -6 ? -1 : 0;
+        if (dir !== 0 && dir !== petStreak.current.lastDir) {
+          petStreak.current.lastDir = dir;
+          petStreak.current.count += 1;
+          if (petStreak.current.count >= 5) {
+            petStreak.current.count = 0;
+            flashFace("love", 2200);
+            spawnParticles("heart", 5);
+            playTone(740, prefs.soundFx);
+            setSay({ kind: ai(), text: "Aww, thank you! Always happy to help." });
+          }
+        }
+        petStreak.current.lastX = e.clientX;
+      }
     };
     window.addEventListener("pointermove", onMove, { passive: true });
     return () => window.removeEventListener("pointermove", onMove);
-  }, [prefs.cameraGaze]);
+  });
+
+  // Gentle autonomous roaming / idle wake-up when unlocked
+  useEffect(() => {
+    if (standalone || !roaming || dragging || drawerOpen || ctxMenu) return;
+    const id = window.setInterval(() => {
+      if (Math.random() < 0.45 && activity === "idle") {
+        setGaze(computeGaze((Math.random() - 0.5) * 320, (Math.random() - 0.5) * 180));
+      }
+      if (Date.now() - idleSince.current > 30000) {
+        setFace("sleep");
+      }
+    }, 5500);
+    return () => window.clearInterval(id);
+  }, [standalone, roaming, dragging, drawerOpen, ctxMenu, activity]);
 
   // Opt-in local-only camera luminance centroid gaze tracking
   useEffect(() => {
@@ -205,14 +278,12 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
               const luma = data[idx]! * 0.3 + data[idx + 1]! * 0.59 + data[idx + 2]! * 0.11;
               if (luma > 85) {
                 sumW += luma;
-                wx += (16 - x) * luma; // mirror user-facing webcam
+                wx += (16 - x) * luma;
                 wy += (y - 12) * luma;
               }
             }
           }
-          if (sumW > 0) {
-            setGaze(computeGaze((wx / sumW) * 24, (wy / sumW) * 22));
-          }
+          if (sumW > 0) setGaze(computeGaze((wx / sumW) * 24, (wy / sumW) * 22));
         }, 180);
       })
       .catch(() => {
@@ -236,8 +307,8 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     const items: FloatingFx[] = Array.from({ length: count }, () => ({
       id: fxId.current++,
       kind,
-      x: 10 + Math.random() * 90,
-      y: 20 + Math.random() * 60,
+      x: 10 + Math.random() * 110,
+      y: 25 + Math.random() * 80,
       size: kind === "bubble" ? 14 + Math.random() * 14 : 10,
     }));
     setFx((prev) => [...prev.slice(-14), ...items]);
@@ -247,16 +318,99 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     }, 3600);
   }, []);
 
-  const handleZoneClick = (zone: MascotZone) => {
+  // Free drag-and-throw anywhere across screen
+  const handlePointerDownDrag = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    setCtxMenu(null);
+    idleSince.current = Date.now();
+    if (standalone && inDesktop()) {
+      void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().startDragging()).catch(() => undefined);
+      return;
+    }
+    const now = performance.now();
+    dragState.current = {
+      sx: e.clientX,
+      sy: e.clientY,
+      ox: pos.x,
+      oy: pos.y,
+      lx: e.clientX,
+      ly: e.clientY,
+      lt: now,
+      vx: 0,
+      vy: 0,
+      moved: false,
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      const st = dragState.current;
+      if (!st) return;
+      const dx = ev.clientX - st.sx;
+      const dy = ev.clientY - st.sy;
+      if (!st.moved && Math.hypot(dx, dy) < 5) return;
+      st.moved = true;
+      setDragging(true);
+      const t = performance.now();
+      const dt = Math.max(0.008, (t - st.lt) / 1000);
+      const vx = (ev.clientX - st.lx) / dt;
+      const vy = (ev.clientY - st.ly) / dt;
+      st.vx = st.vx * 0.55 + vx * 0.45;
+      st.vy = st.vy * 0.55 + vy * 0.45;
+      st.lx = ev.clientX;
+      st.ly = ev.clientY;
+      st.lt = t;
+      setVelocity({ vx: st.vx, vy: st.vy });
+      setPos(clampPos(st.ox + dx, st.oy + dy));
+    };
+
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      const st = dragState.current;
+      dragState.current = null;
+      if (!st || !st.moved) {
+        setDragging(false);
+        return;
+      }
+      suppressClick.current = true;
+      window.setTimeout(() => { suppressClick.current = false; }, 60);
+      setDragging(false);
+
+      // Smooth throw momentum & edge settle
+      let cvx = Math.max(-900, Math.min(900, st.vx * 0.35));
+      let cvy = Math.max(-900, Math.min(900, st.vy * 0.35));
+      const speed = Math.hypot(st.vx, st.vy);
+      if (speed > 1100) {
+        flashFace("dizzy", 1800);
+        setPopWord("WHEEE!");
+        window.setTimeout(() => setPopWord(null), 950);
+      }
+      setPos((cur) => {
+        let nx = cur.x + cvx * 0.14;
+        let ny = cur.y + cvy * 0.14;
+        const clamped = clampPos(nx, ny);
+        if (nx !== clamped.x) cvx *= -0.4;
+        if (ny !== clamped.y) cvy *= -0.4;
+        setSavedPos(clamped);
+        return clamped;
+      });
+      setVelocity({ vx: 0, vy: 0 });
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
+  const handleZoneTap = (zone: MascotZone) => {
+    if (suppressClick.current) return;
+    idleSince.current = Date.now();
     clickStreak.current += 1;
-    setSquish(true);
-    window.setTimeout(() => setSquish(false), 180);
+    setTapPulse((n) => n + 1);
 
     if (clickStreak.current >= 6) {
       clickStreak.current = 0;
       setActivity("sulk");
       setPopWord("HMPH!");
-      setSay({ kind: ai(), text: "Too many pokes! Turning away for a moment…" });
+      setSay({ kind: ai(), text: "Too many pokes! Catching my breath for a moment…" });
       playTone(280, prefs.soundFx);
       window.setTimeout(() => {
         setActivity("idle");
@@ -276,6 +430,8 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
   };
 
   const runActivity = (kind: "cookie" | "bubbles" | "dance" | "ride" | "tip") => {
+    setCtxMenu(null);
+    idleSince.current = Date.now();
     if (!prefs.funActivities && kind !== "tip") {
       setSay({ kind: ai(), text: "Fun activities are paused in Mascot Preferences." });
       return;
@@ -294,22 +450,22 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
         setSay({ kind: "Treat", text: "Crunch! Thank you — ready whenever you need help." });
       }
     } else if (kind === "bubbles") {
-      spawnParticles("bubble", 7);
+      spawnParticles("bubble", 8);
       playTone(760, prefs.soundFx);
       flashFace("wink", 1600);
       setSay({ kind: "Fun", text: "Tap the bubbles to pop them!" });
     } else if (kind === "dance") {
       setActivity("dance");
-      spawnParticles("note", 4);
+      spawnParticles("note", 5);
       playTone(580, prefs.soundFx);
       flashFace("love", 2600);
       actTimer.current = window.setTimeout(() => setActivity("idle"), 2800);
     } else if (kind === "ride") {
       setActivity("ride");
       playTone(420, prefs.soundFx);
-      flashFace("wink", 2400);
+      flashFace("wink", 2600);
       setSay({ kind: "Jetpack", text: "Thrusters engaged — flying across your workspace!" });
-      actTimer.current = window.setTimeout(() => setActivity("idle"), 2600);
+      actTimer.current = window.setTimeout(() => setActivity("idle"), 2800);
     } else {
       const tip = MASCOT_TIPS[tipIdx.current % MASCOT_TIPS.length]!;
       tipIdx.current += 1;
@@ -336,10 +492,11 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
   };
 
   const askAboutScreen = async () => {
+    setCtxMenu(null);
     if (prefs.screenAccess === "off") {
       setSay({
         kind: "Access",
-        text: "Screen access for Mascot is currently Off. Enable Ask or Read-only in Privacy or Mascot Settings.",
+        text: "Screen access for Mascot is Off. Enable Ask first or Read-only in Privacy.",
       });
       return;
     }
@@ -367,391 +524,240 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     });
   };
 
-  const shellClass = standalone
-    ? `mascot-shell mascot-shell--${prefs.side}`
-    : `mascot-float ${prefs.side === "left" ? "mascot-float--left" : ""}`;
+  const toggleSound = () => {
+    setCtxMenu(null);
+    const next = { ...prefs, soundFx: !prefs.soundFx };
+    setPrefs(next);
+    void saveMascotPrefs(next);
+  };
 
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const x = typeof window !== "undefined" ? Math.min(window.innerWidth - 228, Math.max(8, e.clientX)) : e.clientX;
+    const y = typeof window !== "undefined" ? Math.min(window.innerHeight - 405, Math.max(12, e.clientY)) : e.clientY;
+    setCtxMenu({ x, y });
+  };
+
+  const shellClass = standalone ? `mascot-shell mascot-shell--${prefs.side}` : "mascot-float";
+  const style = standalone ? undefined : { left: `${pos.x}px`, top: `${pos.y}px` };
   const visorBusy = face === "thinking" || face === "speaking" || face === "listening";
   const lastReply = [...convo.turns].reverse().find((t) => t.who !== "You" && (t.text || t.error));
 
   return (
-    <aside className={shellClass} aria-label={`${ai()} Desktop Mascot`}>
-      {standalone && (
-        <div className="mascot-topbar" data-tauri-drag-region>
-          <span className="mascot-status-pill" data-tauri-drag-region>
-            <span className={`mascot-status-dot ${visorBusy ? "busy" : prefs.cameraGaze ? "gaze" : ""}`} />
-            {ai()} · {prefs.cameraGaze ? "Camera gaze" : prefs.screenAccess === "read_only" ? "Read-only" : "Companion"}
-          </span>
-          <span className="mascot-win-btns">
-            <button
-              type="button"
-              className="mascot-icon-btn"
-              title="Open Nexonic AI"
-              aria-label="Open Nexonic AI"
-              onClick={() => void ipc.ambientOpenMain()}
-            >
-              <Icon name="external" size={13} />
-            </button>
-            <button
-              type="button"
-              className="mascot-icon-btn"
-              title="Hide mascot"
-              aria-label="Hide mascot"
-              onClick={() => void ipc.mascotHide()}
-            >
-              <Icon name="x" size={13} />
-            </button>
-          </span>
-        </div>
-      )}
-
-      {!drawerOpen && (say || lastReply?.streaming) && (
-        <div className="nexo-say" role="status">
-          <span className="nexo-say-k">{lastReply?.streaming ? `${ai()} thinking…` : say?.kind ?? ai()}</span>
-          <button
-            type="button"
-            className="nexo-say-close"
-            aria-label="Dismiss speech"
-            onClick={() => setSay(null)}
-          >
-            ×
-          </button>
-          <div>{lastReply?.streaming ? (lastReply.text || "Thinking…") : say?.text}</div>
-        </div>
-      )}
-
-      {drawerOpen && (
-        <div className="nexo-drawer" role="dialog" aria-label={`Ask ${ai()}`}>
-          <div className="nexo-drawer-head">
-            <span>{ai()} · Quick Companion</span>
+    <>
+      <aside className={shellClass} style={style} aria-label={`${ai()} 3D Desktop Mascot`}>
+        {standalone && (
+          <div className="mascot-topbar" data-tauri-drag-region>
+            <span className="mascot-status-pill" data-tauri-drag-region>
+              <span className={`mascot-status-dot ${visorBusy ? "busy" : prefs.cameraGaze ? "gaze" : ""}`} />
+              {ai()} · {prefs.cameraGaze ? "Camera gaze" : "3D Companion"}
+            </span>
             <span className="mascot-win-btns">
-              {!standalone && onNavigate && (
-                <button
-                  type="button"
-                  className="mascot-icon-btn"
-                  title="Mascot access settings"
-                  aria-label="Mascot access settings"
-                  onClick={() => onNavigate("privacy")}
-                >
-                  <Icon name="shield" size={13} />
-                </button>
-              )}
-              <button
-                type="button"
-                className="mascot-icon-btn"
-                title="Close chat drawer"
-                aria-label="Close chat drawer"
-                onClick={() => setDrawerOpen(false)}
-              >
+              <button type="button" className="mascot-icon-btn" title="Open Nexonic AI" aria-label="Open Nexonic AI" onClick={() => void ipc.ambientOpenMain()}>
+                <Icon name="external" size={13} />
+              </button>
+              <button type="button" className="mascot-icon-btn" title="Hide mascot" aria-label="Hide mascot" onClick={() => void ipc.mascotHide()}>
                 <Icon name="x" size={13} />
               </button>
             </span>
           </div>
+        )}
 
-          <ul className="nexo-drawer-chat" aria-live="polite">
-            {convo.turns.length === 0 && (
-              <li className="nexo-drawer-turn">
-                <b>{ai()}</b>
-                <p>Ask anything, share your active screen, or use my voice &amp; fun dock below.</p>
-              </li>
-            )}
-            {convo.turns.slice(-6).map((t) => (
-              <li key={t.id} className={`nexo-drawer-turn ${t.who === "You" ? "you" : ""}`}>
-                <b>{t.who}</b>
-                <p>{t.text || (t.streaming ? "Thinking…" : t.error || "")}</p>
-                {t.action && t.who !== "You" && (
-                  <ActionChip who={t.who} action={t.action} onSettle={(a) => convo.settle(t.id, a)} />
+        {!drawerOpen && (say || lastReply?.streaming) && (
+          <div className="nexo-say" role="status">
+            <span className="nexo-say-k">{lastReply?.streaming ? `${ai()} thinking…` : say?.kind ?? ai()}</span>
+            <button type="button" className="nexo-say-close" aria-label="Dismiss speech" onClick={() => setSay(null)}>×</button>
+            <div>{lastReply?.streaming ? (lastReply.text || "Thinking…") : say?.text}</div>
+          </div>
+        )}
+
+        {drawerOpen && (
+          <div className="nexo-drawer" role="dialog" aria-label={`Ask ${ai()}`}>
+            <div className="nexo-drawer-head">
+              <span>{ai()} · 3D Companion</span>
+              <span className="mascot-win-btns">
+                {!standalone && onNavigate && (
+                  <button type="button" className="mascot-icon-btn" title="Mascot access settings" aria-label="Mascot access settings" onClick={() => onNavigate("privacy")}>
+                    <Icon name="shield" size={13} />
+                  </button>
                 )}
-              </li>
-            ))}
-          </ul>
-
-          <div className="nexo-drawer-foot">
-            <div className="nexo-quick-pills">
-              <button
-                type="button"
-                className="nexo-qpill"
-                disabled={prefs.screenAccess === "off"}
-                onClick={() => void askAboutScreen()}
-              >
-                Explain Screen ({prefs.screenAccess})
-              </button>
-              <button
-                type="button"
-                className="nexo-qpill"
-                onClick={() => void listening[listening.phase === "listening" ? "stop" : "start"]()}
-              >
-                {listening.phase === "listening" ? "Stop Mic" : "Voice"}
-              </button>
-              {convo.turns.length > 0 && (
-                <button type="button" className="nexo-qpill" onClick={convo.clear}>
-                  Clear
+                <button type="button" className="mascot-icon-btn" title="Close chat drawer" aria-label="Close chat drawer" onClick={() => setDrawerOpen(false)}>
+                  <Icon name="x" size={13} />
                 </button>
+              </span>
+            </div>
+            <ul className="nexo-drawer-chat" aria-live="polite">
+              {convo.turns.length === 0 && (
+                <li className="nexo-drawer-turn">
+                  <b>{ai()}</b>
+                  <p>Drag me anywhere on your screen, right-click for quick actions, or ask me anything!</p>
+                </li>
+              )}
+              {convo.turns.slice(-6).map((t) => (
+                <li key={t.id} className={`nexo-drawer-turn ${t.who === "You" ? "you" : ""}`}>
+                  <b>{t.who}</b>
+                  <p>{t.text || (t.streaming ? "Thinking…" : t.error || "")}</p>
+                  {t.action && t.who !== "You" && (
+                    <ActionChip who={t.who} action={t.action} onSettle={(a) => convo.settle(t.id, a)} />
+                  )}
+                </li>
+              ))}
+            </ul>
+            <div className="nexo-drawer-foot">
+              <div className="nexo-quick-pills">
+                <button type="button" className="nexo-qpill" disabled={prefs.screenAccess === "off"} onClick={() => void askAboutScreen()}>
+                  Explain Screen ({prefs.screenAccess})
+                </button>
+                <button type="button" className="nexo-qpill" onClick={() => void listening[listening.phase === "listening" ? "stop" : "start"]()}>
+                  {listening.phase === "listening" ? "Stop Mic" : "Voice"}
+                </button>
+                {convo.turns.length > 0 && (
+                  <button type="button" className="nexo-qpill" onClick={convo.clear}>Clear</button>
+                )}
+              </div>
+              <form className="nexo-drawer-form" onSubmit={(e) => { e.preventDefault(); void askNexo(draft); }}>
+                <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={`Ask ${ai()}…`} aria-label={`Ask ${ai()}`} />
+                <button type="submit" className="mascot-icon-btn" aria-label="Send" disabled={!draft.trim()}>
+                  <Icon name="play" size={12} />
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        <div className="nexo-stage">
+          <div className={`nexo-3d-wrap ${dragging ? "dragging" : ""}`} ref={stageRef} title="Drag anywhere · Right-click for menu">
+            <div className="nexo-fx-layer" aria-hidden="true">
+              {popWord && <span className="nexo-pop-word">{popWord}</span>}
+              {fx.map((item) =>
+                item.kind === "bubble" ? (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="nexo-bubble"
+                    style={{ left: item.x, bottom: item.y, width: item.size, height: item.size }}
+                    onClick={() => {
+                      playTone(880, prefs.soundFx);
+                      setFx((prev) => prev.filter((p) => p.id !== item.id));
+                    }}
+                  />
+                ) : (
+                  <span
+                    key={item.id}
+                    className="nexo-bubble"
+                    style={{
+                      left: item.x,
+                      bottom: item.y,
+                      width: 9,
+                      height: 9,
+                      border: 0,
+                      background: item.kind === "heart" ? "#fb7185" : item.kind === "note" ? "#818cf8" : "#f59e0b",
+                    }}
+                  />
+                ),
               )}
             </div>
-            <form
-              className="nexo-drawer-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void askNexo(draft);
-              }}
-            >
-              <input
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                placeholder={`Ask ${ai()}…`}
-                aria-label={`Ask ${ai()}`}
-              />
-              <button type="submit" className="mascot-icon-btn" aria-label="Send" disabled={!draft.trim()}>
-                <Icon name="play" size={12} />
+            <NexoRobot3D
+              face={face}
+              activity={activity}
+              gaze={gaze}
+              dragging={dragging}
+              velocity={velocity}
+              tapPulse={tapPulse}
+              speaking={!!convo.speaking}
+              onZoneTap={handleZoneTap}
+              onContextMenu={handleContextMenu}
+              onPointerDownDrag={handlePointerDownDrag}
+            />
+          </div>
+
+          <div className="nexo-dock" role="toolbar" aria-label={`${ai()} Mascot actions`} onContextMenu={handleContextMenu}>
+            <button type="button" className={`nexo-dock-btn ${drawerOpen ? "on" : ""}`} onClick={() => setDrawerOpen((v) => !v)}>
+              <Icon name="chat" size={12} /> Ask {ai()}
+            </button>
+            <button type="button" className="nexo-dock-btn" onClick={() => runActivity("cookie")}>Cookie</button>
+            <button type="button" className="nexo-dock-btn" onClick={() => runActivity("bubbles")}>Bubbles</button>
+            <button type="button" className={`nexo-dock-btn ${activity === "ride" ? "on" : ""}`} onClick={() => runActivity(activity === "ride" ? "dance" : "ride")}>
+              {activity === "ride" ? "Dance" : "Jetpack"}
+            </button>
+            <button type="button" className="nexo-dock-btn" title="Tip or joke" onClick={() => runActivity("tip")}>
+              <Icon name="spark" size={12} />
+            </button>
+            {!standalone && onClosePreview && (
+              <button type="button" className="nexo-dock-btn" title="Close Mascot" aria-label="Close Mascot" onClick={onClosePreview}>
+                <Icon name="x" size={12} />
               </button>
-            </form>
+            )}
           </div>
         </div>
-      )}
+      </aside>
 
-      <div className="nexo-stage">
-        <div className="nexo-fx-layer" aria-hidden="true">
-          {popWord && <span className="nexo-pop-word">{popWord}</span>}
-          {fx.map((item) =>
-            item.kind === "bubble" ? (
-              <button
-                key={item.id}
-                type="button"
-                className="nexo-bubble"
-                style={{ left: item.x, bottom: item.y, width: item.size, height: item.size }}
-                onClick={() => {
-                  playTone(880, prefs.soundFx);
-                  setFx((prev) => prev.filter((p) => p.id !== item.id));
-                }}
-              />
-            ) : (
-              <span
-                key={item.id}
-                className="nexo-bubble"
-                style={{
-                  left: item.x,
-                  bottom: item.y,
-                  width: 9,
-                  height: 9,
-                  border: 0,
-                  background: item.kind === "heart" ? "#fb7185" : item.kind === "note" ? "#818cf8" : "#f59e0b",
-                }}
-              />
-            ),
-          )}
-        </div>
-
-        <svg
-          ref={svgRef}
-          viewBox="0 0 220 250"
-          className={`nexo-stage-svg ${activity === "dance" ? "act-dance" : activity === "ride" ? "act-ride" : activity === "sulk" ? "act-sulk" : "idle-bob"} ${squish ? "squish" : ""} ${visorBusy ? "fast-bulb" : ""}`}
-          role="img"
-          aria-label={`${ai()} Mascot — click to interact`}
+      {ctxMenu && (
+        <div
+          className="nexo-ctx-menu"
+          role="menu"
+          aria-label={`${ai()} Mascot options`}
+          style={{ left: ctxMenu.x, top: ctxMenu.y }}
+          onPointerDown={(e) => e.stopPropagation()}
         >
-          <defs>
-            <linearGradient id="nexoHeadGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#6C66F2" />
-              <stop offset="0.55" stopColor="#4338CA" />
-              <stop offset="1" stopColor="#2A2387" />
-            </linearGradient>
-            <linearGradient id="nexoTorsoGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#5B54E8" />
-              <stop offset="1" stopColor="#2A2387" />
-            </linearGradient>
-            <radialGradient id="nexoBulbGrad" cx="0.35" cy="0.3" r="0.8">
-              <stop offset="0" stopColor="#FFD9C2" />
-              <stop offset="0.5" stopColor="#F26B1B" />
-              <stop offset="1" stopColor="#9A3412" />
-            </radialGradient>
-            <linearGradient id="nexoJetGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#FEF08A" />
-              <stop offset="0.55" stopColor="#F97316" />
-              <stop offset="1" stopColor="#EF4444" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-
-          <ellipse cx="110" cy="238" rx="44" ry="8" fill="rgb(10 14 26 / 0.55)" />
-
-          <g className="nexo-whole">
-            {/* Jetpack exhaust during ride */}
-            {activity === "ride" && (
-              <g>
-                <ellipse cx="90" cy="222" rx="8" ry="18" fill="url(#nexoJetGrad)" />
-                <ellipse cx="130" cy="222" rx="8" ry="18" fill="url(#nexoJetGrad)" />
-              </g>
-            )}
-
-            {/* Feet */}
-            <g onClick={() => handleZoneClick("feet")}>
-              <rect x="78" y="208" width="24" height="16" rx="8" fill="#1E1B4B" />
-              <rect x="118" y="208" width="24" height="16" rx="8" fill="#1E1B4B" />
-            </g>
-
-            {/* Left & Right Arms */}
-            <g
-              onClick={() => handleZoneClick("armL")}
-              transform={face === "shy" ? "rotate(-40 60 155)" : activity === "ride" ? "rotate(-26 60 155)" : undefined}
-            >
-              <rect x="44" y="148" width="18" height="44" rx="9" fill="#3730A3" />
-              <circle cx="53" cy="194" r="9" fill="#F26B1B" />
-            </g>
-            <g
-              onClick={() => handleZoneClick("armR")}
-              transform={face === "shy" ? "rotate(40 160 155)" : activity === "ride" ? "rotate(26 160 155)" : undefined}
-            >
-              <rect x="158" y="148" width="18" height="44" rx="9" fill="#3730A3" />
-              <circle cx="167" cy="194" r="9" fill="#F26B1B" />
-            </g>
-
-            {/* Torso + White N Crest + Status LEDs */}
-            <g onClick={() => handleZoneClick("chest")}>
-              <rect x="68" y="140" width="84" height="72" rx="32" fill="url(#nexoTorsoGrad)" />
-              <circle cx="110" cy="174" r="18" fill="#FFFFFF" opacity="0.96" />
-              <path
-                d="M102 183V165h4.2l7.6 10.6V165h4.2v18h-4.1l-7.7-10.7V183z"
-                fill="#3730A3"
-              />
-              <circle cx="98" cy="200" r="3" fill="#22C55E" />
-              <circle cx="122" cy="200" r="3" fill="#F8BC24" />
-            </g>
-
-            {/* Head group with gaze tilt */}
-            <g transform={`rotate(${gaze.tilt} 110 90)`}>
-              {/* Antenna */}
-              <g onClick={() => handleZoneClick("antenna")}>
-                <rect x="106" y="18" width="8" height="26" rx="4" fill="#C9CCE0" />
-                <circle cx="110" cy="16" r="10" fill="url(#nexoBulbGrad)" className="nexo-bulb-pulse" />
-              </g>
-
-              {/* Ear pods */}
-              <rect x="34" y="76" width="16" height="38" rx="8" fill="#C9CCE0" />
-              <rect x="38" y="85" width="7" height="20" rx="3.5" fill="#F26B1B" />
-              <rect x="170" y="76" width="16" height="38" rx="8" fill="#C9CCE0" />
-              <rect x="175" y="85" width="7" height="20" rx="3.5" fill="#F26B1B" />
-
-              {/* Head shell */}
-              <rect
-                x="46"
-                y="40"
-                width="128"
-                height="102"
-                rx="40"
-                fill="url(#nexoHeadGrad)"
-                onClick={() => handleZoneClick("head")}
-              />
-              <ellipse cx="86" cy="54" rx="28" ry="8" fill="#FFFFFF" opacity="0.18" />
-
-              {/* Glossy Visor */}
-              <rect
-                x="60"
-                y="58"
-                width="100"
-                height="66"
-                rx="24"
-                fill="#07080F"
-                stroke="rgb(158 197 255 / 0.25)"
-                strokeWidth="1.5"
-                onClick={() => handleZoneClick("visor")}
-              />
-
-              {/* Eyes & Mouth */}
-              <g
-                transform={`translate(${gaze.ex}, ${gaze.ey})`}
-                onClick={() => handleZoneClick("visor")}
-              >
-                {face === "love" ? (
-                  <>
-                    <path d="M84 86c0-4 6-6 9-2 3-4 9-2 9 2 0 5-9 10-9 10s-9-5-9-10z" fill="#FB7185" />
-                    <path d="M118 86c0-4 6-6 9-2 3-4 9-2 9 2 0 5-9 10-9 10s-9-5-9-10z" fill="#FB7185" />
-                  </>
-                ) : face === "sleep" || face === "shy" || blinking ? (
-                  <>
-                    <path d="M82 90h18" stroke="#9EC5FF" strokeWidth="4" strokeLinecap="round" />
-                    <path d="M120 90h18" stroke="#9EC5FF" strokeWidth="4" strokeLinecap="round" />
-                  </>
-                ) : face === "dizzy" ? (
-                  <>
-                    <text x="85" y="95" fill="#F8BC24" fontSize="16" fontWeight="700">@</text>
-                    <text x="121" y="95" fill="#F8BC24" fontSize="16" fontWeight="700">@</text>
-                  </>
-                ) : (
-                  <>
-                    <rect
-                      x="83"
-                      y="78"
-                      width="14"
-                      height={face === "wink" ? 18 : 18}
-                      rx="7"
-                      fill={face === "thinking" ? "#A78BFA" : "#00DEC6"}
-                    />
-                    {face === "wink" ? (
-                      <path d="M120 88q8-6 16 0" stroke="#00DEC6" strokeWidth="4" strokeLinecap="round" fill="none" />
-                    ) : (
-                      <rect
-                        x="123"
-                        y="78"
-                        width="14"
-                        height="18"
-                        rx="7"
-                        fill={face === "thinking" ? "#A78BFA" : "#00DEC6"}
-                      />
-                    )}
-                    <circle cx="88" cy="83" r="2.5" fill="#FFFFFF" />
-                    <circle cx="128" cy="83" r="2.5" fill="#FFFFFF" />
-                  </>
-                )}
-
-                {/* Mouth */}
-                {face === "speaking" ? (
-                  <ellipse cx="110" cy="108" rx="8" ry="5" fill="#9EC5FF" />
-                ) : face === "happy" || face === "love" || face === "wink" ? (
-                  <path d="M98 105q12 10 24 0" stroke="#9EC5FF" strokeWidth="3.5" strokeLinecap="round" fill="none" />
-                ) : (
-                  <path d="M101 108q9 4 18 0" stroke="#9EC5FF" strokeWidth="3" strokeLinecap="round" fill="none" />
-                )}
-              </g>
-            </g>
-          </g>
-        </svg>
-
-        <div className="nexo-dock" role="toolbar" aria-label={`${ai()} Mascot actions`}>
-          <button
-            type="button"
-            className={`nexo-dock-btn ${drawerOpen ? "on" : ""}`}
-            onClick={() => setDrawerOpen((v) => !v)}
-          >
-            <Icon name="chat" size={12} /> Ask {ai()}
+          <div className="nexo-ctx-head">{ai()} Mascot Menu</div>
+          <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => { setCtxMenu(null); setDrawerOpen(true); }}>
+            <span>Ask {ai()} a question</span><small>Brain</small>
           </button>
-          <button type="button" className="nexo-dock-btn" onClick={() => runActivity("cookie")}>
-            Cookie
+          <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => void askAboutScreen()}>
+            <span>Explain active screen</span><small>{prefs.screenAccess}</small>
           </button>
-          <button type="button" className="nexo-dock-btn" onClick={() => runActivity("bubbles")}>
-            Bubbles
+          <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => { setCtxMenu(null); setDrawerOpen(true); void listening[listening.phase === "listening" ? "stop" : "start"](); }}>
+            <span>{listening.phase === "listening" ? "Stop listening" : "Voice chat"}</span><small>Mic</small>
           </button>
-          <button
-            type="button"
-            className={`nexo-dock-btn ${activity === "ride" ? "on" : ""}`}
-            onClick={() => runActivity(activity === "ride" ? "dance" : "ride")}
-          >
-            {activity === "ride" ? "Dance" : "Jetpack"}
+          <div className="nexo-ctx-sep" />
+          <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => runActivity("cookie")}>
+            <span>Give {ai()} a cookie</span><small>Treat</small>
           </button>
-          <button type="button" className="nexo-dock-btn" title="Tip or joke" onClick={() => runActivity("tip")}>
-            <Icon name="spark" size={12} />
+          <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => runActivity("bubbles")}>
+            <span>Blow soap bubbles</span><small>Fun</small>
           </button>
-          {!standalone && onClosePreview && (
-            <button
-              type="button"
-              className="nexo-dock-btn"
-              title="Close Mascot overlay"
-              aria-label="Close Mascot overlay"
-              onClick={onClosePreview}
-            >
-              <Icon name="x" size={12} />
+          <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => runActivity("ride")}>
+            <span>Jetpack thruster ride</span><small>3D</small>
+          </button>
+          <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => runActivity("dance")}>
+            <span>Dance groove</span><small>3D</small>
+          </button>
+          <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => runActivity("tip")}>
+            <span>Tell a joke or tip</span><small>Say</small>
+          </button>
+          <div className="nexo-ctx-sep" />
+          <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => { setCtxMenu(null); setRoaming((r) => !r); }}>
+            <span>{roaming ? "Park in place" : "Free look / idle"}</span><small>{roaming ? "Active" : "Parked"}</small>
+          </button>
+          <button type="button" role="menuitem" className="nexo-ctx-item" onClick={toggleSound}>
+            <span>Sound chimes</span><small>{prefs.soundFx ? "On" : "Off"}</small>
+          </button>
+          {!standalone && (
+            <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => { setCtxMenu(null); const p = defaultPosition(prefs.side); setPos(p); setSavedPos(p); }}>
+              <span>Reset corner position</span><small>Home</small>
             </button>
           )}
+          {!standalone && onNavigate && (
+            <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => { setCtxMenu(null); onNavigate("privacy"); }}>
+              <span>Mascot access settings</span><small>Privacy</small>
+            </button>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            className="nexo-ctx-item"
+            onClick={() => {
+              setCtxMenu(null);
+              if (standalone && inDesktop()) void ipc.mascotHide();
+              else onClosePreview?.();
+            }}
+          >
+            <span>Hide {ai()} Mascot</span><small>Close</small>
+          </button>
         </div>
-      </div>
-    </aside>
+      )}
+    </>
   );
 }
