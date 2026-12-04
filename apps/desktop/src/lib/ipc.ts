@@ -447,6 +447,38 @@ export interface MascotPrefs {
   side: MascotSide;
 }
 
+export type TriggerKind = "folder_watch" | "web_diff" | "countdown";
+export type TimelineCategory = "trigger" | "routine" | "tool" | "proactive" | "rule";
+export type TimelineStatus = "done" | "running" | "waiting" | "paused" | "blocked";
+export interface EventTrigger {
+  id: string;
+  title: string;
+  kind: TriggerKind;
+  target: string;
+  actionPrompt: string;
+  enabled: boolean;
+  paused: boolean;
+  lastFingerprint?: string;
+  lastChecked?: number;
+  lastTriggered?: number;
+  fireCount: number;
+}
+export interface TimelineEvent {
+  id: string;
+  at: number;
+  category: TimelineCategory;
+  title: string;
+  detail: string;
+  status: TimelineStatus;
+  trace?: string;
+}
+export interface TriggersState {
+  triggers: EventTrigger[];
+  timeline: TimelineEvent[];
+  stopped: boolean;
+  watcherPaused: boolean;
+}
+
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
   if (!inDesktop()) return null;
   return invoke<T>(cmd, args);
@@ -682,6 +714,17 @@ export const ipc = {
   mascotToggle: () => call<boolean>("mascot_toggle"),
   mascotShow: () => call<boolean>("mascot_show"),
   mascotHide: () => call<void>("mascot_hide"),
+  /** M70: Event-Driven Triggers, Background Watcher & Activity View Timeline. */
+  triggersState: () => call<TriggersState>("triggers_state"),
+  triggersAdd: (title: string, kind: TriggerKind, target: string, actionPrompt: string) =>
+    call<TriggersState>("triggers_add", { title, kind, target, actionPrompt }),
+  triggersToggle: (id: string, enabled: boolean) => call<TriggersState>("triggers_toggle", { id, enabled }),
+  triggersPause: (id: string, paused: boolean) => call<TriggersState>("triggers_pause", { id, paused }),
+  triggersDelete: (id: string) => call<TriggersState>("triggers_delete", { id }),
+  triggersRunNow: () => call<TriggersState>("triggers_run_now"),
+  activityTimelineClear: () => call<TriggersState>("activity_timeline_clear"),
+  activityLogEvent: (category: TimelineCategory, title: string, detail: string, status: TimelineStatus, trace?: string) =>
+    call<TriggersState>("activity_log_event", { category, title, detail, status, trace }),
 };
 
 export const capabilityLabel: Record<Capability, string> = {

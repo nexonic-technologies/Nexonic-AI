@@ -7,8 +7,9 @@ import type { PresenceState } from "@nexonic/design-system";
 import type { MotionLevel } from "@nexonic/design-system";
 import { Icon, type IconName } from "../components/Icon";
 import { describeStep } from "../components/ActionChip";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccountProfile, type AuthorityTier, type BackgroundSettings, type CustomRulesState, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MascotPrefs, type MemorySummary, type MemoryView, type PermissionsView, type Personalization, type ProactiveState, type RuleTargetKind, type SkillsState, type SystemInfo, type VoiceStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccountProfile, type AuthorityTier, type BackgroundSettings, type CustomRulesState, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MascotPrefs, type MemorySummary, type MemoryView, type PermissionsView, type Personalization, type ProactiveState, type RuleTargetKind, type SkillsState, type SystemInfo, type TimelineCategory, type TriggerKind, type TriggersState, type VoiceStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
 import { DEFAULT_MASCOT_PREFS, loadMascotPrefs, saveMascotPrefs } from "../lib/mascot";
+import { TRIGGER_KIND_LABEL, TRIGGER_PLACEHOLDER, WEB_EMPTY_TRIGGERS, createWebTrigger, filterTimelineEvents, validateWebTriggerInput } from "../lib/activityView";
 import type { Turn } from "../lib/conversation";
 import type { VoicePrefs } from "../lib/voice";
 import { describe as describeRoutine, type Repeat, type Routine } from "../lib/routines";
@@ -853,13 +854,221 @@ function ProactiveCard({ ctx }: { ctx: ScreenCtx }) {
   );
 }
 
+function EventTriggersCard({
+  ctx,
+  ts,
+  setTs,
+}: {
+  ctx: ScreenCtx;
+  ts: TriggersState;
+  setTs: React.Dispatch<React.SetStateAction<TriggersState>>;
+}) {
+  const [title, setTitle] = useState("");
+  const [kind, setKind] = useState<TriggerKind>("folder_watch");
+  const [target, setTarget] = useState("");
+  const [prompt, setPrompt] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  const add = (e: FormEvent) => {
+    e.preventDefault();
+    setErr("");
+    if (!inDesktop()) {
+      const msg = validateWebTriggerInput(kind, title, target);
+      if (msg) { setErr(msg); return; }
+      const item = createWebTrigger(title, kind, target, prompt);
+      setTs((cur) => ({
+        ...cur,
+        triggers: [...cur.triggers, item],
+        timeline: [
+          ...cur.timeline,
+          { id: `ev-${Date.now()}`, at: Math.floor(Date.now() / 1000), category: "trigger", title: `Trigger added: ${item.title}`, detail: `${TRIGGER_KIND_LABEL[kind]} watching ${item.target}`, status: "waiting", trace: `Preview watcher (${kind})` },
+        ],
+      }));
+      setTitle(""); setTarget(""); setPrompt("");
+      ctx.log("activity", `Added event trigger: ${item.title}`);
+      return;
+    }
+    setBusy(true);
+    void ipc.triggersAdd(title, kind, target, prompt)
+      .then((res) => { if (res) setTs(res); setTitle(""); setTarget(""); setPrompt(""); ctx.log("activity", `Added event trigger: ${title.trim()}`); })
+      .catch((ex) => setErr(String(ex)))
+      .finally(() => setBusy(false));
+  };
+
+  const pauseAll = () => {
+    const next = !ts.watcherPaused;
+    if (!inDesktop()) { setTs((cur) => ({ ...cur, watcherPaused: next })); return; }
+    void ipc.triggersPause("__all__", next).then((res) => { if (res) setTs(res); });
+  };
+
+  const runNow = () => {
+    setErr("");
+    if (!inDesktop()) {
+      setTs((cur) => ({
+        ...cur,
+        timeline: [
+          ...cur.timeline,
+          { id: `ev-${Date.now()}`, at: Math.floor(Date.now() / 1000), category: "trigger", title: "Preview watcher check", detail: `${cur.triggers.filter((t) => t.enabled && !t.paused).length} active trigger(s) checked (full OS watch runs in desktop tray).`, status: "done" },
+        ],
+      }));
+      return;
+    }
+    setBusy(true);
+    void ipc.triggersRunNow().then((res) => { if (res) setTs(res); }).catch((ex) => setErr(String(ex))).finally(() => setBusy(false));
+  };
+
+  return (
+    <Card
+      title="Event triggers & background watcher (M70)"
+      icon="radar"
+      meta={<Tag kind={ts.stopped || ts.watcherPaused ? "off" : "live"}>{ts.stopped ? "Emergency stop" : ts.watcherPaused ? "Paused" : `${ts.triggers.filter((t) => t.enabled && !t.paused).length} watching`}</Tag>}
+      wide
+    >
+      <div className="proactive-bar" style={{ marginBottom: 8 }}>
+        <p className="muted small" style={{ margin: 0 }}>Watch folders inside your home directory, public web page changes, or deadlines cleanly in strictly read-only mode (obeys M68 Custom Rules &amp; Emergency Stop).</p>
+        <div className="ft-actions" style={{ marginTop: 0 }}>
+          <button type="button" className="secondary" onClick={pauseAll}>{ts.watcherPaused ? "Resume all" : "Pause all"}</button>
+          <button type="button" className="primary-btn" disabled={busy || ts.stopped} onClick={runNow}>{busy ? "Checking…" : "Check now"}</button>
+        </div>
+      </div>
+
+      <form className="wf-add-row" onSubmit={add} style={{ marginBottom: 10 }}>
+        <select className="field" aria-label="Trigger kind" value={kind} onChange={(e) => setKind(e.target.value as TriggerKind)}>
+          <option value="folder_watch">Folder change</option>
+          <option value="web_diff">Web page diff</option>
+          <option value="countdown">Countdown timer</option>
+        </select>
+        <input className="field" aria-label="Trigger title" placeholder="Title (e.g. Watch Downloads)" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <input className="field" aria-label="Trigger target" placeholder={TRIGGER_PLACEHOLDER[kind]} value={target} onChange={(e) => setTarget(e.target.value)} />
+        <button type="submit" className="secondary" disabled={busy || !title.trim() || !target.trim()}><Icon name="plus" size={13} />Add</button>
+      </form>
+      <input className="field" aria-label="Optional action note" placeholder="Optional note/prompt when triggered (e.g. Summarize new PDFs)" value={prompt} onChange={(e) => setPrompt(e.target.value)} style={{ marginBottom: 8 }} />
+      {err && <p className="small proactive-err" role="alert">{err}</p>}
+
+      {ts.triggers.length === 0 ? (
+        <p className="muted">No event triggers yet. Add a home folder, public webpage, or countdown above to run persistent read-only watches.</p>
+      ) : (
+        <ul className="list trigger-list">
+          {ts.triggers.map((t) => (
+            <li key={t.id}>
+              <Tag kind={t.enabled && !t.paused ? "live" : "off"}>{TRIGGER_KIND_LABEL[t.kind]}</Tag>
+              <div className="sug-copy">
+                <b>{t.title}</b>
+                <small>{t.target} · fired {t.fireCount}x{t.paused ? " · paused" : ""}</small>
+              </div>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => inDesktop() ? void ipc.triggersPause(t.id, !t.paused).then((r) => r && setTs(r)) : setTs((c) => ({ ...c, triggers: c.triggers.map((x) => x.id === t.id ? { ...x, paused: !x.paused } : x) }))}
+              >
+                {t.paused ? "Resume" : "Pause"}
+              </button>
+              <Toggle
+                on={t.enabled}
+                onChange={(v) => inDesktop() ? void ipc.triggersToggle(t.id, v).then((r) => r && setTs(r)) : setTs((c) => ({ ...c, triggers: c.triggers.map((x) => x.id === t.id ? { ...x, enabled: v } : x) }))}
+                label={`Enable trigger ${t.title}`}
+              />
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={`Delete trigger ${t.title}`}
+                onClick={() => inDesktop() ? void ipc.triggersDelete(t.id).then((r) => r && setTs(r)) : setTs((c) => ({ ...c, triggers: c.triggers.filter((x) => x.id !== t.id) }))}
+              >
+                <Icon name="x" size={12} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function LiveActivityTimelineCard({
+  ctx,
+  ts,
+  setTs,
+}: {
+  ctx: ScreenCtx;
+  ts: TriggersState;
+  setTs: React.Dispatch<React.SetStateAction<TriggersState>>;
+}) {
+  const [filter, setFilter] = useState<"all" | TimelineCategory>("all");
+  const [openTrace, setOpenTrace] = useState<string | null>(null);
+  const rows = useMemo(() => filterTimelineEvents(ts.timeline, filter), [ts.timeline, filter]);
+
+  const clearPersistent = () => {
+    if (!inDesktop()) { setTs((cur) => ({ ...cur, timeline: [] })); return; }
+    void ipc.activityTimelineClear().then((res) => { if (res) setTs(res); });
+  };
+
+  return (
+    <Card
+      title="Live Activity View timeline (M70)"
+      icon="activity"
+      meta={<Tag kind={rows.length > 0 ? "live" : "off"}>{rows.length} persistent</Tag>}
+      wide
+    >
+      <div className="proactive-bar" style={{ marginBottom: 8 }}>
+        <div className="filter-pills" role="tablist" aria-label="Timeline filters" style={{ marginBottom: 0 }}>
+          {(["all", "trigger", "tool", "routine", "rule"] as const).map((f) => (
+            <button key={f} type="button" role="tab" aria-selected={filter === f} className={`filter-pill ${filter === f ? "on" : ""}`} onClick={() => setFilter(f)}>
+              {f === "all" ? "All events" : `${f}s`}
+            </button>
+          ))}
+        </div>
+        {ts.timeline.length > 0 && <button type="button" className="link" onClick={clearPersistent}>Clear timeline</button>}
+      </div>
+
+      {rows.length === 0 ? (
+        <p className="muted">Persistent trigger alerts, tool executions, routines, and rule blocks appear here across sessions. Also check &ldquo;This session&rdquo; below for live UI actions ({ctx.activity.length}).</p>
+      ) : (
+        <ul className="list" style={{ marginTop: 6 }}>
+          {rows.slice(0, 25).map((ev) => (
+            <li key={ev.id} className="trace-item">
+              <div className="trace-top">
+                <Tag kind={ev.status === "blocked" || ev.status === "paused" ? "off" : "live"}>{ev.status}</Tag>
+                <b>{ev.title}</b>
+                <small>{ev.category} · {new Date(ev.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</small>
+                {ev.trace && (
+                  <button type="button" className="link" onClick={() => setOpenTrace((cur) => cur === ev.id ? null : ev.id)}>
+                    {openTrace === ev.id ? "Hide trace" : "Inspect trace"}
+                  </button>
+                )}
+              </div>
+              {ev.detail && <small className="muted">{ev.detail}</small>}
+              {ev.trace && openTrace === ev.id && <pre className="trace-box">{ev.trace}</pre>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
 function ActivityScreen({ ctx }: { ctx: ScreenCtx }) {
   const list = ctx.routines;
   const { granted } = usePerm(ctx);
+  const [ts, setTs] = useState<TriggersState>(WEB_EMPTY_TRIGGERS);
+  useEffect(() => {
+    if (!inDesktop()) return;
+    let gone = false;
+    let stop: (() => void) | null = null;
+    void ipc.triggersState().then((res) => { if (!gone && res) setTs(res); }).catch(() => undefined);
+    void import("@tauri-apps/api/event").then(({ listen }) =>
+      listen<TriggersState>("triggers-changed", (ev) => { if (!gone && ev.payload) setTs(ev.payload); }).then((u) => {
+        if (gone) u(); else stop = u;
+      }),
+    );
+    return () => { gone = true; stop?.(); };
+  }, []);
   const sorted = [...(list ?? [])].sort((x, y) => Number(y.enabled) - Number(x.enabled) || x.time.localeCompare(y.time));
   return (
-    <Page id="activity">
+    <Page id="activity" actions={ts.stopped ? <button type="button" className="secondary" onClick={() => ctx.go("privacy")}>Resume in Privacy</button> : undefined}>
       <div className="page-grid two">
+        <LiveActivityTimelineCard ctx={ctx} ts={ts} setTs={setTs} />
+        <EventTriggersCard ctx={ctx} ts={ts} setTs={setTs} />
         <Card title="Reminders & routines" icon="bell" meta={list === null ? "…" : <Tag kind="live">{list.filter((r) => r.enabled).length} on</Tag>} wide>
           <RoutineForm onAdd={(r) => ctx.updateRoutines((l) => [...l, r])} />
           {sorted.length === 0
