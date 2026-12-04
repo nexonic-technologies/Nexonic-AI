@@ -393,13 +393,13 @@ fn vector_key(id: MemoryId) -> String {
 
 fn domain_str(d: Domain) -> &'static str {
     match d {
-        Domain::Private(AgentId::Sharee) => "private:sharee",
+        Domain::Private(AgentId::Nexo) => "private:nexo",
         Domain::Collective => "collective",
     }
 }
 fn parse_domain(s: &str) -> Result<Domain, MemoryError> {
     Ok(match s {
-        "private:sharee" | "private:core" => Domain::Private(AgentId::Sharee),
+        "private:nexo" | "private:sharee" | "private:core" => Domain::Private(AgentId::Nexo),
         "collective" => Domain::Collective,
         _ => return Err(MemoryError::Storage(format!("unknown domain {s}"))),
     })
@@ -428,7 +428,7 @@ fn parse_kind(s: &str) -> Result<Kind, MemoryError> {
 fn agents_str(set: &BTreeSet<AgentId>) -> String {
     set.iter()
         .map(|a| match a {
-            AgentId::Sharee => "sharee",
+            AgentId::Nexo => "nexo",
         })
         .collect::<Vec<_>>()
         .join(",")
@@ -437,7 +437,7 @@ fn parse_agents(s: &str) -> Result<BTreeSet<AgentId>, MemoryError> {
     s.split(',')
         .filter(|x| !x.is_empty())
         .map(|x| match x {
-            "sharee" | "core" => Ok(AgentId::Sharee),
+            "nexo" | "sharee" | "core" => Ok(AgentId::Nexo),
             _ => Err(MemoryError::Storage(format!("unknown agent {x}"))),
         })
         .collect()
@@ -447,7 +447,7 @@ fn parse_agents(s: &str) -> Result<BTreeSet<AgentId>, MemoryError> {
 mod tests {
     use super::*;
 
-    const SHAREE: Reader = Reader::Agent(AgentId::Sharee);
+    const NEXO: Reader = Reader::Agent(AgentId::Nexo);
 
     fn new(domain: Domain, text: &str, never: &[AgentId]) -> NewMemory {
         NewMemory {
@@ -479,17 +479,17 @@ mod tests {
             m.remember(new(Domain::Collective, "prefers dark theme", &[]))
                 .unwrap();
             m.remember(new(
-                Domain::Private(AgentId::Sharee),
+                Domain::Private(AgentId::Nexo),
                 "salary talk",
-                &[AgentId::Sharee],
+                &[AgentId::Nexo],
             ))
             .unwrap()
         };
         let m = PersistentMemory::open(&path, &key).unwrap();
         assert_eq!(m.len(), 2);
-        assert_eq!(m.get(SHAREE, id), Err(MemoryError::Forbidden));
-        assert!(m.search(SHAREE, "salary").is_empty());
-        assert_eq!(m.search(SHAREE, "dark").len(), 1);
+        assert_eq!(m.get(NEXO, id), Err(MemoryError::Forbidden));
+        assert!(m.search(NEXO, "salary").is_empty());
+        assert_eq!(m.search(NEXO, "dark").len(), 1);
         let _ = std::fs::remove_file(&path);
     }
 
@@ -528,7 +528,7 @@ mod tests {
         let key = generate_key();
         let mut m = PersistentMemory::open_in_memory(&key).unwrap();
         let id = m
-            .remember(new(Domain::Private(AgentId::Sharee), "old note", &[]))
+            .remember(new(Domain::Private(AgentId::Nexo), "old note", &[]))
             .unwrap();
         m.forget(Reader::User, id).unwrap();
         let n: i64 =
@@ -543,11 +543,7 @@ mod tests {
         let key = generate_key();
         let mut m = PersistentMemory::open_in_memory(&key).unwrap();
         let id = m
-            .remember(new(
-                Domain::Private(AgentId::Sharee),
-                "likes green tea",
-                &[],
-            ))
+            .remember(new(Domain::Private(AgentId::Nexo), "likes green tea", &[]))
             .unwrap();
         assert_eq!(m.vector(id).unwrap(), None);
         m.put_vector(id, &[0.25, -1.5, 3.0]).unwrap();
@@ -617,13 +613,13 @@ mod tests {
         let id = {
             let mut m = PersistentMemory::open(&path, &key).unwrap();
             let id = m
-                .remember(new(Domain::Private(AgentId::Sharee), "rust tip", &[]))
+                .remember(new(Domain::Private(AgentId::Nexo), "rust tip", &[]))
                 .unwrap();
-            m.share(SHAREE, id).unwrap();
+            m.share(NEXO, id).unwrap();
             id
         };
         let m = PersistentMemory::open(&path, &key).unwrap();
-        assert_eq!(m.get(SHAREE, id).unwrap().domain, Domain::Collective);
+        assert_eq!(m.get(NEXO, id).unwrap().domain, Domain::Collective);
         let _ = std::fs::remove_file(&path);
     }
 

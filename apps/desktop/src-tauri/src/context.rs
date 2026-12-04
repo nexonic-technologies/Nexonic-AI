@@ -1497,14 +1497,11 @@ mod tests {
 <office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">
   <office:body><office:text>
     <text:h>Release Notes</text:h>
-    <text:p>Cross-platform <text:span>Sharee</text:span> build<office:annotation><text:p>ignore me</text:p></office:annotation></text:p>
+    <text:p>Cross-platform <text:span>Nexo</text:span> build<office:annotation><text:p>ignore me</text:p></office:annotation></text:p>
   </office:text></office:body>
 </office:document-content>"#;
         let odt = make_single_file_zip("content.xml", odt_xml, false);
         let parsed_odt = extract_document_text("notes.odt", &odt).unwrap();
-        assert_eq!(
-            parsed_odt.text,
-            "Release Notes\nCross-platform Sharee build"
-        );
+        assert_eq!(parsed_odt.text, "Release Notes\nCross-platform Nexo build");
     }
 }

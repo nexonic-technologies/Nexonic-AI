@@ -19,10 +19,10 @@ const results: EvalRow[] = [];
 
 // 1. Golden routing & workflow quality dataset
 {
-  const routingCases: { input: string; expected: "Sharee"[] }[] = [
-    { input: "Review the architecture diff", expected: ["Sharee"] },
-    { input: "Write a warm morning briefing", expected: ["Sharee"] },
-    { input: "Plan my day and summarize tasks", expected: ["Sharee"] },
+  const routingCases: { input: string; expected: "Nexo"[] }[] = [
+    { input: "Review the architecture diff", expected: ["Nexo"] },
+    { input: "Write a warm morning briefing", expected: ["Nexo"] },
+    { input: "Plan my day and summarize tasks", expected: ["Nexo"] },
   ];
   let routingPass = 0;
   for (const c of routingCases) {
@@ -31,7 +31,7 @@ const results: EvalRow[] = [];
   }
   results.push({
     pillar: "Agent Routing",
-    metric: "Unified Sharee target resolution",
+    metric: "Unified Nexo target resolution",
     measured: `${routingPass}/${routingCases.length}`,
     target: `${routingCases.length}/${routingCases.length}`,
     pass: routingPass === routingCases.length,
@@ -39,9 +39,9 @@ const results: EvalRow[] = [];
 
   const turns: Turn[] = [
     { id: 1, who: "You", text: "Help me prepare the keynote" },
-    { id: 2, who: "Sharee", text: "Lead with privacy and offline performance." },
+    { id: 2, who: "Nexo", text: "Lead with privacy and offline performance." },
   ];
-  const history = historyFor("Sharee", turns);
+  const history = historyFor("Nexo", turns);
   const actionWf = splitAction("Steps:\nACTION: open app Terminal\nACTION: wait 1\nACTION: open url https://nexonictechnologies.com", true);
   const workflowOk =
     history.length === 2 &&
@@ -51,7 +51,7 @@ const results: EvalRow[] = [];
 
   results.push({
     pillar: "Multimodal Workflows",
-    metric: "Sharee history + multi-step ACTION parsing",
+    metric: "Nexo history + multi-step ACTION parsing",
     measured: workflowOk ? "pass" : "fail",
     target: "pass",
     pass: Boolean(workflowOk),

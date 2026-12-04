@@ -1,7 +1,7 @@
 /** The assistant's display name, chosen by the user in Settings (default
- *  "Sharee"). Only what people read changes; the internal agent id used for
- *  memory, voice and IPC stays "Sharee". */
-export const DEFAULT_ASSISTANT_NAME = "Sharee";
+ *  "Nexo"). Only what people read changes; the internal agent id used for
+ *  memory, voice and IPC stays "Nexo". */
+export const DEFAULT_ASSISTANT_NAME = "Nexo";
 
 let current = DEFAULT_ASSISTANT_NAME;
 

@@ -3,10 +3,10 @@
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Sharee listens only while you turn the microphone on, so you can talk to it.</string>
+	<string>Nexo listens only while you turn the microphone on, so you can talk to it.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Sharee takes one photo only when you click "Show something to the camera". It is not saved.</string>
+	<string>Nexo takes one photo only when you click "Show something to the camera". It is not saved.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>What you say is turned into text on this Mac, so Sharee can answer. Audio never leaves your Mac.</string>
+	<string>What you say is turned into text on this Mac, so Nexo can answer. Audio never leaves your Mac.</string>
 </dict>
 </plist>

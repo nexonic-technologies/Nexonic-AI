@@ -1,4 +1,4 @@
-/** Sharee speaks replies sentence by sentence while they stream in:
+/** Nexo speaks replies sentence by sentence while they stream in:
  *  - "local" (default): on-device Supertonic 3 CPU ONNX (Windows & Mac, English & Urdu);
  *  - "elevenlabs": Eleven v4 Turbo with the user's own key;
  *  - "openai": gpt-4o-mini-tts with the user's own key.
@@ -9,14 +9,14 @@ import { inDesktop, ipc } from "./ipc";
 import { ai } from "./assistant";
 
 export type VoiceEngine = "local" | "elevenlabs" | "openai";
-/** Default voice per engine for Sharee. */
-export const ENGINE_DEFAULTS: Record<VoiceEngine, Record<"Sharee", string>> = {
-  local: { Sharee: "M4" },
-  elevenlabs: { Sharee: "" },
-  openai: { Sharee: "ash" },
+/** Default voice per engine for Nexo. */
+export const ENGINE_DEFAULTS: Record<VoiceEngine, Record<"Nexo", string>> = {
+  local: { Nexo: "M4" },
+  elevenlabs: { Nexo: "" },
+  openai: { Nexo: "ash" },
 };
 
-export type Agent = "Sharee";
+export type Agent = "Nexo";
 
 export interface VoicePrefs {
   /** Read replies aloud. */
@@ -51,9 +51,9 @@ export function withDefaults(p: Partial<VoicePrefs> | null | undefined): VoicePr
     engine,
     rate: Math.min(1.2, Math.max(0.8, p?.rate ?? 1)),
     engineVoice: {
-      local: { ...(ev.local ?? {}) },
-      elevenlabs: { ...(ev.elevenlabs ?? {}) },
-      openai: { ...(ev.openai ?? {}) },
+      local: { Nexo: ev.local?.Nexo ?? (ev.local as Record<string, string> | undefined)?.Sharee },
+      elevenlabs: { Nexo: ev.elevenlabs?.Nexo ?? (ev.elevenlabs as Record<string, string> | undefined)?.Sharee },
+      openai: { Nexo: ev.openai?.Nexo ?? (ev.openai as Record<string, string> | undefined)?.Sharee },
     },
   };
 }

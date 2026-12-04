@@ -1,4 +1,4 @@
-//! Listening: the user talks, Sharee gets the text.
+//! Listening: the user talks, Nexo gets the text.
 //!
 //! Speech is recognised on the Mac by the bundled helper `nexonic-listen`
 //! (services/listen, Apple's Speech framework with on-device recognition only).

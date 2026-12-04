@@ -1,4 +1,4 @@
-/** Talking to Sharee: speech is recognised on this Mac by the
+/** Talking to Nexo: speech is recognised on this Mac by the
  *  listening helper (Apple's Speech framework, on-device only). Listening runs
  *  only while the user has the microphone on; audio is never kept. */
 

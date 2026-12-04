@@ -238,7 +238,7 @@ mod tests {
 
     fn msgs() -> Vec<Message> {
         vec![
-            Message::new(Role::System, "You are Sharee."),
+            Message::new(Role::System, "You are Nexo."),
             Message::new(Role::User, "Hello"),
         ]
     }
@@ -311,7 +311,7 @@ mod tests {
     fn anthropic_body_moves_system_to_top_level() {
         let p = provider("anthropic").unwrap();
         let b = request_body(p, "claude-haiku-5-5", &msgs(), GenOptions::default());
-        assert_eq!(b["system"], "You are Sharee.");
+        assert_eq!(b["system"], "You are Nexo.");
         assert_eq!(b["messages"].as_array().unwrap().len(), 1);
         assert_eq!(b["messages"][0]["role"], "user");
     }

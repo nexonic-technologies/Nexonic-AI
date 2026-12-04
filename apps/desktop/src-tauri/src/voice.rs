@@ -1,11 +1,11 @@
-//! Lifelike human voices for Sharee: on-device Supertonic 3 (cross-platform CPU ONNX)
+//! Lifelike human voices for Nexo: on-device Supertonic 3 (cross-platform CPU ONNX)
 //! plus optional ElevenLabs (Eleven v4 Turbo) or OpenAI text-to-speech.
 //!
 //! Only the reply's text is sent when a cloud engine is selected; with the
 //! on-device engine, synthesis happens completely locally on Windows and macOS
 //! with ~560 MB peak RAM and zero network calls once weights (~404 MB) are present.
 //!
-//! The interface plays the audio, so Sharee's acoustic envelope and orb energy follow
+//! The interface plays the audio, so Nexo's acoustic envelope and orb energy follow
 //! the real sound.
 
 use std::sync::atomic::Ordering;
@@ -182,7 +182,7 @@ fn openai_say(key: &str, voice: &str, text: &str, style: &str) -> Result<Vec<u8>
     Ok(bytes.to_vec())
 }
 
-/// How Sharee speaks (OpenAI follows spoken-style instructions).
+/// How Nexo speaks (OpenAI follows spoken-style instructions).
 pub fn style_for(_agent: &str) -> &'static str {
     "Speak like a real person in a relaxed conversation: calm, warm, natural and confident, friendly and clear. Not like an announcer."
 }
@@ -396,7 +396,7 @@ mod tests {
         assert!(OPENAI_VOICES.iter().any(|(id, _)| *id == "ash"));
         assert!(valid_elevenlabs_voice("21m00Tcm4TlvDq8ikWAM"));
         assert!(!valid_elevenlabs_voice("../voices"));
-        assert!(style_for("Sharee").contains("calm"));
+        assert!(style_for("Nexo").contains("calm"));
         let ur = elevenlabs_body("eleven_v4_turbo", "آپ کیسے ہیں؟", 1.5);
         assert_eq!(ur["language_code"], "ur");
         assert_eq!(ur["voice_settings"]["speed"], 1.2f32 as f64);

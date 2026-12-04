@@ -1,6 +1,6 @@
 # Design coverage matrix
 
-**Status: Sharee single-agent architecture.** Tokens, components, and the centered NeuralCore dashboard composition are documented in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
+**Status: Nexo single-persona architecture.** Tokens, components, and the centered NeuralCore dashboard composition are documented in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
 
 This file maps every screen, component, interaction state, and workflow to its implementation files, backing functionality, and verification tests:
 
@@ -8,8 +8,8 @@ Every screen is a page of its own (sidebar, `⌘K`, or Visual Hub → Every scre
 
 | No. | Environment | Implementation | Backend | Tests | Status |
 |---|---|---|---|---|---|
-| 01 | Sharee Presence | `App.tsx` centered `NeuralCore` stage (orb, tethers, heartbeat), live layout, Start/Stop | brain, memory, permissions, voice | contract & layout audit | ✅ page |
-| 02 | Sharee Studio | `screens/Screens.tsx` `ShareeScreen` | memories_recent, brain, voice status | contract & layout audit | ✅ page |
+| 01 | Nexo Presence | `App.tsx` centered `NeuralCore` stage (orb, tethers, heartbeat), live layout, Start/Stop | brain, memory, permissions, voice | contract & layout audit | ✅ page |
+| 02 | Nexo Studio | `screens/Screens.tsx` `NexoScreen` | memories_recent, brain, voice status | contract & layout audit | ✅ page |
 | 03 | Conversation | Live layout (`App.tsx`), `lib/conversation.ts` | agent_reply, recall | unit tests + preview | ✅ page |
 | 04 | Adaptive Visual Hub | `HubScreen` (workspaces + every screen) | — | contract & layout audit | ✅ page |
 | 05 | Cognitive Memory Studio | `MemoryScreen` + `MemoryReview.tsx` inline | memory_search/correct/export, consent | Rust tests + audit | ✅ page |
@@ -19,7 +19,7 @@ Every screen is a page of its own (sidebar, `⌘K`, or Visual Hub → Every scre
 | 09 | Computer Control Center | `ComputerScreen` (apps, websites, folders, workflows) + `ActionChip` | `computer.rs` (`ComputerAutomation`), `ACTION:` lines | Rust tests + workflow tests | ✅ page |
 | 10 | Environmental Awareness Center | `AwarenessScreen` | permissions, `see`/`context` helpers | contract & layout audit | ✅ page |
 | 11 | Voice Studio | `VoiceSettings.tsx` inline | `voice_*`, `supertonic`, `listen_status` | Rust + unit tests | ✅ page |
-| 12 | Personality Studio | `PersonalityScreen` (tone, humour, length, language, custom notes for Sharee) | kv `personality` → `custom.rs` | Rust tests + audit | ✅ page |
+| 12 | Personality Studio | `PersonalityScreen` (tone, humour, length, language, custom notes for Nexo) | kv `personality` → `custom.rs` | Rust tests + audit | ✅ page |
 | 13 | Intelligence Center | `IntelligenceModal` inline | `brain_*`, OpenRouter, BYOK | Rust tests + audit | ✅ page |
 | 14 | Privacy & Permissions Center | `PrivacyScreen` | `permissions`, `emergency_stop`/`resume`, `hardening` | Rust tests + audit | ✅ page |
 | 15 | Ambient Assistant | `AmbientScreen` + floating window (`Ambient.tsx`, `⌘⇧Space`) | `ambient.rs` (global shortcut, always-on-top window) | unit & CI checks | ✅ page and window |

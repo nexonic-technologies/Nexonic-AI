@@ -109,15 +109,15 @@ impl Style {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Styles {
-    #[serde(rename = "Sharee", alias = "Core")]
-    pub sharee: Style,
+    #[serde(rename = "Nexo", alias = "Sharee", alias = "Core")]
+    pub nexo: Style,
 }
 
-/// The sentence(s) added to Sharee's system prompt from the stored settings,
+/// The sentence(s) added to Nexo's system prompt from the stored settings,
 /// or None when nothing was changed. Unknown values are ignored.
 pub fn style_note(stored: &str, _agent: &str) -> Option<String> {
     let all: Styles = serde_json::from_str(stored).ok()?;
-    let s = all.sharee;
+    let s = all.nexo;
     let mut parts: Vec<&str> = Vec::new();
     match s.formality.as_str() {
         "casual" => parts.push("keep it casual and relaxed, like a close friend"),
@@ -222,7 +222,7 @@ mod tests {
     #[test]
     fn complex_ask_detector_skips_short_greetings_and_flags_planning() {
         assert!(!is_complex_ask("hi"));
-        assert!(!is_complex_ask("thanks Sharee"));
+        assert!(!is_complex_ask("thanks Nexo"));
         assert!(is_complex_ask("Plan a step by step launch checklist"));
         assert!(is_complex_ask("Compare SQLite vs SQLCipher trade-offs"));
         assert!(is_complex_ask(
@@ -232,22 +232,22 @@ mod tests {
 
     #[test]
     fn style_note_follows_the_settings() {
-        let stored = r#"{"Sharee":{"formality":"casual","humour":"none","length":"shorter","language":"roman","notes":"Call me   Shah.\nBe direct."}}"#;
-        let note = style_note(stored, "Sharee").unwrap();
+        let stored = r#"{"Nexo":{"formality":"casual","humour":"none","length":"shorter","language":"roman","notes":"Call me   Shah.\nBe direct."}}"#;
+        let note = style_note(stored, "Nexo").unwrap();
         assert!(note.contains("casual"));
         assert!(note.contains("no jokes"));
         assert!(note.contains("very short"));
         assert!(note.contains("Roman Urdu"));
         assert!(note.contains("\"Call me Shah. Be direct.\""));
-        assert_eq!(style_note("not json", "Sharee"), None);
-        let odd = r#"{"Sharee":{"formality":"shouting","notes":""}}"#;
-        assert_eq!(style_note(odd, "Sharee"), None);
+        assert_eq!(style_note("not json", "Nexo"), None);
+        let odd = r#"{"Nexo":{"formality":"shouting","notes":""}}"#;
+        assert_eq!(style_note(odd, "Nexo"), None);
     }
 
     #[test]
     fn notes_are_bounded() {
-        let stored = format!(r#"{{"Sharee":{{"notes":"{}"}}}}"#, "a".repeat(1000));
-        let note = style_note(&stored, "Sharee").unwrap();
+        let stored = format!(r#"{{"Nexo":{{"notes":"{}"}}}}"#, "a".repeat(1000));
+        let note = style_note(&stored, "Nexo").unwrap();
         assert!(note.matches('a').count() < 460);
     }
 }

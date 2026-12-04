@@ -1,11 +1,11 @@
-/** The conversation with Sharee: real replies from the chosen brain,
+/** The conversation with Nexo: real replies from the chosen brain,
  *  streamed into the panel. Nothing is generated here. */
 
 import { useCallback, useRef, useState } from "react";
 import { ipc, type ChatTurn, type ToolOutput } from "./ipc";
 
-export type Speaker = "You" | "Sharee";
-export type Agent = "Sharee";
+export type Speaker = "You" | "Nexo";
+export type Agent = "Nexo";
 
 export interface PlanStep {
   text: string;
@@ -34,7 +34,7 @@ export interface Turn {
   tool?: TurnTool;
   /** Which model answered, e.g. "Qwen3.5 2B · on this computer". */
   brain?: string;
-  /** How many remembered items Sharee was given for this reply. */
+  /** How many remembered items Nexo was given for this reply. */
   remembered?: number;
   /** Something the user attached for this message, e.g. text read from the screen. */
   context?: { label: string; text: string; image?: string };
@@ -42,7 +42,7 @@ export interface Turn {
   note?: string;
   error?: string;
   streaming?: boolean;
-  /** Something Sharee offered to open on the Mac; runs only when the user confirms. */
+  /** Something Nexo offered to open on the Mac; runs only when the user confirms. */
   action?: TurnAction;
 }
 
@@ -189,12 +189,12 @@ export function splitAction(text: string, done: boolean): { text: string; action
   return { text: clean, action };
 }
 
-/** Sharee handles every user turn directly. */
+/** Nexo handles every user turn directly. */
 export function responders(_text: string): Agent[] {
-  return ["Sharee"];
+  return ["Nexo"];
 }
 
-/** History from Sharee's point of view: Sharee's own replies are "assistant",
+/** History from Nexo's point of view: Nexo's own replies are "assistant",
  *  the user's messages (and attached context) are "user". */
 export function historyFor(agent: Agent, turns: Turn[]): ChatTurn[] {
   // A picture goes only with the newest message that has one (it is large).
@@ -246,7 +246,7 @@ export function useConversation(
     busy.current = true;
     commit([...log.current, { id: nextId.current++, who: "You", text: msg, context }]);
     const replies: { agent: Agent; text: string }[] = [];
-    const agent: Agent = "Sharee";
+    const agent: Agent = "Nexo";
     try {
       const history = historyFor(agent, log.current);
       if (history.length) {
