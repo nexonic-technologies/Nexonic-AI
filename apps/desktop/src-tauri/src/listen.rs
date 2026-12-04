@@ -67,6 +67,7 @@ pub struct ListenStatus {
     pub preferred: Vec<String>,
 }
 
+#[cfg(any(test, not(target_os = "linux")))]
 #[derive(Deserialize)]
 struct HelperStatus {
     speech: String,
@@ -81,6 +82,7 @@ pub fn parse_event(line: &str) -> Option<ListenEvent> {
 }
 
 /// The status line of `nexonic-listen status`.
+#[cfg(any(test, not(target_os = "linux")))]
 pub fn parse_status(output: &str) -> Option<ListenStatus> {
     let line = output.lines().find(|l| l.contains("\"status\""))?;
     let s: HelperStatus = serde_json::from_str(line).ok()?;
@@ -223,20 +225,21 @@ pub async fn listen_status(app: AppHandle) -> ListenStatus {
     }
     #[cfg(target_os = "linux")]
     {
+        let _ = app;
         let audio_ok = has_cmd("parecord") || has_cmd("arecord") || has_cmd("pw-record");
         if !audio_ok {
             return unavailable(
                 "Install PipeWire / PulseAudio / ALSA tools for Linux microphone capture.",
             );
         }
-        return ListenStatus {
+        ListenStatus {
             available: true,
             reason: None,
             speech: "bridge".into(),
             microphone: "authorized".into(),
             locales: default_bridge_locales(),
             preferred: vec!["en-US".into(), "ur-PK".into()],
-        };
+        }
     }
     #[cfg(not(target_os = "linux"))]
     {
