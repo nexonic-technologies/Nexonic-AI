@@ -9,6 +9,7 @@ mod background;
 mod brain;
 mod brain_download;
 mod computer;
+mod connectors;
 mod context;
 mod custom;
 mod eval;
@@ -24,6 +25,7 @@ mod personalize;
 mod proactive;
 mod recall;
 mod rules;
+mod sandbox;
 mod see;
 mod skills;
 mod spaces;
@@ -982,6 +984,19 @@ pub fn run() {
             spaces::stream_delete_note,
             parallel::parallel_list,
             parallel::parallel_run,
+            sandbox::sandbox_state,
+            sandbox::sandbox_start,
+            sandbox::sandbox_pause,
+            sandbox::sandbox_resume,
+            sandbox::sandbox_abort,
+            sandbox::sandbox_reset_workspace,
+            sandbox::vault_save_secret,
+            sandbox::vault_delete_secret,
+            connectors::connectors_state,
+            connectors::connectors_configure,
+            connectors::connectors_toggle,
+            connectors::connectors_test,
+            connectors::connectors_disconnect,
             proactive::proactive_list,
             proactive::proactive_check,
             proactive::proactive_dismiss,
