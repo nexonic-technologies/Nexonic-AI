@@ -526,6 +526,65 @@ export interface ParallelGoalRun {
   tasks: ParallelSubTask[];
 }
 
+export type SandboxStepKind = "navigate" | "extract_dom" | "click_selector" | "type_field" | "scroll" | "verify_text" | "auth_handoff";
+export interface SandboxStepInput { kind: SandboxStepKind; target: string; value?: string }
+export interface SandboxStepResult {
+  index: number;
+  kind: string;
+  target: string;
+  status: string;
+  detail: string;
+  elapsedMs: number;
+}
+export interface SandboxSession {
+  id: string;
+  goal: string;
+  url: string;
+  workspacePath: string;
+  status: string;
+  steps: SandboxStepInput[];
+  nextIndex: number;
+  results: SandboxStepResult[];
+  domPreview: string;
+  authDomain?: string | null;
+  pausedReason?: string | null;
+  updatedAt: number;
+}
+export interface VaultSecretMeta {
+  id: string;
+  label: string;
+  domain: string;
+  username: string;
+  source: string;
+  maskedPreview: string;
+  updatedAt: number;
+}
+export interface SandboxState {
+  sessions: SandboxSession[];
+  activeId?: string | null;
+  vault: VaultSecretMeta[];
+}
+
+export interface ConnectorConfig {
+  id: string;
+  label: string;
+  category: string;
+  description: string;
+  enabled: boolean;
+  connected: boolean;
+  endpoint: string;
+  accountHint: string;
+  allowlist: string[];
+  readOnlyDefault: boolean;
+  maskedToken: string;
+  lastCheckedAt: number;
+  statusNote: string;
+}
+export interface ConnectorsState {
+  offlineDefault: boolean;
+  connectors: ConnectorConfig[];
+}
+
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
   if (!inDesktop()) return null;
   return invoke<T>(cmd, args);
@@ -785,6 +844,30 @@ export const ipc = {
   parallelList: () => call<ParallelGoalRun[]>("parallel_list"),
   parallelRun: (goal: string, steps: ParallelStepInput[], saveToSpace: boolean) =>
     call<ParallelGoalRun>("parallel_run", { goal, steps, saveToSpace }),
+  /** M72: Sandboxed Visual Browser / CUA, Zero-Exposure Vault & Opt-In Connectors. */
+  sandboxState: () => call<SandboxState>("sandbox_state"),
+  sandboxStart: (goal: string, url: string, steps: SandboxStepInput[]) =>
+    call<SandboxState>("sandbox_start", { goal, url, steps }),
+  sandboxPause: (sessionId: string) => call<SandboxState>("sandbox_pause", { sessionId }),
+  sandboxResume: (sessionId: string, handoffId?: string | null) =>
+    call<SandboxState>("sandbox_resume", { sessionId, handoffId }),
+  sandboxAbort: (sessionId: string) => call<SandboxState>("sandbox_abort", { sessionId }),
+  sandboxResetWorkspace: () => call<SandboxState>("sandbox_reset_workspace"),
+  vaultSaveSecret: (label: string, domain: string, username: string, secret: string, source?: string) =>
+    call<SandboxState>("vault_save_secret", { label, domain, username, secret, source }),
+  vaultDeleteSecret: (id: string) => call<SandboxState>("vault_delete_secret", { id }),
+  connectorsState: () => call<ConnectorsState>("connectors_state"),
+  connectorsConfigure: (
+    id: string,
+    endpoint: string,
+    accountHint: string,
+    allowlist: string[],
+    readOnlyDefault: boolean,
+    token?: string,
+  ) => call<ConnectorsState>("connectors_configure", { id, endpoint, accountHint, allowlist, readOnlyDefault, token }),
+  connectorsToggle: (id: string, enabled: boolean) => call<ConnectorsState>("connectors_toggle", { id, enabled }),
+  connectorsTest: (id: string) => call<ConnectorsState>("connectors_test", { id }),
+  connectorsDisconnect: (id: string) => call<ConnectorsState>("connectors_disconnect", { id }),
 };
 
 export const capabilityLabel: Record<Capability, string> = {

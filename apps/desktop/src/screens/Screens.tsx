@@ -20,6 +20,8 @@ import { ai } from "../lib/assistant";
 export { SCREENS, screenInfo, type Mode, type Screen };
 type Agent = "Nexo";
 const ParallelTasksCard = lazy(() => import("../components/ParallelTasksCard").then((m) => ({ default: m.ParallelTasksCard })));
+const CuaSandboxCard = lazy(() => import("../components/CuaSandboxCard").then((m) => ({ default: m.CuaSandboxCard })));
+const ConnectorsCard = lazy(() => import("../components/ConnectorsCard").then((m) => ({ default: m.ConnectorsCard })));
 
 export interface ScreenCtx {
   go: (s: Screen) => void;
@@ -1324,6 +1326,9 @@ function ComputerScreen({ ctx }: { ctx: ScreenCtx }) {
           {status && <p className={status.ok ? "ok small" : "chat-error"} role="status">{status.text}</p>}
         </Card>
         <WorkflowsCard ctx={ctx} on={on} />
+        <Suspense fallback={null}>
+          <CuaSandboxCard />
+        </Suspense>
       </div>
       <h4 className="section-h">Show them what you're working on <Tag kind="live">Active</Tag></h4>
       <div className="tile-grid">
@@ -1949,6 +1954,9 @@ function SettingsScreen({ ctx }: { ctx: ScreenCtx }) {
           <p className="muted small">Reduced motion follows your Mac (System Settings → Accessibility → Display).</p>
         </Card>
         <BackgroundCard />
+        <Suspense fallback={null}>
+          <ConnectorsCard />
+        </Suspense>
         <Card title="More settings" icon="settings">
           <ul className="link-list">{links.map((l) => <li key={l.s}><button className="link" onClick={() => ctx.go(l.s)}>{l.text}</button></li>)}</ul>
         </Card>

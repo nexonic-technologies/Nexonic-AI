@@ -644,6 +644,16 @@ fn with_custom(
     if let Some(sp) = crate::spaces::spaces_prompt(state) {
         out.push_str(&sp);
     }
+    let sb = crate::sandbox::sandbox_prompt(state);
+    if !sb.is_empty() {
+        out.push_str("\n\n");
+        out.push_str(&sb);
+    }
+    let cn = crate::connectors::connectors_prompt(state);
+    if !cn.is_empty() {
+        out.push_str("\n\n");
+        out.push_str(&cn);
+    }
     if let Some(m) = memory {
         out.push_str(&m);
     }
