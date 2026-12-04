@@ -2,7 +2,7 @@
  *  Real data only: where a feature is not built yet the page says so, and
  *  nothing pretends to work. */
 
-import { Fragment, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import type { PresenceState } from "@nexonic/design-system";
 import type { MotionLevel } from "@nexonic/design-system";
 import { Icon, type IconName } from "../components/Icon";
@@ -19,6 +19,7 @@ import { ai } from "../lib/assistant";
 
 export { SCREENS, screenInfo, type Mode, type Screen };
 type Agent = "Nexo";
+const ParallelTasksCard = lazy(() => import("../components/ParallelTasksCard").then((m) => ({ default: m.ParallelTasksCard })));
 
 export interface ScreenCtx {
   go: (s: Screen) => void;
@@ -1093,6 +1094,9 @@ function ActivityScreen({ ctx }: { ctx: ScreenCtx }) {
               ))}</ul>}
         </Card>
         <ProactiveCard ctx={ctx} />
+        <Suspense fallback={null}>
+          <ParallelTasksCard />
+        </Suspense>
       </div>
     </Page>
   );

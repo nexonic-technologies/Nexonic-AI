@@ -19,12 +19,14 @@ mod learn;
 mod licensing;
 mod listen;
 mod mascot;
+mod parallel;
 mod personalize;
 mod proactive;
 mod recall;
 mod rules;
 mod see;
 mod skills;
+mod spaces;
 #[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
 mod speech_prep;
 mod supertonic;
@@ -970,6 +972,16 @@ pub fn run() {
             triggers::triggers_run_now,
             triggers::activity_timeline_clear,
             triggers::activity_log_event,
+            spaces::spaces_state,
+            spaces::spaces_create,
+            spaces::spaces_select,
+            spaces::spaces_add_note,
+            spaces::spaces_reset,
+            spaces::spaces_delete,
+            spaces::stream_edit_note,
+            spaces::stream_delete_note,
+            parallel::parallel_list,
+            parallel::parallel_run,
             proactive::proactive_list,
             proactive::proactive_check,
             proactive::proactive_dismiss,
