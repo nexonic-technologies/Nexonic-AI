@@ -22,6 +22,7 @@ type Agent = "Nexo";
 const ParallelTasksCard = lazy(() => import("../components/ParallelTasksCard").then((m) => ({ default: m.ParallelTasksCard })));
 const CuaSandboxCard = lazy(() => import("../components/CuaSandboxCard").then((m) => ({ default: m.CuaSandboxCard })));
 const ConnectorsCard = lazy(() => import("../components/ConnectorsCard").then((m) => ({ default: m.ConnectorsCard })));
+const ReleaseAuditCard = lazy(() => import("../components/ReleaseAuditCard").then((m) => ({ default: m.ReleaseAuditCard })));
 
 export interface ScreenCtx {
   go: (s: Screen) => void;
@@ -1527,6 +1528,9 @@ function PrivacyScreen({ ctx }: { ctx: ScreenCtx }) {
           <dl className="facts">{rows.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>
           <p className="muted small">{hardening ? hardening.storageNote : "Hardening policies active (M43)."}</p>
         </Card>
+        <Suspense fallback={null}>
+          <ReleaseAuditCard />
+        </Suspense>
         <CustomRulesCard ctx={ctx} />
         <MascotControlsCard ctx={ctx} />
         <Card title="Your data" icon="memory" wide>

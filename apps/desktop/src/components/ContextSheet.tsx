@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Icon, type IconName } from "./Icon";
 import type { FoundFile } from "../lib/ipc";
 import { ai } from "../lib/assistant";
+import { trapDialogTabKey } from "../lib/a11y";
 
 /** Something the user is about to hand to Nexo. */
 export interface PendingContext {
@@ -53,7 +54,7 @@ export function ContextSheet({
   return (
     <div className="scrim" onClick={onClose}>
       <div className="about-dialog intel-dialog screen-dialog" role="dialog" aria-modal="true" aria-label={ctx.title} onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+        onKeyDown={(e) => { trapDialogTabKey(e.nativeEvent, e.currentTarget); if (e.key === "Escape") onClose(); }}>
         <header>
           <Icon name={ctx.icon} size={22} />
           <div>
@@ -124,7 +125,7 @@ export function SearchSheet({
   return (
     <div className="scrim" onClick={onClose}>
       <div className="about-dialog intel-dialog search-dialog" role="dialog" aria-modal="true" aria-label="Search your files" onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+        onKeyDown={(e) => { trapDialogTabKey(e.nativeEvent, e.currentTarget); if (e.key === "Escape") onClose(); }}>
         <header>
           <Icon name="search" size={22} />
           <div>
@@ -179,7 +180,7 @@ export function WebsiteSheet({ onRead, onClose }: { onRead: (url: string) => Pro
   return (
     <div className="scrim" onClick={onClose}>
       <div className="about-dialog intel-dialog" role="dialog" aria-modal="true" aria-label="Read a website" onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+        onKeyDown={(e) => { trapDialogTabKey(e.nativeEvent, e.currentTarget); if (e.key === "Escape") onClose(); }}>
         <header>
           <Icon name="world" size={22} />
           <div>

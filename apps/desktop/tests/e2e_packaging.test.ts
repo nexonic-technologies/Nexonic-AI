@@ -78,6 +78,7 @@ test("packaging and CI verification shell scripts pass bash syntax validation", 
     "scripts/build-helpers.sh",
     "scripts/build-embed-model.sh",
     "scripts/owner-policy.sh",
+    "scripts/release-preflight.sh",
   ]) {
     const abs = resolve(ROOT, rel);
     assert.ok(existsSync(abs), `Missing file: ${rel}`);

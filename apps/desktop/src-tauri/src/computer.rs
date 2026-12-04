@@ -332,6 +332,83 @@ pub fn check_act(kind: &str, value: &str) -> Result<String, String> {
     }
 }
 
+#[cfg(any(test, target_os = "windows"))]
+pub fn format_windows_sendkeys(kind: &str, value: &str) -> Result<String, String> {
+    match kind {
+        "type" => {
+            let mut out = String::with_capacity(value.len());
+            for ch in value.chars() {
+                if matches!(
+                    ch,
+                    '+' | '^' | '%' | '~' | '(' | ')' | '{' | '}' | '[' | ']'
+                ) {
+                    out.push('{');
+                    out.push(ch);
+                    out.push('}');
+                } else {
+                    out.push(ch);
+                }
+            }
+            Ok(out)
+        }
+        "keys" => {
+            let mut mods = String::new();
+            let mut main_key = String::new();
+            for raw in value.split('+') {
+                let p = raw.trim().to_ascii_lowercase();
+                match p.as_str() {
+                    "ctrl" | "control" | "cmd" | "command" => mods.push('^'),
+                    "alt" | "option" | "opt" => mods.push('%'),
+                    "shift" => mods.push('+'),
+                    "enter" | "return" => main_key = "{ENTER}".into(),
+                    "tab" => main_key = "{TAB}".into(),
+                    "escape" | "esc" => main_key = "{ESC}".into(),
+                    "backspace" => main_key = "{BACKSPACE}".into(),
+                    "delete" => main_key = "{DELETE}".into(),
+                    "up" => main_key = "{UP}".into(),
+                    "down" => main_key = "{DOWN}".into(),
+                    "left" => main_key = "{LEFT}".into(),
+                    "right" => main_key = "{RIGHT}".into(),
+                    "space" => main_key = " ".into(),
+                    other => main_key = other.to_string(),
+                }
+            }
+            Ok(format!("{mods}{main_key}"))
+        }
+        _ => Err("Windows UI click requires a keyboard shortcut or text step.".into()),
+    }
+}
+
+#[cfg(any(test, target_os = "linux"))]
+pub fn format_xdotool_args(kind: &str, value: &str) -> Result<Vec<String>, String> {
+    match kind {
+        "type" => Ok(vec![
+            "type".into(),
+            "--clearmodifiers".into(),
+            value.to_string(),
+        ]),
+        "keys" => {
+            let mapped: Vec<String> = value
+                .split('+')
+                .map(|p| match p.trim().to_ascii_lowercase().as_str() {
+                    "cmd" | "command" => "Super_L".into(),
+                    "enter" | "return" => "Return".into(),
+                    "escape" | "esc" => "Escape".into(),
+                    "backspace" => "BackSpace".into(),
+                    "delete" => "Delete".into(),
+                    other => other.to_string(),
+                })
+                .collect();
+            Ok(vec![
+                "key".into(),
+                "--clearmodifiers".into(),
+                mapped.join("+"),
+            ])
+        }
+        _ => Err("Linux automation click supports typing and key shortcuts via xdotool.".into()),
+    }
+}
+
 /// Types text, presses a key combination or clicks a named button or menu
 /// item in the app the user was working in (the one in front of Nexonic AI).
 /// `kind`: "type" | "keys" | "click". Returns what was done.
@@ -348,31 +425,67 @@ pub async fn computer_act(
         "Computer automation",
     )?;
     let value = check_act(&kind, &value)?;
-    if !cfg!(target_os = "macos") {
-        return Err("Acting in other apps needs macOS.".into());
-    }
     run_act_helper(&app, &kind, &value).await
 }
 
 fn run_act_blocking(app: &AppHandle, kind: &str, value: &str) -> Result<String, String> {
-    let helper = crate::see::helper_path(app).ok_or(
-        "Typing and clicking are not included in this build (development build). Release builds ship them inside the app.",
-    )?;
-    let args = vec![
-        "act".into(),
-        std::process::id().to_string(),
-        kind.to_string(),
-        value.to_string(),
-    ];
-    let out = crate::see::run_helper(helper, args)?;
-    let line: serde_json::Value = serde_json::from_str(out.lines().last().unwrap_or(""))
-        .map_err(|_| "The helper gave no answer.".to_string())?;
-    match line["type"].as_str() {
-        Some("act") => Ok(line["did"].as_str().unwrap_or("Done").to_string()),
-        _ => Err(line["message"]
-            .as_str()
-            .unwrap_or("It did not work.")
-            .to_string()),
+    #[cfg(target_os = "macos")]
+    {
+        let helper = crate::see::helper_path(app).ok_or(
+            "Typing and clicking are not included in this build (development build). Release builds ship them inside the app.",
+        )?;
+        let args = vec![
+            "act".into(),
+            std::process::id().to_string(),
+            kind.to_string(),
+            value.to_string(),
+        ];
+        let out = crate::see::run_helper(helper, args)?;
+        let line: serde_json::Value = serde_json::from_str(out.lines().last().unwrap_or(""))
+            .map_err(|_| "The helper gave no answer.".to_string())?;
+        match line["type"].as_str() {
+            Some("act") => Ok(line["did"].as_str().unwrap_or("Done").to_string()),
+            _ => Err(line["message"]
+                .as_str()
+                .unwrap_or("It did not work.")
+                .to_string()),
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = app;
+        let sk = format_windows_sendkeys(kind, value)?;
+        let escaped = sk.replace('\'', "''");
+        let ps = format!(
+            "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('{escaped}')"
+        );
+        let st = Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
+            .status()
+            .map_err(|e| format!("Windows UIA SendKeys failed: {e}"))?;
+        if st.success() {
+            Ok(format!("Sent {kind} to active Windows window"))
+        } else {
+            Err("Windows SendKeys did not succeed.".into())
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = app;
+        let args = format_xdotool_args(kind, value)?;
+        let st = Command::new("xdotool").args(&args).status().map_err(|_| {
+            "Install `xdotool` on Linux to send typed text or shortcuts.".to_string()
+        })?;
+        if st.success() {
+            Ok(format!("Executed xdotool {kind}"))
+        } else {
+            Err("xdotool could not deliver action to active window.".into())
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    {
+        let _ = (app, kind, value);
+        Err("Desktop app actions are supported on macOS, Windows, and Linux.".into())
     }
 }
 
@@ -818,5 +931,26 @@ mod tests {
         assert!(after.is_empty());
 
         std::fs::remove_dir_all(home).ok();
+    }
+
+    #[test]
+    fn windows_and_linux_key_formatters_escape_and_map_cleanly() {
+        assert_eq!(
+            format_windows_sendkeys("type", "a+b(1)").unwrap(),
+            "a{+}b{(}1{)}"
+        );
+        assert_eq!(format_windows_sendkeys("keys", "ctrl+s").unwrap(), "^s");
+        assert_eq!(
+            format_windows_sendkeys("keys", "alt+enter").unwrap(),
+            "%{ENTER}"
+        );
+        assert_eq!(
+            format_xdotool_args("keys", "cmd+return").unwrap(),
+            vec!["key", "--clearmodifiers", "Super_L+Return"]
+        );
+        assert_eq!(
+            format_xdotool_args("type", "hello").unwrap(),
+            vec!["type", "--clearmodifiers", "hello"]
+        );
     }
 }

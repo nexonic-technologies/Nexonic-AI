@@ -31,7 +31,7 @@ What works right now, what uses local models, and what is still a stub or deferr
 
 | Capability | Status | Details |
 | :--- | :--- | :--- |
-| Windows & Linux native helpers (mic, screen) | **Next** | Currently macOS-first (`nexonic-listen` & `nexonic-see` Swift binaries). Windows parity is tracked in [WINDOWS_ROADMAP.md](./WINDOWS_ROADMAP.md) |
-| Whole-database encryption (SQLCipher) | **Planned** | Memory contents are already encrypted (XChaCha20-Poly1305, key in the OS keychain); encrypting the whole database file is planned |
+| Windows, Linux & Android native edges (`M75–M76`) | **Code ready** | Cross-platform `see.rs` (`Windows.Media.Ocr`, Linux `grim`/`tesseract`), `computer.rs` (`SendKeys`, `xdotool`), Android `RECORD_AUDIO` + Kotlin `NexoAndroidVoice` (`SpeechRecognizer` + `TextToSpeech`), and cross-platform `listen.rs`/`listen.ts` bridge active alongside macOS Swift helpers |
+| Whole-database encryption (SQLCipher) & OS signing certs (`M74`, `M77`) | **Audit ready · External certs needed** | Row/field `XChaCha20-Poly1305` + Keychain/NTFS `icacls` audit + modal keyboard focus-traps + `release_audit` IPC + `scripts/release-preflight.sh` live; whole-DB SQLCipher wrapper, Apple Developer ID notarization, Windows Authenticode, Play keystore, and M5 interactive pass need external certs/hardware |
 | Always-on agent & connectors (`Phase L`, `M68`–`M72` done; `M73` local runtimes done) | **Done** | Full Phase L (`M68`–`M72`) complete under One Nexo plus `M73` optional localhost engines (`Ollama` & `LM Studio` discovery/SSE routing via `nexonic_model_router::runtimes` and `LocalRuntimesPanel.tsx` alongside built-in `Qwen3.5 2B`, CUA sandbox, OS vault handoff, and opt-in connectors) |
 | Cloud model sync / team workspaces | **Not started** | Intentionally local-first on a single machine |

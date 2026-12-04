@@ -29,6 +29,31 @@ export function pickLocale(status: ListenStatus | null, chosen: string | null): 
   return (local.find((l) => l.id === "en_US") ?? local[0])!.id;
 }
 
+interface AndroidVoiceBridge {
+  isAvailable?: () => boolean;
+  startListening?: (locale: string) => void;
+  stopListening?: () => void;
+  cancelListening?: () => void;
+  speakText?: (text: string, locale: string) => void;
+}
+
+function androidBridge(): AndroidVoiceBridge | undefined {
+  return (window as unknown as { NexoAndroidVoice?: AndroidVoiceBridge }).NexoAndroidVoice;
+}
+
+interface SpeechRecLike {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onstart: (() => void) | null;
+  onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void) | null;
+  onerror: ((ev: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
 export function useListening(opts: {
   locale: string | null;
   autoSend: boolean;
@@ -44,6 +69,7 @@ export function useListening(opts: {
   const timer = useRef(0);
   const heard = useRef("");
   const active = useRef(false);
+  const bridgeStop = useRef<{ stop: () => void; cancel: () => void } | null>(null);
 
   const refresh = useCallback(async () => {
     const s: ListenStatus | null = inDesktop()
@@ -59,7 +85,8 @@ export function useListening(opts: {
     clearTimer();
     if (!active.current) return;
     setPhase("finishing");
-    void ipc.listenStop();
+    if (bridgeStop.current) bridgeStop.current.stop();
+    else void ipc.listenStop();
   }, []);
 
   const cancel = useCallback(() => {
@@ -67,7 +94,12 @@ export function useListening(opts: {
     active.current = false;
     heard.current = "";
     setPhase("idle");
-    void ipc.listenCancel();
+    if (bridgeStop.current) {
+      bridgeStop.current.cancel();
+      bridgeStop.current = null;
+    } else {
+      void ipc.listenCancel();
+    }
   }, []);
 
   const start = useCallback(async () => {
@@ -123,15 +155,79 @@ export function useListening(opts: {
       }
     };
     try {
+      if (s.speech === "bridge") {
+        const android = androidBridge();
+        if (android?.startListening) {
+          const handler = (ev: Event) => {
+            const detail = (ev as CustomEvent<ListenEvent>).detail;
+            if (detail) onEvent(detail);
+            if (detail?.type === "end") {
+              window.removeEventListener("nexo-android-voice", handler);
+              bridgeStop.current = null;
+            }
+          };
+          window.addEventListener("nexo-android-voice", handler);
+          bridgeStop.current = {
+            stop: () => android.stopListening?.(),
+            cancel: () => {
+              window.removeEventListener("nexo-android-voice", handler);
+              android.cancelListening?.();
+            },
+          };
+          android.startListening(locale);
+          return;
+        }
+
+        const win = window as unknown as {
+          SpeechRecognition?: new () => SpeechRecLike;
+          webkitSpeechRecognition?: new () => SpeechRecLike;
+        };
+        const Rec = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+        if (!Rec) {
+          throw new Error("Speech recognition bridge is unavailable in this webview.");
+        }
+        const rec = new Rec();
+        rec.lang = locale.replace("_", "-");
+        rec.interimResults = true;
+        rec.continuous = false;
+        rec.onstart = () => onEvent({ type: "ready", locale });
+        rec.onresult = (ev) => {
+          let partialText = "";
+          let finalText = "";
+          for (let i = 0; i < ev.results.length; i++) {
+            const item = ev.results[i];
+            const t = item?.[0]?.transcript ?? "";
+            if (item?.isFinal) finalText += t;
+            else partialText += t;
+          }
+          if (partialText) onEvent({ type: "partial", text: partialText });
+          if (finalText) onEvent({ type: "final", text: finalText });
+        };
+        rec.onerror = (ev) => onEvent({ type: "error", message: `Speech error: ${ev.error ?? "unknown"}`, code: ev.error ?? null });
+        rec.onend = () => {
+          bridgeStop.current = null;
+          onEvent({ type: "end" });
+        };
+        bridgeStop.current = { stop: () => rec.stop(), cancel: () => rec.abort() };
+        rec.start();
+        return;
+      }
       await ipc.listenStart(locale, onEvent);
     } catch (err) {
       active.current = false;
+      bridgeStop.current = null;
       setPhase("idle");
       setError(String(err));
     }
   }, [status, refresh, stop]);
 
-  useEffect(() => () => { clearTimer(); if (active.current) void ipc.listenCancel(); }, []);
+  useEffect(() => () => {
+    clearTimer();
+    if (active.current) {
+      if (bridgeStop.current) bridgeStop.current.cancel();
+      else void ipc.listenCancel();
+    }
+  }, []);
 
   return { phase, error, status, refresh, start, stop, cancel, clearError: () => setError(null) };
 }

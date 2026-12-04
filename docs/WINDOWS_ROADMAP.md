@@ -17,12 +17,12 @@ Goal from the [Master Plan](MASTER_PLAN.md): Nexo runs on **any device**. Order:
 | Component | macOS Implementation (Current) | Windows Target Implementation | Priority |
 |---|---|---|---|
 | **Master Key & Secret Vault** | macOS Keychain (`security-framework`) | Cross-platform `keyring` → Windows Credential Manager (`M57`, done); next: optional DPAPI binding | P0 (done) |
-| **Database File ACLs** | POSIX `0600` (`chmod`) in `persist.rs` & `hardening.rs` | **Owner-only NTFS DACL via `icacls /inheritance:r /grant:r` in `persist.rs` (`M67`, done);** next: native Win32 SID verification in `is_private_file_mode` | P0 (partial) |
-| **Low-RAM Local Brain Tiers** | `Qwen3.5 2B Q4_K_M` (`16K` -> `2K` KV) on `8–16+ GB` Unified Memory | **`Qwen3.5 2B Q4_K_M` CPU download (`M59`) + RAM-tiered `memory_tier` KV caps (`M64`, done):** `< 6 GB` uses `2K` KV + recommends free cloud pool; `8 GB` CPU uses `4K` KV; `16 GB+` CPU uses `8K` KV. Next: Vulkan/DirectML offload | P0 (partial) |
-| **Speech Recognition (`listen.rs`)** | `nexonic-listen` Swift binary (`SFSpeechRecognizer`) | Embedded CPU `whisper.cpp` (`tiny`/`base` quantized) + WASAPI microphone capture with live RMS levels | P1 |
-| **Screen & Document Reading (`see.rs`, `context.rs`)** | `nexonic-see` Swift binary (ScreenCaptureKit + Apple Vision + PDFKit) | **Cross-platform pure-Rust text/Markdown/CSV/JSON/HTML/RTF (`M64`) + `.docx`/`.odt` (`M67`) + `.pdf` (`M68`) extraction & bounded home-folder search (done);** next: Windows Graphics Capture / DXGI + `Windows.Media.Ocr` | P1 (partial) |
-| **Computer Control (`computer.rs`)** | AppleScript / Accessibility `AXUIElement` + `CGEvent` | Link/file/folder opening via shell (`M57`, done); next: `ShellExecuteW` + Windows UI Automation (`IUIAutomation`) + `SendInput` (preserving user-per-step confirmation & emergency stop) | P1 |
-| **Installer, Signing & Updates** | `.app` + mounted `.dmg` verification (`scripts/verify-dmg.sh`) | Tauri NSIS `.exe` & WiX `.msi` + signed in-app auto-update on `windows-latest` (`M57–M58`, done); next: Authenticode EV signing & Win32 AppUserModelID toast polish | P2 (next) |
+| **Database File ACLs** | POSIX `0600` (`chmod`) in `persist.rs` & `hardening.rs` | **Owner-only NTFS DACL via `icacls /inheritance:r /grant:r` (`M67`) + live `is_private_file_mode` `icacls` check (`M74`, done)** | P0 (done) |
+| **Low-RAM Local Brain Tiers** | `Qwen3.5 2B Q4_K_M` (`16K` -> `2K` KV) on `8–16+ GB` Unified Memory | **`Qwen3.5 2B Q4_K_M` CPU download (`M59`) + RAM-tiered `memory_tier` KV caps (`M64`, done) + optional localhost `Ollama`/`LM Studio` (`M73`, done).** Next: Vulkan/DirectML offload | P0 (done) |
+| **Speech Recognition (`listen.rs`)** | `nexonic-listen` Swift binary (`SFSpeechRecognizer`) | **Cross-platform Web Speech / Android `NexoAndroidVoice` bridge (`M75–M76`, done);** optional future: embedded `whisper.cpp` | P1 (done) |
+| **Screen & Document Reading (`see.rs`, `context.rs`)** | `nexonic-see` Swift binary (ScreenCaptureKit + Apple Vision + PDFKit) | **Pure-Rust docs/PDF (`M64–M68`, done) + PowerShell `System.Drawing` & WinRT `Windows.Media.Ocr` + Linux `grim`/`tesseract` (`M76`, done)** | P1 (done) |
+| **Computer Control (`computer.rs`)** | AppleScript / Accessibility `AXUIElement` + `CGEvent` | **Explorer/xdg-open (`M57`) + PowerShell `SendKeys` & Linux `xdotool` via unified `run_act_blocking` (`M76`, done)** | P1 (done) |
+| **Installer, Signing & Updates** | `.app` + mounted `.dmg` verification (`scripts/verify-dmg.sh`) | Tauri NSIS `.exe` & WiX `.msi` + signed in-app auto-update (`M57–M58`, done) + `release_audit` & `scripts/release-preflight.sh` (`M77`, done); remaining: user Authenticode EV cert | P2 (cert needed) |
 
 ---
 

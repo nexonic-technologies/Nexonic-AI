@@ -37,4 +37,18 @@ test("every modal scrim dialog declares aria-modal and Escape close handling", (
   const appModals = (appSrc.match(/aria-modal="true"/g) ?? []).length;
   assert.ok(appModals >= 4, `Expected >=4 modal dialogs in App.tsx, saw ${appModals}`);
   assert.ok(appSrc.includes('e.key === "Escape"'), "Global Escape close in App.tsx");
+
+  // Phase K Accessibility audit: Skip link, main landmark, focus-visible ring, and Tab focus-trap helper.
+  assert.ok(appSrc.includes('className="skip-link"') && appSrc.includes('href="#main-content"'), "Skip to main content link");
+  assert.ok(appSrc.includes('id="main-content"'), "Main content landmark id");
+  assert.ok(appSrc.includes("trapDialogTabKey"), "Modal Tab focus-trap in App.tsx");
+
+  const appCss = readFileSync(resolve(DESKTOP_SRC, "styles/app.css"), "utf8");
+  assert.ok(appCss.includes(":focus-visible"), "Keyboard focus-visible outline styling");
+  assert.ok(appCss.includes(".skip-link:focus-visible"), "Skip link visible on keyboard focus");
+
+  for (const modal of ["components/MemoryReview.tsx", "components/VoiceSettings.tsx", "components/ContextSheet.tsx"]) {
+    const src = readFileSync(resolve(DESKTOP_SRC, modal), "utf8");
+    assert.ok(src.includes("trapDialogTabKey"), `${modal} wires Tab focus-trap`);
+  }
 });
