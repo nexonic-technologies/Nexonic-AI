@@ -416,6 +416,24 @@ fn run_check_blocking(app: &AppHandle) -> Result<ProactiveCheckResult, String> {
     if !reasoning_on(&state) {
         return Err("Turn on Background reasoning first so Nexo can check in proactively.".into());
     }
+    {
+        let st = {
+            let mem = state.memory.lock().map_err(|e| e.to_string())?;
+            crate::rules::load_rules(&mem)
+        };
+        let mut perms = state.permissions.lock().map_err(|e| e.to_string())?;
+        let verdict = crate::rules::evaluate_preflight(
+            &mut perms,
+            &st,
+            nexonic_permissions::ExecutionMode::BackgroundReadOnly,
+            "background",
+            "proactive_check",
+            "",
+        );
+        if verdict.verdict != "allow" {
+            return Err(verdict.reason);
+        }
+    }
     let now_secs = crate::now_secs();
     let (gathered, cur_state) = {
         let mut mem = state.memory.lock().map_err(|e| e.to_string())?;

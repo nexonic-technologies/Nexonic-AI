@@ -638,6 +638,9 @@ fn with_custom(
     if let Some(o) = crate::tools::outcomes_prompt(state) {
         out.push_str(&o);
     }
+    if let Some(r) = crate::rules::rules_prompt(state) {
+        out.push_str(&r);
+    }
     if let Some(m) = memory {
         out.push_str(&m);
     }

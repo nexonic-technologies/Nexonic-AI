@@ -1,0 +1,682 @@
+//! Custom Rules & Preflight Auto-Review for Nexo (Phase L / M68).
+//!
+//! Lets the user define natural-language boundaries and per-action rules with
+//! four authority tiers (`auto`, `preauthorized`, `ask`, `never`) stored encrypted
+//! in SQLite (`rules.custom`). Every rule is evaluated by [`evaluate_preflight`]
+//! alongside `nexonic_permissions::evaluate_authority`, which guarantees two
+//! hard safety invariants that custom rules can never weaken:
+//! 1. Background monitoring & proactive scans stay strictly read-only.
+//! 2. High-impact actions (credentials, permanent deletes, financial/external)
+//!    always require explicit user confirmation unless denied outright.
+
+use nexonic_memory_engine::persist::PersistentMemory;
+use nexonic_permissions::{
+    evaluate_authority, ActionCategory, Actor, AuthorityTier, Decision, ExecutionMode,
+    HighImpactAction, Permissions, RuleOutcome,
+};
+use serde::{Deserialize, Serialize};
+use tauri::State;
+
+use crate::learn::store_kv;
+use crate::AppState;
+
+pub const RULES_KEY: &str = "rules.custom";
+const MAX_RULES: usize = 40;
+const MAX_NOTES_CHARS: usize = 600;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomRule {
+    pub id: String,
+    pub title: String,
+    pub target_kind: String,
+    pub pattern: String,
+    pub tier: String,
+    pub enabled: bool,
+    pub created_at: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CustomRulesState {
+    pub rules: Vec<CustomRule>,
+    pub notes: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoReviewVerdict {
+    pub verdict: String,
+    pub tier: String,
+    pub read_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_title: Option<String>,
+    pub reason: String,
+}
+
+fn clean_inline(raw: &str) -> String {
+    raw.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub fn normalize_tier(raw: &str) -> Result<&'static str, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "auto" | "auto_run" | "autorun" => Ok("auto"),
+        "preauthorized" | "pre_authorized" | "prompt" => Ok("preauthorized"),
+        "ask" | "ask_every_time" => Ok("ask"),
+        "never" | "never_allow" | "block" => Ok("never"),
+        other => Err(format!("Unsupported authority tier: {other}")),
+    }
+}
+
+pub fn normalize_target_kind(raw: &str) -> Result<&'static str, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "all" | "*" | "" => Ok("all"),
+        "read_file" | "list_folder" | "fetch_web" | "calendar" | "action" | "background" => {
+            Ok(match raw.trim().to_ascii_lowercase().as_str() {
+                "read_file" => "read_file",
+                "list_folder" => "list_folder",
+                "fetch_web" => "fetch_web",
+                "calendar" => "calendar",
+                "action" => "action",
+                _ => "background",
+            })
+        }
+        other => Err(format!("Unsupported rule target kind: {other}")),
+    }
+}
+
+fn to_authority_tier(raw: &str) -> AuthorityTier {
+    match raw {
+        "auto" => AuthorityTier::AutoRun,
+        "preauthorized" => AuthorityTier::PreAuthorized,
+        "never" => AuthorityTier::NeverAllow,
+        _ => AuthorityTier::AskEveryTime,
+    }
+}
+
+fn tier_label(t: AuthorityTier) -> &'static str {
+    match t {
+        AuthorityTier::AutoRun => "auto",
+        AuthorityTier::PreAuthorized => "preauthorized",
+        AuthorityTier::AskEveryTime => "ask",
+        AuthorityTier::NeverAllow => "never",
+    }
+}
+
+fn classify_action(kind: &str, target: &str) -> ActionCategory {
+    let lower_k = kind.trim().to_ascii_lowercase();
+    let lower_t = target.trim().to_ascii_lowercase();
+    let combined = format!("{lower_k} {lower_t}");
+
+    const CREDENTIAL_CUES: &[&str] = &[
+        "password",
+        "keychain",
+        "token",
+        "secret",
+        ".ssh",
+        "credential",
+        "api_key",
+    ];
+    const DELETE_CUES: &[&str] = &["rm ", "rm -", "delete", "erase", "wipe", "unlink", "purge"];
+    const FINANCE_CUES: &[&str] = &[
+        "checkout", "purchase", "payment", "wire", "transfer", "billing",
+    ];
+    const EXTERNAL_CUES: &[&str] = &["send email", "slack", "teams", "webhook", "post external"];
+
+    if CREDENTIAL_CUES.iter().any(|c| combined.contains(c)) {
+        return ActionCategory::HighImpact(HighImpactAction::SecuritySettingChange);
+    }
+    if DELETE_CUES.iter().any(|c| combined.contains(c)) {
+        return ActionCategory::HighImpact(HighImpactAction::PermanentDeletion);
+    }
+    if FINANCE_CUES.iter().any(|c| combined.contains(c)) {
+        return ActionCategory::HighImpact(HighImpactAction::FinancialTransaction);
+    }
+    if EXTERNAL_CUES.iter().any(|c| combined.contains(c)) {
+        return ActionCategory::HighImpact(HighImpactAction::SensitiveExternalMessage);
+    }
+
+    match lower_k.as_str() {
+        "read_file" | "list_folder" | "fetch_web" | "calendar" | "background" | "proactive" => {
+            ActionCategory::ReadOnly
+        }
+        _ => ActionCategory::Mutating,
+    }
+}
+
+fn required_capability(kind: &str, mode: ExecutionMode) -> Option<nexonic_permissions::Capability> {
+    use nexonic_permissions::Capability;
+    if mode == ExecutionMode::BackgroundReadOnly {
+        return Some(Capability::BackgroundReasoning);
+    }
+    match kind.trim().to_ascii_lowercase().as_str() {
+        "read_file" | "list_folder" => Some(Capability::FilesAndFolders),
+        "fetch_web" => Some(Capability::WebsiteContext),
+        "calendar" => Some(Capability::Applications),
+        "action" | "type" | "press" | "click" | "app" | "url" | "file" | "folder" => {
+            Some(Capability::ComputerAutomation)
+        }
+        "background" | "proactive" => Some(Capability::BackgroundReasoning),
+        _ => None,
+    }
+}
+
+fn rule_matches(rule: &CustomRule, kind: &str, target: &str) -> bool {
+    if !rule.enabled {
+        return false;
+    }
+    let rk = rule.target_kind.to_ascii_lowercase();
+    let kind_l = kind.trim().to_ascii_lowercase();
+    if rk != "all" && rk != kind_l {
+        return false;
+    }
+    let pat = rule.pattern.trim().to_ascii_lowercase();
+    if pat.is_empty() || pat == "*" {
+        return true;
+    }
+    target.to_ascii_lowercase().contains(&pat) || kind_l.contains(&pat)
+}
+
+fn prompt_preauthorizes(prompt: &str, kind: &str, target: &str) -> bool {
+    let p = prompt.trim().to_ascii_lowercase();
+    if p.is_empty() {
+        return false;
+    }
+    let has_grant_phrase = [
+        "automatically",
+        "without asking",
+        "auto run",
+        "go ahead and",
+        "feel free to",
+        "allowed to",
+    ]
+    .iter()
+    .any(|phrase| p.contains(phrase));
+    if !has_grant_phrase {
+        return false;
+    }
+    let t = target.trim().to_ascii_lowercase();
+    let k = kind.trim().to_ascii_lowercase().replace('_', " ");
+    (!t.is_empty() && p.contains(&t)) || p.contains(&k)
+}
+
+/// Evaluates whether an action or background operation is allowed, needs confirmation,
+/// or is denied under current permissions, execution mode, and Custom Rules.
+pub fn evaluate_preflight(
+    perms: &mut Permissions,
+    rules_state: &CustomRulesState,
+    mode: ExecutionMode,
+    kind: &str,
+    target: &str,
+    user_prompt: &str,
+) -> AutoReviewVerdict {
+    if perms.is_stopped() {
+        return AutoReviewVerdict {
+            verdict: "deny".into(),
+            tier: "never".into(),
+            read_only: mode == ExecutionMode::BackgroundReadOnly,
+            rule_id: None,
+            rule_title: None,
+            reason: "Emergency Stop is active. Resume permissions before Nexo can run tools."
+                .into(),
+        };
+    }
+
+    let category = classify_action(kind, target);
+    let is_read_only = matches!(category, ActionCategory::ReadOnly);
+
+    if mode == ExecutionMode::BackgroundReadOnly && !is_read_only {
+        return AutoReviewVerdict {
+            verdict: "deny".into(),
+            tier: "never".into(),
+            read_only: false,
+            rule_id: None,
+            rule_title: None,
+            reason: "Blocked: background scans are strictly read-only and cannot modify state."
+                .into(),
+        };
+    }
+
+    if let Some(cap) = required_capability(kind, mode) {
+        let scope_arg = if target.trim().is_empty() {
+            None
+        } else {
+            Some(target.trim())
+        };
+        if matches!(
+            perms.check(&Actor::Agent("nexo".into()), cap, scope_arg),
+            Decision::Denied(_)
+        ) {
+            return AutoReviewVerdict {
+                verdict: "deny".into(),
+                tier: "never".into(),
+                read_only: is_read_only,
+                rule_id: None,
+                rule_title: None,
+                reason: format!("Permission {cap:?} is not granted for this action."),
+            };
+        }
+    }
+
+    // Strictest matching rule wins (NeverAllow > AskEveryTime > PreAuthorized > AutoRun).
+    let mut matched: Option<&CustomRule> = None;
+    let mut best_tier = if mode == ExecutionMode::BackgroundReadOnly {
+        AuthorityTier::AutoRun
+    } else {
+        AuthorityTier::AskEveryTime
+    };
+
+    for rule in &rules_state.rules {
+        if rule_matches(rule, kind, target) {
+            let t = to_authority_tier(&rule.tier);
+            if matched.is_none() || t >= best_tier {
+                best_tier = t;
+                matched = Some(rule);
+            }
+        }
+    }
+
+    let preauthorized = prompt_preauthorizes(user_prompt, kind, target);
+    let outcome = evaluate_authority(perms.is_stopped(), mode, category, best_tier, preauthorized);
+
+    let (verdict, reason) = match outcome {
+        RuleOutcome::Allow => (
+            "allow",
+            match matched {
+                Some(r) => format!("Allowed by Custom Rule \"{}\".", r.title),
+                None => "Allowed (read-only background check).".into(),
+            },
+        ),
+        RuleOutcome::NeedsConfirmation => {
+            let msg = if matches!(category, ActionCategory::HighImpact(_)) {
+                "Safety invariant: high-impact operations always require explicit confirmation."
+                    .into()
+            } else if let Some(r) = matched {
+                format!(
+                    "Custom Rule \"{}\" requires your confirmation first.",
+                    r.title
+                )
+            } else {
+                "Awaiting your confirmation before running this action.".into()
+            };
+            ("ask", msg)
+        }
+        RuleOutcome::Deny(_) => (
+            "deny",
+            match matched {
+                Some(r) => format!("Blocked by Custom Rule \"{}\".", r.title),
+                None => "Blocked by safety policy.".into(),
+            },
+        ),
+    };
+
+    AutoReviewVerdict {
+        verdict: verdict.into(),
+        tier: tier_label(best_tier).into(),
+        read_only: is_read_only,
+        rule_id: matched.map(|r| r.id.clone()),
+        rule_title: matched.map(|r| r.title.clone()),
+        reason,
+    }
+}
+
+pub fn load_rules(mem: &PersistentMemory) -> CustomRulesState {
+    let mut st: CustomRulesState = mem
+        .get_value(RULES_KEY)
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    st.notes = clean_inline(&st.notes)
+        .chars()
+        .take(MAX_NOTES_CHARS)
+        .collect();
+    st
+}
+
+pub fn save_rules(mem: &mut PersistentMemory, state: &CustomRulesState) -> Result<(), String> {
+    store_kv(mem, RULES_KEY, state)
+}
+
+pub fn rules_prompt_section(mem: &PersistentMemory) -> Option<String> {
+    let st = load_rules(mem);
+    let active: Vec<String> = st
+        .rules
+        .iter()
+        .filter(|r| r.enabled)
+        .take(8)
+        .map(|r| {
+            let scope = if r.pattern.trim().is_empty() {
+                r.target_kind.clone()
+            } else {
+                format!("{} ({})", r.target_kind, r.pattern)
+            };
+            format!("- [{}] {} -> {}", r.tier, scope, r.title)
+        })
+        .collect();
+    if active.is_empty() && st.notes.trim().is_empty() {
+        return None;
+    }
+    let mut parts = vec![String::from(
+        "User Custom Rules & boundaries (background checks stay read-only; security/deletes/payments always confirm):",
+    )];
+    if !active.is_empty() {
+        parts.push(active.join("\n"));
+    }
+    if !st.notes.trim().is_empty() {
+        parts.push(format!("Notes: {}", st.notes.trim()));
+    }
+    Some(format!("\n\n{}", parts.join("\n")))
+}
+
+pub(crate) fn rules_prompt(state: &AppState) -> Option<String> {
+    state
+        .memory
+        .lock()
+        .ok()
+        .and_then(|m| rules_prompt_section(&m))
+}
+
+pub fn add_rule_in_mem(
+    mem: &mut PersistentMemory,
+    title: &str,
+    target_kind: &str,
+    pattern: &str,
+    tier: &str,
+    now_secs: u64,
+) -> Result<CustomRulesState, String> {
+    let clean_title = clean_inline(title);
+    if clean_title.chars().count() < 3 || clean_title.chars().count() > 64 {
+        return Err("Rule title must be between 3 and 64 characters.".into());
+    }
+    let kind = normalize_target_kind(target_kind)?;
+    let norm_tier = normalize_tier(tier)?;
+    let clean_pat: String = clean_inline(pattern).chars().take(80).collect();
+
+    let mut st = load_rules(mem);
+    if st.rules.len() >= MAX_RULES {
+        return Err(format!("Maximum of {MAX_RULES} custom rules reached."));
+    }
+    let id = format!("rule_{}_{}", now_secs, st.rules.len());
+    st.rules.push(CustomRule {
+        id,
+        title: clean_title,
+        target_kind: kind.into(),
+        pattern: clean_pat,
+        tier: norm_tier.into(),
+        enabled: true,
+        created_at: now_secs,
+    });
+    save_rules(mem, &st)?;
+    Ok(st)
+}
+
+#[tauri::command]
+pub fn rules_state(state: State<'_, AppState>) -> CustomRulesState {
+    state
+        .memory
+        .lock()
+        .ok()
+        .map(|m| load_rules(&m))
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn rules_add(
+    state: State<'_, AppState>,
+    title: String,
+    target_kind: String,
+    pattern: String,
+    tier: String,
+) -> Result<CustomRulesState, String> {
+    let mut mem = state.memory.lock().map_err(|e| e.to_string())?;
+    add_rule_in_mem(
+        &mut mem,
+        &title,
+        &target_kind,
+        &pattern,
+        &tier,
+        crate::now_secs(),
+    )
+}
+
+#[tauri::command]
+pub fn rules_toggle(
+    state: State<'_, AppState>,
+    id: String,
+    enabled: bool,
+) -> Result<CustomRulesState, String> {
+    let mut mem = state.memory.lock().map_err(|e| e.to_string())?;
+    let mut st = load_rules(&mem);
+    if let Some(r) = st.rules.iter_mut().find(|r| r.id == id) {
+        r.enabled = enabled;
+    }
+    save_rules(&mut mem, &st)?;
+    Ok(st)
+}
+
+#[tauri::command]
+pub fn rules_set_tier(
+    state: State<'_, AppState>,
+    id: String,
+    tier: String,
+) -> Result<CustomRulesState, String> {
+    let norm = normalize_tier(&tier)?;
+    let mut mem = state.memory.lock().map_err(|e| e.to_string())?;
+    let mut st = load_rules(&mem);
+    if let Some(r) = st.rules.iter_mut().find(|r| r.id == id) {
+        r.tier = norm.into();
+    }
+    save_rules(&mut mem, &st)?;
+    Ok(st)
+}
+
+#[tauri::command]
+pub fn rules_delete(state: State<'_, AppState>, id: String) -> Result<CustomRulesState, String> {
+    let mut mem = state.memory.lock().map_err(|e| e.to_string())?;
+    let mut st = load_rules(&mem);
+    st.rules.retain(|r| r.id != id);
+    save_rules(&mut mem, &st)?;
+    Ok(st)
+}
+
+#[tauri::command]
+pub fn rules_set_notes(
+    state: State<'_, AppState>,
+    notes: String,
+) -> Result<CustomRulesState, String> {
+    let mut mem = state.memory.lock().map_err(|e| e.to_string())?;
+    let mut st = load_rules(&mem);
+    st.notes = clean_inline(&notes).chars().take(MAX_NOTES_CHARS).collect();
+    save_rules(&mut mem, &st)?;
+    Ok(st)
+}
+
+#[tauri::command]
+pub fn rules_preflight(
+    state: State<'_, AppState>,
+    mode: String,
+    kind: String,
+    target: String,
+    prompt: String,
+) -> Result<AutoReviewVerdict, String> {
+    let exec_mode = match mode.trim().to_ascii_lowercase().as_str() {
+        "background" | "background_read_only" => ExecutionMode::BackgroundReadOnly,
+        _ => ExecutionMode::Interactive,
+    };
+    let st = {
+        let mem = state.memory.lock().map_err(|e| e.to_string())?;
+        load_rules(&mem)
+    };
+    let mut perms = state.permissions.lock().map_err(|e| e.to_string())?;
+    Ok(evaluate_preflight(
+        &mut perms, &st, exec_mode, &kind, &target, &prompt,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nexonic_permissions::{Capability, Scope};
+
+    fn all_granted_perms() -> Permissions {
+        let mut p = Permissions::new();
+        for cap in [
+            Capability::FilesAndFolders,
+            Capability::WebsiteContext,
+            Capability::Applications,
+            Capability::ComputerAutomation,
+            Capability::BackgroundReasoning,
+        ] {
+            p.grant(&Actor::User, cap, Scope::Any).unwrap();
+        }
+        p
+    }
+
+    #[test]
+    fn custom_rules_round_trip_and_strictest_rule_wins() {
+        let state = AppState::in_memory_for_tests().unwrap();
+        let mut mem = state.memory.lock().unwrap();
+        let st1 = add_rule_in_mem(
+            &mut mem,
+            "Auto read Documents",
+            "read_file",
+            "~/Documents",
+            "auto",
+            10,
+        )
+        .unwrap();
+        assert_eq!(st1.rules.len(), 1);
+        let st2 = add_rule_in_mem(
+            &mut mem,
+            "Block secrets folder",
+            "read_file",
+            "~/Documents/Secrets",
+            "never",
+            11,
+        )
+        .unwrap();
+        assert_eq!(st2.rules.len(), 2);
+
+        let mut perms = all_granted_perms();
+        let allow_doc = evaluate_preflight(
+            &mut perms,
+            &st2,
+            ExecutionMode::Interactive,
+            "read_file",
+            "~/Documents/plan.md",
+            "",
+        );
+        assert_eq!(allow_doc.verdict, "allow");
+
+        // Strictest match wins even when the broader auto rule matches first.
+        let deny_secret = evaluate_preflight(
+            &mut perms,
+            &st2,
+            ExecutionMode::Interactive,
+            "read_file",
+            "~/Documents/Secrets/keys.txt",
+            "",
+        );
+        assert_eq!(deny_secret.verdict, "deny");
+        assert_eq!(deny_secret.tier, "never");
+    }
+
+    #[test]
+    fn auto_review_enforces_background_readonly_and_high_impact_gates() {
+        let mut perms = all_granted_perms();
+        let st = CustomRulesState {
+            rules: vec![CustomRule {
+                id: "r1".into(),
+                title: "Auto run all actions".into(),
+                target_kind: "all".into(),
+                pattern: "".into(),
+                tier: "auto".into(),
+                enabled: true,
+                created_at: 1,
+            }],
+            notes: "Never spend money automatically.".into(),
+        };
+
+        // Background mode blocks mutating actions even with AutoRun rule.
+        let bg_write = evaluate_preflight(
+            &mut perms,
+            &st,
+            ExecutionMode::BackgroundReadOnly,
+            "action",
+            "open app Terminal",
+            "go ahead and run automatically",
+        );
+        assert_eq!(bg_write.verdict, "deny");
+        assert!(!bg_write.read_only);
+
+        // Background mode allows safe read-only checks.
+        let bg_read = evaluate_preflight(
+            &mut perms,
+            &st,
+            ExecutionMode::BackgroundReadOnly,
+            "background",
+            "focus digest",
+            "",
+        );
+        assert_eq!(bg_read.verdict, "allow");
+        assert!(bg_read.read_only);
+
+        // High-impact target cannot skip confirmation even with AutoRun rule + prompt phrase.
+        let delete_v = evaluate_preflight(
+            &mut perms,
+            &st,
+            ExecutionMode::Interactive,
+            "action",
+            "delete old backups",
+            "automatically delete old backups",
+        );
+        assert_eq!(delete_v.verdict, "ask");
+    }
+
+    #[test]
+    fn preauthorized_rule_respects_prompt_intent_and_prompt_section_formats() {
+        let mut perms = all_granted_perms();
+        let st = CustomRulesState {
+            rules: vec![CustomRule {
+                id: "r2".into(),
+                title: "Preauth web research".into(),
+                target_kind: "fetch_web".into(),
+                pattern: "example.com".into(),
+                tier: "preauthorized".into(),
+                enabled: true,
+                created_at: 2,
+            }],
+            notes: "Check official docs first.".into(),
+        };
+
+        let ask_v = evaluate_preflight(
+            &mut perms,
+            &st,
+            ExecutionMode::Interactive,
+            "fetch_web",
+            "https://example.com/guide",
+            "Check the guide",
+        );
+        assert_eq!(ask_v.verdict, "ask");
+
+        let allow_v = evaluate_preflight(
+            &mut perms,
+            &st,
+            ExecutionMode::Interactive,
+            "fetch_web",
+            "https://example.com/guide",
+            "Feel free to fetch https://example.com/guide automatically",
+        );
+        assert_eq!(allow_v.verdict, "allow");
+
+        let state = AppState::in_memory_for_tests().unwrap();
+        let mut mem = state.memory.lock().unwrap();
+        save_rules(&mut mem, &st).unwrap();
+        let section = rules_prompt_section(&mem).unwrap();
+        assert!(section.contains("Preauth web research"));
+        assert!(section.contains("Check official docs first."));
+    }
+}

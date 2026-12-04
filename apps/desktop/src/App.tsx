@@ -1280,7 +1280,8 @@ function ToolChip({ tool, busyReply, onSettle, onUse }: {
   onUse: (t: TurnTool) => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const run = () => {
+  const autoChecked = useRef(false);
+  const run = useCallback(() => {
     if (busy) return;
     setBusy(true);
     void ipc.toolRun(tool.kind, tool.target)
@@ -1290,7 +1291,17 @@ function ToolChip({ tool, busyReply, onSettle, onUse }: {
       })
       .catch((e) => onSettle({ ...tool, state: "failed", error: String(e) }))
       .finally(() => setBusy(false));
-  };
+  }, [busy, onSettle, tool]);
+
+  useEffect(() => {
+    if (tool.state !== "ask" || autoChecked.current || !inDesktop()) return;
+    autoChecked.current = true;
+    void ipc.rulesPreflight("interactive", tool.kind, tool.target, "").then((v) => {
+      if (!v) return;
+      if (v.verdict === "allow") run();
+      else if (v.verdict === "deny") onSettle({ ...tool, state: "declined", error: v.reason });
+    }).catch(() => undefined);
+  }, [onSettle, run, tool]);
   if (tool.state === "ask") {
     return (
       <div className="action-chip" role="group" aria-label={`${TOOL_LABEL[tool.kind]} ${tool.target}`}>

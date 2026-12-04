@@ -1,4 +1,4 @@
-//! Things the user hands to Core (Phase D, M26/M27): the text
+//! Things the user hands to Nexo (Phase D, M26/M27; cross-platform M64/M67/M68): the text
 //! selected in another app, a document they choose, or a file they find with
 //! Search. Each needs its own switch in Awareness & System: Applications for
 //! the selection, Files & Folders for documents. Text is read on the Mac by
@@ -473,6 +473,306 @@ fn extract_ooxml_or_odf_text(bytes: &[u8], is_docx: bool) -> Result<String, Stri
         .to_string())
 }
 
+/// Decodes PDF literal byte buffer into readable Unicode text (UTF-16BE BOM or Latin-1).
+fn decode_pdf_bytes(raw: &[u8]) -> String {
+    if raw.starts_with(&[0xFE, 0xFF]) && raw.len() >= 4 {
+        let units: Vec<u16> = raw[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .collect();
+        return String::from_utf16_lossy(&units)
+            .chars()
+            .filter(|&c| c == '\n' || c == '\t' || !c.is_control())
+            .collect();
+    }
+    raw.iter()
+        .map(|&b| b as char)
+        .filter(|&c| c == '\n' || c == '\t' || !c.is_control())
+        .collect()
+}
+
+/// Parses a PDF literal string `(...)` starting after the opening `(`.
+fn parse_pdf_literal(data: &[u8], pos: &mut usize) -> String {
+    let mut raw = Vec::new();
+    let mut depth = 1usize;
+    while *pos < data.len() {
+        let b = data[*pos];
+        *pos += 1;
+        match b {
+            b'\\' if *pos < data.len() => {
+                let esc = data[*pos];
+                *pos += 1;
+                match esc {
+                    b'n' => raw.push(b'\n'),
+                    b'r' => raw.push(b'\r'),
+                    b't' => raw.push(b'\t'),
+                    b'b' => raw.push(0x08),
+                    b'f' => raw.push(0x0c),
+                    b'(' | b')' | b'\\' => raw.push(esc),
+                    b'\r' => {
+                        if data.get(*pos) == Some(&b'\n') {
+                            *pos += 1;
+                        }
+                    }
+                    b'\n' => {}
+                    b'0'..=b'7' => {
+                        let mut val = esc - b'0';
+                        for _ in 0..2 {
+                            if let Some(&d @ b'0'..=b'7') = data.get(*pos) {
+                                val = val.wrapping_mul(8).wrapping_add(d - b'0');
+                                *pos += 1;
+                            } else {
+                                break;
+                            }
+                        }
+                        raw.push(val);
+                    }
+                    other => raw.push(other),
+                }
+            }
+            b'(' => {
+                depth += 1;
+                raw.push(b'(');
+            }
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+                raw.push(b')');
+            }
+            other => raw.push(other),
+        }
+    }
+    decode_pdf_bytes(&raw)
+}
+
+/// Parses a PDF hex string `<...>` starting after `<` (caller checks it is not `<<`).
+fn parse_pdf_hex(data: &[u8], pos: &mut usize) -> String {
+    let mut nibbles = Vec::new();
+    while *pos < data.len() {
+        let b = data[*pos];
+        *pos += 1;
+        if b == b'>' {
+            break;
+        }
+        if !b.is_ascii_whitespace() {
+            let v = match b {
+                b'0'..=b'9' => b - b'0',
+                b'a'..=b'f' => b - b'a' + 10,
+                b'A'..=b'F' => b - b'A' + 10,
+                _ => continue,
+            };
+            nibbles.push(v);
+        }
+    }
+    if nibbles.len() % 2 == 1 {
+        nibbles.push(0);
+    }
+    let bytes: Vec<u8> = nibbles
+        .chunks_exact(2)
+        .map(|c| (c[0] << 4) | c[1])
+        .collect();
+    decode_pdf_bytes(&bytes)
+}
+
+fn push_pdf_text_line(out: &mut String, line: &str) {
+    let cleaned = line.trim();
+    if cleaned.is_empty() {
+        return;
+    }
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str(cleaned);
+}
+
+fn parse_pdf_content_stream(data: &[u8], out: &mut String) {
+    let mut pos = 0usize;
+    let mut pending_str: Option<String> = None;
+    let mut in_text = false;
+    let mut line = String::new();
+
+    while pos < data.len() {
+        let b = data[pos];
+        if b.is_ascii_whitespace() {
+            pos += 1;
+            continue;
+        }
+        if b == b'%' {
+            while pos < data.len() && data[pos] != b'\n' && data[pos] != b'\r' {
+                pos += 1;
+            }
+            continue;
+        }
+        if b == b'(' {
+            pos += 1;
+            pending_str = Some(parse_pdf_literal(data, &mut pos));
+            continue;
+        }
+        if b == b'<' {
+            if data.get(pos + 1) == Some(&b'<') {
+                pos += 2;
+                continue;
+            }
+            pos += 1;
+            pending_str = Some(parse_pdf_hex(data, &mut pos));
+            continue;
+        }
+        if b == b'[' {
+            pos += 1;
+            let mut arr_text = String::new();
+            let mut num_buf = String::new();
+            while pos < data.len() && data[pos] != b']' {
+                let ab = data[pos];
+                if ab == b'(' {
+                    if let Ok(kern) = num_buf.trim().parse::<f32>() {
+                        if kern <= -120.0 && !arr_text.is_empty() && !arr_text.ends_with(' ') {
+                            arr_text.push(' ');
+                        }
+                    }
+                    num_buf.clear();
+                    pos += 1;
+                    arr_text.push_str(&parse_pdf_literal(data, &mut pos));
+                } else if ab == b'<' && data.get(pos + 1) != Some(&b'<') {
+                    if let Ok(kern) = num_buf.trim().parse::<f32>() {
+                        if kern <= -120.0 && !arr_text.is_empty() && !arr_text.ends_with(' ') {
+                            arr_text.push(' ');
+                        }
+                    }
+                    num_buf.clear();
+                    pos += 1;
+                    arr_text.push_str(&parse_pdf_hex(data, &mut pos));
+                } else if ab.is_ascii_digit() || ab == b'-' || ab == b'+' || ab == b'.' {
+                    num_buf.push(ab as char);
+                    pos += 1;
+                } else {
+                    pos += 1;
+                }
+            }
+            if data.get(pos) == Some(&b']') {
+                pos += 1;
+            }
+            pending_str = Some(arr_text);
+            continue;
+        }
+        if b == b'/' || b == b'>' || b == b']' {
+            pos += 1;
+            continue;
+        }
+        let start = pos;
+        while pos < data.len()
+            && !data[pos].is_ascii_whitespace()
+            && !matches!(
+                data[pos],
+                b'(' | b')' | b'<' | b'>' | b'[' | b']' | b'/' | b'%'
+            )
+        {
+            pos += 1;
+        }
+        let tok = &data[start..pos];
+        match tok {
+            b"BT" => {
+                in_text = true;
+            }
+            b"ET" => {
+                push_pdf_text_line(out, &line);
+                line.clear();
+                in_text = false;
+                pending_str = None;
+            }
+            b"Tj" | b"TJ" if in_text => {
+                if let Some(s) = pending_str.take() {
+                    line.push_str(&s);
+                }
+            }
+            b"'" | b"\"" if in_text => {
+                push_pdf_text_line(out, &line);
+                line.clear();
+                if let Some(s) = pending_str.take() {
+                    line.push_str(&s);
+                }
+            }
+            b"T*" | b"Td" | b"TD" | b"Tm"
+                if in_text && !line.trim().is_empty() && !line.ends_with([' ', '\n']) =>
+            {
+                line.push(' ');
+            }
+            _ => {}
+        }
+    }
+    push_pdf_text_line(out, &line);
+}
+
+fn find_bytes(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    haystack
+        .get(from..)?
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .map(|rel| from + rel)
+}
+
+fn extract_pdf_text(bytes: &[u8]) -> Result<String, String> {
+    let head = bytes.get(..1024.min(bytes.len())).unwrap_or(bytes);
+    if !head.windows(5).any(|w| w == b"%PDF-") {
+        return Err("File is not a valid PDF document.".into());
+    }
+    let mut out = String::new();
+    let mut cursor = 0usize;
+    while let Some(stream_pos) = find_bytes(bytes, b"stream", cursor) {
+        let mut data_start = stream_pos + 6;
+        if bytes.get(data_start) == Some(&b'\r') {
+            data_start += 1;
+        }
+        if bytes.get(data_start) == Some(&b'\n') {
+            data_start += 1;
+        } else {
+            cursor = stream_pos + 6;
+            continue;
+        }
+        let Some(end_pos) = find_bytes(bytes, b"endstream", data_start) else {
+            break;
+        };
+        let dict_start = stream_pos.saturating_sub(512);
+        let dict = String::from_utf8_lossy(&bytes[dict_start..stream_pos]);
+        let skip_binary = dict.contains("/Subtype /Image")
+            || dict.contains("/Subtype/Image")
+            || dict.contains("/DCTDecode")
+            || dict.contains("/JPXDecode")
+            || dict.contains("/CCITTFaxDecode")
+            || dict.contains("/JBIG2Decode");
+        if !skip_binary {
+            let mut payload = &bytes[data_start..end_pos];
+            if payload.ends_with(b"\r\n") {
+                payload = &payload[..payload.len() - 2];
+            } else if payload.ends_with(b"\n") || payload.ends_with(b"\r") {
+                payload = &payload[..payload.len() - 1];
+            }
+            if dict.contains("/FlateDecode") {
+                let mut decoded = Vec::new();
+                let mut decoder =
+                    flate2::read::ZlibDecoder::new(payload).take((MAX_ZIP_XML + 1) as u64);
+                if decoder.read_to_end(&mut decoded).is_ok() && decoded.len() <= MAX_ZIP_XML {
+                    parse_pdf_content_stream(&decoded, &mut out);
+                }
+            } else if !dict.contains("/Filter")
+                || payload
+                    .windows(2)
+                    .any(|w| w == b"BT" || w == b"Tj" || w == b"TJ")
+            {
+                parse_pdf_content_stream(payload, &mut out);
+            }
+        }
+        cursor = end_pos + 9;
+    }
+    Ok(out
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
 /// Cross-platform pure-Rust document text extraction (used directly on Windows/Linux/Android,
 /// and as a fallback when the macOS helper is absent in development builds).
 pub fn extract_document_text(name: &str, bytes: &[u8]) -> Result<ContextText, String> {
@@ -511,8 +811,10 @@ pub fn extract_document_text(name: &str, bytes: &[u8]) -> Result<ContextText, St
         extract_ooxml_or_odf_text(bytes, true)?
     } else if ext == "odt" {
         extract_ooxml_or_odf_text(bytes, false)?
+    } else if ext == "pdf" {
+        extract_pdf_text(bytes)?
     } else {
-        return Err("Reading PDF and legacy .doc files natively is supported on macOS; on other platforms choose text, Markdown, Word (.docx), ODT, CSV, JSON, YAML, XML, HTML, or RTF.".into());
+        return Err("Reading legacy .doc files requires macOS; on other platforms choose PDF, Word (.docx), ODT, text, Markdown, CSV, JSON, YAML, XML, HTML, or RTF.".into());
     };
     if raw_text.is_empty() {
         return Err("That file had no readable text.".into());
@@ -1385,8 +1687,8 @@ mod tests {
         .unwrap();
         assert_eq!(rtf.text, "Team meeting at 10am.\nBring Q4 roadmap.");
 
-        let pdf_err = extract_document_text("deck.pdf", b"%PDF-1.4").unwrap_err();
-        assert!(pdf_err.contains("macOS"));
+        let doc_err = extract_document_text("legacy.doc", b"\xD0\xCF\x11\xE0").unwrap_err();
+        assert!(doc_err.contains("macOS"));
     }
 
     #[test]
@@ -1503,5 +1805,29 @@ mod tests {
         let odt = make_single_file_zip("content.xml", odt_xml, false);
         let parsed_odt = extract_document_text("notes.odt", &odt).unwrap();
         assert_eq!(parsed_odt.text, "Release Notes\nCross-platform Nexo build");
+    }
+
+    #[test]
+    fn cross_platform_extracts_uncompressed_and_flate_pdf_and_ignores_images() {
+        use std::io::Write;
+        let plain_stream = b"BT /F1 12 Tf 72 720 Td (Hello \\(Nexo\\) World) Tj ET";
+        let flate_src = b"BT /F1 12 Tf 72 700 Td [(Cross) -200 (Platform) 0 ( PDF)] TJ T* <FEFF00550054004600310036> Tj ET";
+        let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(flate_src).unwrap();
+        let compressed = enc.finish().unwrap();
+
+        let mut pdf = Vec::new();
+        pdf.extend_from_slice(b"%PDF-1.7\n1 0 obj << /Length 50 >>\nstream\n");
+        pdf.extend_from_slice(plain_stream);
+        pdf.extend_from_slice(b"\nendstream\nendobj\n2 0 obj << /Filter /FlateDecode >>\nstream\n");
+        pdf.extend_from_slice(&compressed);
+        pdf.extend_from_slice(b"\nendstream\nendobj\n3 0 obj << /Subtype /Image /Filter /DCTDecode >>\nstream\nBT (Should be ignored) Tj ET\nendstream\nendobj\n%%EOF");
+
+        let parsed = extract_document_text("brief.pdf", &pdf).unwrap();
+        assert!(parsed.text.contains("Hello (Nexo) World"));
+        assert!(parsed.text.contains("Cross Platform PDF"));
+        assert!(parsed.text.contains("UTF16"));
+        assert!(!parsed.text.contains("Should be ignored"));
+        assert!(extract_document_text("broken.pdf", b"not a pdf").is_err());
     }
 }
