@@ -25,7 +25,7 @@ import type { ActivityItem, ScreenCtx } from "./screens/Screens";
 import { ai, DEFAULT_ASSISTANT_NAME, setAssistantName } from "./lib/assistant";
 import { buildFallbackChain, describeActiveBrain } from "./lib/brainUi";
 import { chipShort, isAppleOs, systemTooltip } from "./lib/systemChip";
-import { trapDialogTabKey } from "./lib/a11y";
+import { trapDialogTabKey, useDialogFocusTrap } from "./lib/a11y";
 
 const MemoryReview = lazy(() => import("./components/MemoryReview").then((m) => ({ default: m.MemoryReview })));
 const LocalRuntimesPanel = lazy(() => import("./components/LocalRuntimesPanel").then((m) => ({ default: m.LocalRuntimesPanel })));
@@ -755,7 +755,7 @@ export function App() {
         <MemoryReview onChanged={refreshMemory} onClose={home} />
       </Suspense>
     ),
-    aboutPage: <AboutModal sys={sys} autoUpdate={autoUpdate} onAutoUpdate={setAutoUpdate} updateInfo={updateInfo} onCheckUpdates={checkUpdates} onClose={home} />,
+    aboutPage: <AboutModal embedded sys={sys} autoUpdate={autoUpdate} onAutoUpdate={setAutoUpdate} updateInfo={updateInfo} onCheckUpdates={checkUpdates} onClose={home} />,
     routines: routines.list,
     updateRoutines: routines.update,
     runRoutine: (r) => { if (!fireRoutine(r)) setNotice({ text: r.kind === "ask" ? `${ai()} needs a brain and a free moment to run that.` : "Could not run it now." }); },
@@ -2008,6 +2008,7 @@ function AboutModal({
   updateInfo,
   onCheckUpdates,
   onClose,
+  embedded = false,
 }: {
   sys: SystemInfo | null;
   autoUpdate: boolean;
@@ -2015,44 +2016,62 @@ function AboutModal({
   updateInfo: UpdateStatus | null;
   onCheckUpdates: () => void;
   onClose: () => void;
+  embedded?: boolean;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(!embedded, dialogRef);
+
+  const body = (
+    <>
+      <header>
+        <Mark />
+        <div>
+          <h3>Nexonic AI</h3>
+          <small>Built by Nexonic Technologies · v{sys?.appVersion ?? "0.1.0"}</small>
+        </div>
+        {!embedded && <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>}
+      </header>
+      <p className="about-lead">
+        <b>{ai()}</b> — an autonomous intelligence engine built around privacy-by-default engineering,
+        encrypted local memory, and on-device Apple Silicon execution.
+      </p>
+      <dl className="about-meta">
+        <dt>Company</dt><dd>Nexonic Technologies (founded by Shahrukh Khalid)</dd>
+        <dt>Website</dt><dd><a href="https://nexonictechnologies.com/" target="_blank" rel="noreferrer">nexonictechnologies.com <Icon name="external" size={12} /></a></dd>
+        <dt>Open Source</dt><dd><a href="https://github.com/nexonic-technologies/Nexonic-AI" target="_blank" rel="noreferrer">github.com/nexonic-technologies/Nexonic-AI <Icon name="external" size={12} /></a></dd>
+        <dt>Licence</dt><dd>AGPL-3.0-only</dd>
+      </dl>
+      <div className="about-updates">
+        <div>
+          <b>Software Updates</b>
+          <small>{updateInfo ? updateInfo.message : "Automatic check looks for signed GitHub releases on launch."}</small>
+        </div>
+        <div className="about-actions">
+          <label className="auto-chk">
+            <input type="checkbox" checked={autoUpdate} onChange={(e) => onAutoUpdate(e.target.checked)} />
+            <span>Auto-check</span>
+          </label>
+          <button className="secondary" onClick={onCheckUpdates}>
+            <Icon name="refresh" size={14} />Check for Updates
+          </button>
+        </div>
+      </div>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <section className="about-dialog" aria-label="About Nexonic AI">
+        {body}
+      </section>
+    );
+  }
+
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="about-dialog" role="dialog" aria-modal="true" aria-label="About Nexonic AI" onClick={(e) => e.stopPropagation()}
+      <div ref={dialogRef} className="about-dialog" role="dialog" aria-modal="true" aria-label="About Nexonic AI" onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => { trapDialogTabKey(e.nativeEvent, e.currentTarget); if (e.key === "Escape") onClose(); }}>
-        <header>
-          <Mark />
-          <div>
-            <h3>Nexonic AI</h3>
-            <small>Built by Nexonic Technologies · v{sys?.appVersion ?? "0.1.0"}</small>
-          </div>
-          <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
-        </header>
-        <p className="about-lead">
-          <b>{ai()}</b> — an autonomous intelligence engine built around privacy-by-default engineering,
-          encrypted local memory, and on-device Apple Silicon execution.
-        </p>
-        <dl className="about-meta">
-          <dt>Company</dt><dd>Nexonic Technologies (founded by Shahrukh Khalid)</dd>
-          <dt>Website</dt><dd><a href="https://nexonictechnologies.com/" target="_blank" rel="noreferrer">nexonictechnologies.com <Icon name="external" size={12} /></a></dd>
-          <dt>Open Source</dt><dd><a href="https://github.com/nexonic-technologies/Nexonic-AI" target="_blank" rel="noreferrer">github.com/nexonic-technologies/Nexonic-AI <Icon name="external" size={12} /></a></dd>
-          <dt>Licence</dt><dd>AGPL-3.0-only</dd>
-        </dl>
-        <div className="about-updates">
-          <div>
-            <b>Software Updates</b>
-            <small>{updateInfo ? updateInfo.message : "Automatic check looks for signed GitHub releases on launch."}</small>
-          </div>
-          <div className="about-actions">
-            <label className="auto-chk">
-              <input type="checkbox" checked={autoUpdate} onChange={(e) => onAutoUpdate(e.target.checked)} />
-              <span>Auto-check</span>
-            </label>
-            <button className="secondary" onClick={onCheckUpdates}>
-              <Icon name="refresh" size={14} />Check for Updates
-            </button>
-          </div>
-        </div>
+        {body}
       </div>
     </div>
   );

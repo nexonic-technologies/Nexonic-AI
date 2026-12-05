@@ -87,12 +87,12 @@ pub fn build_hardening_status(state: &AppState) -> HardeningStatus {
     } else if state.persistent {
         if db_permissions_private {
             if cfg!(windows) {
-                format!("XChaCha20-Poly1305 encrypted SQLite · {vault} · owner-only ACL")
+                format!("Sealed NXDBV1 XChaCha20-Poly1305 vault · {vault} · owner-only ACL")
             } else {
-                format!("XChaCha20-Poly1305 encrypted SQLite · {vault} · owner-only (0600)")
+                format!("Sealed NXDBV1 XChaCha20-Poly1305 vault · {vault} · owner-only (0600)")
             }
         } else {
-            format!("XChaCha20-Poly1305 encrypted SQLite · {vault}")
+            format!("Sealed NXDBV1 XChaCha20-Poly1305 vault · {vault}")
         }
     } else {
         "In-memory encrypted session store".into()
@@ -147,7 +147,7 @@ pub fn build_release_audit(state: &AppState) -> ReleaseAudit {
             label: "At-rest encrypted vault",
             passed: h.db_encrypted,
             detail: format!(
-                "{} (Phase K SQLCipher migration ready when enabled)",
+                "{} (whole-database NXDBV1 envelope + cell AEAD; zero plaintext headers on disk)",
                 h.storage_note
             ),
         },

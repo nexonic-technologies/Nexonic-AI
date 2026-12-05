@@ -110,13 +110,27 @@ jobs:
           lipo -archs "$H" | grep -q arm64
           otool -l "$H" | grep -q __info_plist   # usage descriptions embedded, or macOS refuses access
           "$H" status | python3 -c 'import json,sys; s=json.loads(sys.stdin.readline()); on=[l["id"] for l in s["locales"] if l["onDevice"]]; print("listening helper:", len(s["locales"]), "languages,", len(on), "on device:", ", ".join(on[:12]), "| speech", s["speech"], "| microphone", s["microphone"]); assert s["locales"]'
-      - name: Build app and DMG (ad-hoc signed, models inside)
+      - name: Build app and DMG (ad-hoc signed or Developer ID signed when configured, models inside)
+        shell: bash
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          # Unset blank optional signing secrets so Tauri v2 falls back cleanly on unsigned PR builds.
+          for v in TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            [ -z "${!v:-}" ] && unset "$v"
+          done
+          if [ -z "${APPLE_SIGNING_IDENTITY:-}" ] || [ -z "${APPLE_ID:-}" ]; then
+            echo "::notice::Apple Developer ID secrets not set: building ad-hoc signed bundle"
+          fi
           # Signed update package (.app.tar.gz + .sig) only when the owner's updater key is set.
-          UPD=""; [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && UPD='--config {"bundle":{"createUpdaterArtifacts":true}}'
+          UPD=""; [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] && UPD='--config {"bundle":{"createUpdaterArtifacts":true}}'
           npm run tauri -- build --target aarch64-apple-darwin --config src-tauri/tauri.model.conf.json $UPD
       - name: Verify bundle and write checksums
         run: bash scripts/verify-dmg.sh target/aarch64-apple-darwin/release/bundle
@@ -164,9 +178,18 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
         run: |
+          for v in TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD WINDOWS_CERTIFICATE WINDOWS_CERTIFICATE_PASSWORD AZURE_SIGNING_ENDPOINT; do
+            [ -z "${!v:-}" ] && unset "$v"
+          done
+          if [ "${RUNNER_OS:-}" = "Windows" ] && [ -z "${WINDOWS_CERTIFICATE:-}" ] && [ -z "${AZURE_SIGNING_ENDPOINT:-}" ]; then
+            echo "::notice::Windows Authenticode secrets not set: building unsigned installers"
+          fi
           # Signed update packages (.sig next to the installer) only when the owner's updater key is set.
-          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+          if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
             npm run tauri -- build --bundles ${{ matrix.bundles }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
           else
             echo "::notice::TAURI_SIGNING_PRIVATE_KEY not set: building installers without in-app update signatures"
