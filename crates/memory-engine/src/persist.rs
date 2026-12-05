@@ -44,10 +44,53 @@ fn err<E: std::fmt::Display>(e: E) -> MemoryError {
     MemoryError::Storage(e.to_string())
 }
 
+const SEALED_DB_MAGIC: &[u8; 8] = b"NXDBV1\0\0";
+const SEALED_DB_AAD: &[u8] = b"nexonic-db-file-v1";
+const SQLITE_HEADER: &[u8] = b"SQLite format 3\0";
+
+struct TempFileGuard(std::path::PathBuf);
+
+impl TempFileGuard {
+    fn new(path: std::path::PathBuf) -> Self {
+        Self(path)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+        if let Some(s) = self.0.to_str() {
+            let _ = std::fs::remove_file(format!("{s}-wal"));
+            let _ = std::fs::remove_file(format!("{s}-shm"));
+        }
+    }
+}
+
+fn unique_sibling_path(base: &Path, tag: &str) -> std::path::PathBuf {
+    let parent = base
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let stem = base
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("memory");
+    parent.join(format!(
+        ".{stem}.{tag}.{}.{}",
+        std::process::id(),
+        rand::random::<u64>()
+    ))
+}
+
 pub struct PersistentMemory {
     db: Connection,
     cipher: XChaCha20Poly1305,
     store: MemoryStore,
+    seal_path: Option<std::path::PathBuf>,
 }
 
 /// Restricts a regular file so only the owning user can read or write it
@@ -90,27 +133,135 @@ pub fn restrict_private_file(path: &Path) {
     let _ = path;
 }
 
+fn copy_sqlite_file_into_memory(src_path: &Path, mem_db: &Connection) -> Result<(), MemoryError> {
+    let src_str = src_path
+        .to_str()
+        .ok_or_else(|| MemoryError::Storage("non-utf8 database path".into()))?;
+    mem_db.execute_batch(SCHEMA).map_err(err)?;
+    mem_db
+        .execute("ATTACH DATABASE ?1 AS disk_db", params![src_str])
+        .map_err(err)?;
+    let has_table = |name: &str| -> Result<bool, MemoryError> {
+        let count: i64 = mem_db
+            .query_row(
+                "SELECT COUNT(*) FROM disk_db.sqlite_master WHERE type = 'table' AND name = ?1",
+                params![name],
+                |r| r.get(0),
+            )
+            .map_err(err)?;
+        Ok(count > 0)
+    };
+    if has_table("memories")? {
+        mem_db
+            .execute_batch(
+                "INSERT INTO main.memories (id, domain, kind, confidence, never_share, created_at, text, source)
+                 SELECT id, domain, kind, confidence, never_share, created_at, text, source FROM disk_db.memories;",
+            )
+            .map_err(err)?;
+    }
+    if has_table("kv")? {
+        mem_db
+            .execute_batch("INSERT INTO main.kv (k, v) SELECT k, v FROM disk_db.kv;")
+            .map_err(err)?;
+    }
+    mem_db
+        .execute_batch("DETACH DATABASE disk_db;")
+        .map_err(err)?;
+    Ok(())
+}
+
+fn restrict_staging_file(path: &Path) {
+    #[cfg(unix)]
+    restrict_private_file(path);
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
 impl PersistentMemory {
-    /// Opens (or creates) the database at `path` and loads it with `key`.
-    /// Enforces owner-only file permissions (`0600` on Unix) on the database
-    /// and its WAL/SHM files. A wrong key is detected on open and refused.
+    /// Opens (or creates) the sealed database envelope at `path` using `key`.
+    /// Both individual cell payloads and the outer SQLite file are encrypted with
+    /// XChaCha20-Poly1305 (`NXDBV1`), so table names and row counts never rest
+    /// unsealed on disk. Legacy plaintext-header SQLite vaults are migrated
+    /// automatically on open. Enforces owner-only permissions (`0600` on Unix).
     pub fn open(path: &Path, key: &[u8; 32]) -> Result<Self, MemoryError> {
-        let db = Connection::open(path).map_err(err)?;
-        let me = Self::init(db, key)?;
-        restrict_private_file(path);
-        if let Some(s) = path.to_str() {
-            restrict_private_file(Path::new(&format!("{s}-wal")));
-            restrict_private_file(Path::new(&format!("{s}-shm")));
+        let cipher = XChaCha20Poly1305::new(key.into());
+        if path.exists() {
+            let raw = std::fs::read(path).map_err(err)?;
+            if raw.is_empty() {
+                let me = Self::init_with_path(
+                    Connection::open_in_memory().map_err(err)?,
+                    key,
+                    Some(path.to_path_buf()),
+                )?;
+                me.sync_sealed()?;
+                restrict_private_file(path);
+                return Ok(me);
+            }
+            if raw.starts_with(SEALED_DB_MAGIC) {
+                let header_len = SEALED_DB_MAGIC.len() + 24;
+                if raw.len() < header_len {
+                    return Err(MemoryError::Storage(
+                        "corrupt sealed database header".into(),
+                    ));
+                }
+                let nonce: [u8; 24] = raw[SEALED_DB_MAGIC.len()..header_len]
+                    .try_into()
+                    .map_err(|_| MemoryError::Storage("corrupt sealed nonce".into()))?;
+                let plain_db = cipher
+                    .decrypt(
+                        &XNonce::from(nonce),
+                        Payload {
+                            msg: &raw[header_len..],
+                            aad: SEALED_DB_AAD,
+                        },
+                    )
+                    .map_err(|_| {
+                        MemoryError::Storage("wrong encryption key or corrupt database".into())
+                    })?;
+                let stage = TempFileGuard::new(unique_sibling_path(path, "nxstage"));
+                std::fs::write(stage.path(), &plain_db).map_err(err)?;
+                restrict_staging_file(stage.path());
+                let mem_db = Connection::open_in_memory().map_err(err)?;
+                copy_sqlite_file_into_memory(stage.path(), &mem_db)?;
+                drop(stage);
+                restrict_private_file(path);
+                return Self::init_with_path(mem_db, key, Some(path.to_path_buf()));
+            }
+            if raw.starts_with(SQLITE_HEADER) {
+                let mem_db = Connection::open_in_memory().map_err(err)?;
+                copy_sqlite_file_into_memory(path, &mem_db)?;
+                let me = Self::init_with_path(mem_db, key, Some(path.to_path_buf()))?;
+                me.sync_sealed()?;
+                restrict_private_file(path);
+                if let Some(s) = path.to_str() {
+                    let _ = std::fs::remove_file(format!("{s}-wal"));
+                    let _ = std::fs::remove_file(format!("{s}-shm"));
+                }
+                return Ok(me);
+            }
+            return Err(MemoryError::Storage("unrecognized database format".into()));
         }
+
+        let me = Self::init_with_path(
+            Connection::open_in_memory().map_err(err)?,
+            key,
+            Some(path.to_path_buf()),
+        )?;
+        me.sync_sealed()?;
+        restrict_private_file(path);
         Ok(me)
     }
 
     /// In-memory database, for tests.
     pub fn open_in_memory(key: &[u8; 32]) -> Result<Self, MemoryError> {
-        Self::init(Connection::open_in_memory().map_err(err)?, key)
+        Self::init_with_path(Connection::open_in_memory().map_err(err)?, key, None)
     }
 
-    fn init(db: Connection, key: &[u8; 32]) -> Result<Self, MemoryError> {
+    fn init_with_path(
+        db: Connection,
+        key: &[u8; 32],
+        seal_path: Option<std::path::PathBuf>,
+    ) -> Result<Self, MemoryError> {
         db.execute_batch(
             "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-16384; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;",
         )
@@ -121,10 +272,52 @@ impl PersistentMemory {
             db,
             cipher,
             store: MemoryStore::new(),
+            seal_path,
         };
         me.check_key()?;
         me.load()?;
         Ok(me)
+    }
+
+    fn sync_sealed(&self) -> Result<(), MemoryError> {
+        let Some(ref seal_path) = self.seal_path else {
+            return Ok(());
+        };
+        let stage = TempFileGuard::new(unique_sibling_path(seal_path, "nxstage"));
+        let stage_str = stage
+            .path()
+            .to_str()
+            .ok_or_else(|| MemoryError::Storage("non-utf8 database path".into()))?;
+        self.db
+            .execute("VACUUM INTO ?1", params![stage_str])
+            .map_err(err)?;
+        restrict_staging_file(stage.path());
+        let plain_db = std::fs::read(stage.path()).map_err(err)?;
+        drop(stage);
+
+        let mut nonce_bytes = [0u8; 24];
+        rand::rng().fill_bytes(&mut nonce_bytes);
+        let ct = self
+            .cipher
+            .encrypt(
+                &XNonce::from(nonce_bytes),
+                Payload {
+                    msg: &plain_db,
+                    aad: SEALED_DB_AAD,
+                },
+            )
+            .map_err(|_| MemoryError::Storage("failed to seal database".into()))?;
+        let mut out = Vec::with_capacity(SEALED_DB_MAGIC.len() + 24 + ct.len());
+        out.extend_from_slice(SEALED_DB_MAGIC);
+        out.extend_from_slice(&nonce_bytes);
+        out.extend_from_slice(&ct);
+
+        let tmp = TempFileGuard::new(unique_sibling_path(seal_path, "nxtmp"));
+        std::fs::write(tmp.path(), &out).map_err(err)?;
+        restrict_staging_file(tmp.path());
+        std::fs::rename(tmp.path(), seal_path).map_err(err)?;
+        restrict_staging_file(seal_path);
+        Ok(())
     }
 
     /// A sealed marker proves the key matches the database.
@@ -249,6 +442,7 @@ impl PersistentMemory {
             let _ = self.store.forget(Reader::User, id);
             return Err(err(e));
         }
+        self.sync_sealed()?;
         Ok(id)
     }
 
@@ -267,6 +461,7 @@ impl PersistentMemory {
         self.db
             .execute("DELETE FROM kv WHERE k = ?1", params![vector_key(id)])
             .map_err(err)?;
+        self.sync_sealed()?;
         Ok(())
     }
 
@@ -278,6 +473,7 @@ impl PersistentMemory {
                 params![domain_str(Domain::Collective), id.0 as i64],
             )
             .map_err(err)?;
+        self.sync_sealed()?;
         Ok(())
     }
 
@@ -291,6 +487,7 @@ impl PersistentMemory {
         self.db
             .execute("DELETE FROM kv WHERE k = ?1", params![vector_key(id)])
             .map_err(err)?;
+        self.sync_sealed()?;
         Ok(())
     }
 
@@ -309,6 +506,8 @@ impl PersistentMemory {
             )
             .map_err(err)?;
         stmt.execute(params![key, blob]).map_err(err)?;
+        drop(stmt);
+        self.sync_sealed()?;
         Ok(())
     }
 
@@ -365,6 +564,8 @@ impl PersistentMemory {
             )
             .map_err(err)?;
         stmt.execute(params![key, blob]).map_err(err)?;
+        drop(stmt);
+        self.sync_sealed()?;
         Ok(())
     }
 
@@ -383,6 +584,15 @@ impl PersistentMemory {
                 let plain = self.open_blob(&b, format!("kv:{key}").as_bytes())?;
                 Ok(Some(String::from_utf8(plain).map_err(err)?))
             }
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for PersistentMemory {
+    fn drop(&mut self) {
+        if let Some(ref seal_path) = self.seal_path {
+            restrict_private_file(seal_path);
         }
     }
 }
@@ -632,6 +842,75 @@ mod tests {
         let _m = PersistentMemory::open(&path, &key).unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn sealed_database_file_hides_sqlite_schema_and_migrates_legacy_files() {
+        let path = tmp();
+        let key = generate_key();
+        // Seed a legacy unsealed-header SQLite file using the old schema + ciphertext blobs.
+        {
+            let legacy_db = Connection::open(&path).unwrap();
+            legacy_db.execute_batch(SCHEMA).unwrap();
+            let cipher = XChaCha20Poly1305::new((&(*key)).into());
+            let mut n_chk = [0u8; 24];
+            let mut n_txt = [0u8; 24];
+            let mut n_src = [0u8; 24];
+            rand::rng().fill_bytes(&mut n_chk);
+            rand::rng().fill_bytes(&mut n_txt);
+            rand::rng().fill_bytes(&mut n_src);
+            let seal_legacy = |plain: &[u8], aad: &[u8], nonce: [u8; 24]| -> Vec<u8> {
+                let ct = cipher
+                    .encrypt(&XNonce::from(nonce), Payload { msg: plain, aad })
+                    .unwrap();
+                [&nonce[..], &ct[..]].concat()
+            };
+            legacy_db
+                .execute(
+                    "INSERT INTO kv (k, v) VALUES (?1, ?2)",
+                    params![
+                        "__key_check__",
+                        seal_legacy(b"nexonic-key-v1", b"kv:__key_check__", n_chk)
+                    ],
+                )
+                .unwrap();
+            legacy_db
+                .execute(
+                    "INSERT INTO memories (id, domain, kind, confidence, never_share, created_at, text, source)
+                     VALUES (1, 'collective', 'semantic', 0.9, '', 1700000000, ?1, ?2)",
+                    params![
+                        seal_legacy(b"legacy secret phrase", b"mem:1:text", n_txt),
+                        seal_legacy(b"import", b"mem:1:source", n_src)
+                    ],
+                )
+                .unwrap();
+        }
+        assert!(std::fs::read(&path).unwrap().starts_with(SQLITE_HEADER));
+
+        // Opening migrates it immediately to an NXDBV1 sealed envelope.
+        {
+            let m = PersistentMemory::open(&path, &key).unwrap();
+            assert_eq!(m.len(), 1);
+            assert_eq!(
+                m.get(NEXO, MemoryId(1)).unwrap().text,
+                "legacy secret phrase"
+            );
+        }
+        let sealed_raw = std::fs::read(&path).unwrap();
+        assert!(sealed_raw.starts_with(SEALED_DB_MAGIC));
+        assert!(!sealed_raw
+            .windows(SQLITE_HEADER.len())
+            .any(|w| w == SQLITE_HEADER));
+        assert!(!sealed_raw.windows(8).any(|w| w == b"memories"));
+
+        // Re-opening the sealed file still loads everything accurately.
+        let reopened = PersistentMemory::open(&path, &key).unwrap();
+        assert_eq!(reopened.len(), 1);
+        assert_eq!(
+            reopened.get(NEXO, MemoryId(1)).unwrap().text,
+            "legacy secret phrase"
+        );
         let _ = std::fs::remove_file(&path);
     }
 }
