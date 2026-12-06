@@ -13,7 +13,9 @@ use nexonic_permissions::{Actor, Capability, Decision};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
-use crate::see::{allowed, helper_path, run_helper};
+use crate::see::allowed;
+#[cfg(target_os = "macos")]
+use crate::see::{helper_path, run_helper};
 use crate::triggers::record_timeline_in_mem;
 use crate::{now_secs, AppState};
 
@@ -188,10 +190,17 @@ enum HelperSensorLine {
         devices: Vec<CameraDevice>,
     },
     CameraDetect(CameraDetection),
-    ScreenUi(ScreenUiSnapshot),
     Error {
         message: String,
     },
+}
+
+#[cfg(any(test, target_os = "macos", target_os = "windows"))]
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+enum ScreenUiLine {
+    ScreenUi(ScreenUiSnapshot),
+    Error { message: String },
 }
 
 #[cfg(any(test, target_os = "macos"))]
@@ -236,30 +245,11 @@ pub fn parse_camera_detection(output: &str) -> Result<CameraDetection, String> {
 
 #[cfg(any(test, target_os = "macos", target_os = "windows"))]
 pub fn parse_screen_ui(output: &str) -> Result<ScreenUiSnapshot, String> {
-    #[cfg(target_os = "windows")]
-    {
-        #[derive(Deserialize)]
-        #[serde(tag = "type", rename_all = "camelCase")]
-        enum WinLine {
-            ScreenUi(ScreenUiSnapshot),
-            Error { message: String },
-        }
-        for line in output.lines() {
-            match serde_json::from_str::<WinLine>(line.trim()) {
-                Ok(WinLine::ScreenUi(s)) => return Ok(s),
-                Ok(WinLine::Error { message }) => return Err(message),
-                Err(_) => continue,
-            }
-        }
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        for line in output.lines() {
-            match serde_json::from_str::<HelperSensorLine>(line.trim()) {
-                Ok(HelperSensorLine::ScreenUi(s)) => return Ok(s),
-                Ok(HelperSensorLine::Error { message }) => return Err(message),
-                _ => continue,
-            }
+    for line in output.lines() {
+        match serde_json::from_str::<ScreenUiLine>(line.trim()) {
+            Ok(ScreenUiLine::ScreenUi(s)) => return Ok(s),
+            Ok(ScreenUiLine::Error { message }) => return Err(message),
+            Err(_) => continue,
         }
     }
     Err("The UI tree helper did not answer.".into())
@@ -490,7 +480,7 @@ fn enumerate_windows_cameras() -> CameraInventory {
                     let connected = item
                         .get("Status")
                         .and_then(|v| v.as_str())
-                        .is_none_or(|s| s.eq_ignore_ascii_case("OK"));
+                        .map_or(true, |s| s.eq_ignore_ascii_case("OK"));
                     devices.push(CameraDevice {
                         id,
                         name,
