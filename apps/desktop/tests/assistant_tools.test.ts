@@ -26,3 +26,18 @@ test("splitReply parses find file, web search, web find, send email, setting, an
   const cam = splitReply("Inspecting your camera frame.\nTOOL: camera detect", true);
   assert.equal(cam.tool?.kind, "camera_detect");
 });
+
+test("tool targets copied with <placeholder> brackets stay valid per part", () => {
+  const email = splitReply("Draft ready.\nTOOL: send email <ali@example.com> | <Hello> | <See you at 5.>", true);
+  assert.equal(email.tool?.target, "ali@example.com | Hello | See you at 5.");
+
+  const quoted = splitReply('Checking.\nTOOL: web find "https://example.com" | "opening hours"', true);
+  assert.equal(quoted.tool?.target, "https://example.com | opening hours");
+
+  const sys = splitReply("Okay.\nTOOL: system setting dark_mode | on", true);
+  assert.equal(sys.tool?.kind, "system_setting");
+  assert.equal(sys.tool?.target, "dark_mode | on");
+
+  const file = splitReply("Reading it.\nTOOL: read file <~/Documents/notes.txt>.", true);
+  assert.equal(file.tool?.target, "~/Documents/notes.txt");
+});
