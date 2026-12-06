@@ -13,6 +13,13 @@
 //!   `nexonic-extract://` scheme that is intercepted and cancelled here, and the
 //!   window is always closed afterwards (also on timeout).
 
+// Android/iOS use the plain page reader, so the hidden-window helpers below are
+// only compiled into desktop builds (and tests).
+#![cfg_attr(
+    any(target_os = "android", target_os = "ios"),
+    allow(dead_code, unused_imports)
+)]
+
 use crate::context::{is_public_host, resolve_public_host, web_url, ContextText};
 
 /// How much page text is kept.
