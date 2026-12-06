@@ -468,9 +468,134 @@ fn apply_os_setting(key: &str, value: &str) -> Result<String, String> {
                 Ok(format!("Opened System Settings ({panel})."))
             }
         }
+        "wifi" | "wi_fi" => {
+            let on = match val_lower.as_str() {
+                "on" | "true" | "enable" => true,
+                "off" | "false" | "disable" => false,
+                _ => return Err("Use wifi with `on` or `off`.".into()),
+            };
+            set_wifi(on)
+        }
+        "lock" | "lock_screen" => lock_screen(),
+        "brightness" => {
+            let lvl: u8 = val_lower
+                .trim_end_matches('%')
+                .parse()
+                .map_err(|_| "Brightness must be 0-100.".to_string())?;
+            set_brightness(lvl.min(100))
+        }
         other => Err(format!(
-            "Unknown system setting `{other}` (use `theme`, `accent`, `motion`, `access`, `name`, `dark_mode`, `volume`, or `open_settings`)."
+            "Unknown system setting `{other}` (use `theme`, `accent`, `motion`, `access`, `name`, `dark_mode`, `volume`, `brightness`, `wifi`, `lock`, or `open_settings`)."
         )),
+    }
+}
+
+/// Turns Wi-Fi on or off (macOS `networksetup`, Linux `nmcli`; Windows opens Wi-Fi settings).
+fn set_wifi(on: bool) -> Result<String, String> {
+    let word = if on { "on" } else { "off" };
+    #[cfg(target_os = "macos")]
+    {
+        let ports = std::process::Command::new("networksetup")
+            .arg("-listallhardwareports")
+            .output()
+            .map_err(|e| format!("Could not list network ports: {e}"))?;
+        let text = String::from_utf8_lossy(&ports.stdout);
+        let device = text
+            .split("Hardware Port:")
+            .find(|block| block.contains("Wi-Fi") || block.contains("AirPort"))
+            .and_then(|block| block.lines().find_map(|l| l.trim().strip_prefix("Device:")))
+            .map(|d| d.trim().to_string())
+            .ok_or("No Wi-Fi adapter was found.")?;
+        let ok = std::process::Command::new("networksetup")
+            .args(["-setairportpower", &device, word])
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok {
+            return Err("macOS did not change Wi-Fi.".into());
+        }
+        Ok(format!("Wi-Fi turned {word}."))
+    }
+    #[cfg(target_os = "windows")]
+    {
+        // Turning radios off needs admin rights on Windows: open the page instead.
+        open_external_scheme("ms-settings:network-wifi")?;
+        Ok(format!("Opened Wi-Fi settings so you can turn it {word}."))
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    {
+        let ok = std::process::Command::new("nmcli")
+            .args(["radio", "wifi", word])
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok {
+            return Err("Could not change Wi-Fi (NetworkManager `nmcli` is unavailable).".into());
+        }
+        Ok(format!("Wi-Fi turned {word}."))
+    }
+}
+
+/// Locks the screen (macOS sleeps the display, which locks when a password is required).
+fn lock_screen() -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    let ok = std::process::Command::new("pmset")
+        .arg("displaysleepnow")
+        .status()
+        .is_ok_and(|s| s.success());
+    #[cfg(target_os = "windows")]
+    let ok = std::process::Command::new("rundll32.exe")
+        .args(["user32.dll,LockWorkStation"])
+        .status()
+        .is_ok_and(|s| s.success());
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    let ok = std::process::Command::new("loginctl")
+        .arg("lock-session")
+        .status()
+        .is_ok_and(|s| s.success());
+    if ok {
+        Ok("Locked the screen.".into())
+    } else {
+        Err("Could not lock the screen.".into())
+    }
+}
+
+/// Sets screen brightness where the OS allows it without extra apps.
+fn set_brightness(level: u8) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = level;
+        open_external_scheme("x-apple.systempreferences:com.apple.Displays-Settings.extension")?;
+        Ok("Opened Displays settings (macOS has no built-in brightness command).".into())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let ps = format!(
+            "(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods | Select-Object -First 1) | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{{Timeout=1; Brightness={level}}}"
+        );
+        let ok = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !ok {
+            open_external_scheme("ms-settings:display")?;
+            return Ok(
+                "This screen does not accept brightness changes; opened Display settings.".into(),
+            );
+        }
+        Ok(format!("Brightness set to {level}%."))
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    {
+        let ok = std::process::Command::new("brightnessctl")
+            .args(["set", &format!("{level}%")])
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok {
+            return Err("Could not change brightness (`brightnessctl` is unavailable).".into());
+        }
+        Ok(format!("Brightness set to {level}%."))
     }
 }
 
@@ -772,6 +897,59 @@ pub async fn tool_run(
                 title: format!("Setting · {key}"),
                 content: summary,
                 truncated: false,
+            })
+        }
+        "file_op" => {
+            if !confirmed.unwrap_or(false) {
+                return Err("Changing files requires your confirmation.".into());
+            }
+            allowed(&state, Capability::FilesAndFolders, "Files & Folders")?;
+            allowed(
+                &state,
+                Capability::ComputerAutomation,
+                "Computer automation",
+            )?;
+            let op = crate::fileops::parse(&target)?;
+            let home = home_dir()?;
+            let summary =
+                tauri::async_runtime::spawn_blocking(move || crate::fileops::run(&op, &home))
+                    .await
+                    .map_err(|e| e.to_string())??;
+            Ok(ToolOutput {
+                kind,
+                target,
+                title: "Files · done".into(),
+                content: summary,
+                truncated: false,
+            })
+        }
+        "clipboard" => {
+            if !confirmed.unwrap_or(false) {
+                return Err("Using the clipboard requires your confirmation.".into());
+            }
+            allowed(&state, Capability::Applications, "Applications")?;
+            let what = crate::clipboard::parse(&target)?;
+            let (title, content) = tauri::async_runtime::spawn_blocking(move || match what {
+                None => crate::clipboard::read().map(|t| ("Clipboard · read".to_string(), t)),
+                Some(text) => crate::clipboard::write(&text).map(|_| {
+                    (
+                        "Clipboard · copied".to_string(),
+                        format!(
+                            "Copied {} characters to the clipboard.",
+                            text.chars().count()
+                        ),
+                    )
+                }),
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            let truncated = content.chars().count() >= crate::clipboard::MAX_CLIP_CHARS;
+            Ok(ToolOutput {
+                kind,
+                target,
+                title,
+                content,
+                truncated,
             })
         }
         "camera_detect" => {
