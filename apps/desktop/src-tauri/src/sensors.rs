@@ -738,6 +738,12 @@ mod tests {
         assert_eq!(det.hands.len(), 1);
         assert_eq!(det.hands[0].gesture, "Open Palm");
         assert_eq!(det.barcodes[0].payload, "https://nexonictechnologies.com");
+
+        let raw_ui = r#"{"type":"screenUi","app":"Finder","title":"Downloads","elementCount":1,"elements":[{"role":"Button","label":"Open","value":""}],"summary":"Button: Open","truncated":false}"#;
+        let ui = parse_screen_ui(raw_ui).unwrap();
+        assert_eq!(ui.app, "Finder");
+        assert_eq!(ui.element_count, 1);
+        assert_eq!(ui.elements[0].role, "Button");
     }
 
     #[test]

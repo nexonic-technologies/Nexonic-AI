@@ -772,7 +772,6 @@ export const READ_ONLY_CAPABILITIES: Capability[] = [
   "Applications",
   "WebsiteContext",
   "FilesAndFolders",
-  "BackgroundReasoning",
 ];
 
 export function createPreviewPerms(profile: "read_write" | "read_only" | "off"): PermissionsView {
