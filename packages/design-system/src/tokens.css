@@ -49,6 +49,8 @@
   --core-rgb: 139 92 246;
   --core-glow: #f97316;
   --core-glow-rgb: 249 115 22;
+  --btn-from: #4f46e5;
+  --btn-to: #8b5cf6;
   --brand-indigo: #4f46e5;
   --on-core: #ffffff;
   --info: #3b82f6;
@@ -77,6 +79,8 @@
   --core-rgb: 79 70 229;
   --core-glow: #f97316;
   --core-glow-rgb: 249 115 22;
+  --btn-from: #4f46e5;
+  --btn-to: #7c3aed;
   --brand-indigo: #4f46e5;
   --on-core: #ffffff;
   --info: #3b82f6;
@@ -95,6 +99,8 @@
   --core-rgb: 0 222 198;
   --core-glow: #ffb568;
   --core-glow-rgb: 255 181 104;
+  --btn-from: #00c4b4;
+  --btn-to: #38bdf8;
   --on-core: #04130f;
 }
 :root[data-theme="light"][data-accent="cyan"],
@@ -103,6 +109,8 @@
   --core-rgb: 2 132 199;
   --core-glow: #d97706;
   --core-glow-rgb: 217 119 6;
+  --btn-from: #0369a1;
+  --btn-to: #06b6d4;
   --on-core: #ffffff;
 }
 
@@ -114,6 +122,8 @@
   --on-core: #04130f;
   --core-glow: #fb923c;
   --core-glow-rgb: 251 146 60;
+  --btn-from: #10b981;
+  --btn-to: #2dd4bf;
 }
 :root[data-theme="light"][data-accent="aurora"],
 [data-accent="aurora"] [data-theme="light"] {
@@ -122,6 +132,8 @@
   --core-rgb: 4 120 87;
   --core-glow: #ea580c;
   --core-glow-rgb: 234 88 12;
+  --btn-from: #059669;
+  --btn-to: #0d9488;
 }
 
 :root[data-accent="cobalt"],
@@ -131,6 +143,8 @@
   --on-core: #04130f;
   --core-glow: #fbbf24;
   --core-glow-rgb: 251 191 36;
+  --btn-from: #3b82f6;
+  --btn-to: #6366f1;
 }
 :root[data-theme="light"][data-accent="cobalt"],
 [data-accent="cobalt"] [data-theme="light"] {
@@ -139,6 +153,8 @@
   --core-rgb: 37 99 235;
   --core-glow: #d97706;
   --core-glow-rgb: 217 119 6;
+  --btn-from: #1d4ed8;
+  --btn-to: #4f46e5;
 }
 
 :root[data-accent="violet"],
@@ -148,6 +164,8 @@
   --core-rgb: 167 139 250;
   --core-glow: #f472b6;
   --core-glow-rgb: 244 114 182;
+  --btn-from: #8b5cf6;
+  --btn-to: #ec4899;
 }
 :root[data-theme="light"][data-accent="violet"],
 [data-accent="violet"] [data-theme="light"] {
@@ -156,6 +174,8 @@
   --core-rgb: 124 58 237;
   --core-glow: #e11d48;
   --core-glow-rgb: 225 29 72;
+  --btn-from: #6d28d9;
+  --btn-to: #db2777;
 }
 
 @media (prefers-reduced-motion: reduce) {

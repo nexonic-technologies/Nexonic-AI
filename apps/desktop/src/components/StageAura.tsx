@@ -11,7 +11,9 @@ import { levels } from "../lib/levels";
 type Ring = { x: number; y: number; born: number; rgb: string; strength: number };
 
 const CORE_LIGHT = ["0, 222, 198", "40, 170, 255", "255, 181, 104"];
+const CORE_LIGHT_ON_WHITE = ["14, 165, 233", "79, 70, 229", "249, 115, 22"];
 const USER = ["150, 110, 255", "200, 90, 255"];
+const USER_ON_WHITE = ["124, 58, 237", "219, 39, 119"];
 
 export function StageAura({ reduced }: { reduced: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -73,25 +75,30 @@ export function StageAura({ reduced }: { reduced: boolean }) {
       const ly = (pointer.y - 0.5) * 0.05 * h;
       const m = Math.max(w, h);
 
+      const isLight = (canvas.closest<HTMLElement>("[data-theme]") ?? document.documentElement).dataset.theme === "light";
+      const corePalette = isLight ? CORE_LIGHT_ON_WHITE : CORE_LIGHT;
+      const userPalette = isLight ? USER_ON_WHITE : USER;
+      const alphaScale = isLight ? 1.45 : 1;
+
       ctx.globalCompositeOperation = "source-over";
       ctx.clearRect(0, 0, w, h);
-      ctx.globalCompositeOperation = "lighter";
+      ctx.globalCompositeOperation = isLight ? "source-over" : "lighter";
 
       // Ambient: Core's luminous nebula centred on the stage.
       const c = smooth.core;
       const u = smooth.user;
       const coreX = w * 0.5 + lx * 0.6;
       const coreY = h * 0.44 + ly * 0.6;
-      CORE_LIGHT.forEach((rgb, i) => {
+      corePalette.forEach((rgb, i) => {
         const a = t * (0.07 + i * 0.03) + i * 2.1;
         const x = coreX + w * 0.08 * Math.sin(a);
         const y = coreY + h * 0.08 * Math.cos(a * 1.3);
-        blob(x, y, m * (0.24 + 0.05 * i + c * (0.28 - i * 0.04)), rgb, 0.045 + c * (0.4 - i * 0.08));
+        blob(x, y, m * (0.24 + 0.05 * i + c * (0.28 - i * 0.04)), rgb, (0.045 + c * (0.4 - i * 0.08)) * alphaScale);
       });
-      blob(coreX, coreY, m * (0.16 + 0.14 * Math.max(c, u)), "130, 90, 255", 0.035 + 0.18 * Math.max(c, u));
-      USER.forEach((rgb, i) => {
+      blob(coreX, coreY, m * (0.16 + 0.14 * Math.max(c, u)), isLight ? "99, 102, 241" : "130, 90, 255", (0.035 + 0.18 * Math.max(c, u)) * alphaScale);
+      userPalette.forEach((rgb, i) => {
         const a = t * 0.11 + i * 3;
-        blob(w * (0.5 + 0.18 * Math.sin(a)) + lx, h * (1.02 - u * 0.25), m * (0.16 + u * 0.3), rgb, u * (0.34 - i * 0.12));
+        blob(w * (0.5 + 0.18 * Math.sin(a)) + lx, h * (1.02 - u * 0.25), m * (0.16 + u * 0.3), rgb, u * (0.34 - i * 0.12) * alphaScale);
       });
 
       // A ring for every loud syllable.

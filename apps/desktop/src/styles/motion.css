@@ -214,9 +214,9 @@ button.pill[role="switch"] .ripple-box { display: none; }
 
 /* Primary actions in brand gradient. */
 .primary-btn, .session-btn:not(.on) {
-  background: linear-gradient(135deg, var(--brand-indigo, var(--core)), var(--core) 55%, color-mix(in srgb, var(--core) 50%, var(--core-glow)));
+  background: linear-gradient(135deg, var(--btn-from, var(--brand-indigo, var(--core))), var(--btn-to, var(--intelligence)));
 }
-:root[data-accent]:not([data-accent="classic"]) :is(.primary-btn, .session-btn:not(.on)) { background: linear-gradient(135deg, var(--core), color-mix(in srgb, var(--core) 60%, var(--core-glow))); }
+:root[data-accent]:not([data-accent="classic"]) :is(.primary-btn, .session-btn:not(.on)) { background: linear-gradient(135deg, var(--btn-from, var(--core)), var(--btn-to, var(--core))); }
 
 /* System chip fallback icon (browser preview / detecting). */
 .sys-card .chip svg { color: var(--text-muted); }

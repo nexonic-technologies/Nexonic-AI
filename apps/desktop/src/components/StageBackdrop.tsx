@@ -174,8 +174,15 @@ const FRAG = /* glsl */ `
     vec2 pDiff = (uv - uPointer) * vec2(aspect, 1.0);
     float ptrGlow = exp(-dot(pDiff, pDiff) * 7.5) * 0.075 * (0.5 + 0.5 * silkA);
 
-    vec3 col = silkCol * silkEnergy * baseGain * liveGain + wispGlow * liveGain + silkCol * ptrGlow;
-    float alpha = clamp(silkEnergy * (uLight > 0.5 ? 0.42 : 0.62) + (w1 + w2 + w3 + w4 + w5) * 0.16 + ptrGlow, 0.0, 0.85);
+    vec3 darkCol = silkCol * silkEnergy * baseGain * liveGain + wispGlow * liveGain + silkCol * ptrGlow;
+    float darkAlpha = clamp(silkEnergy * 0.62 + (w1 + w2 + w3 + w4 + w5) * 0.16 + ptrGlow, 0.0, 0.85);
+
+    // Light mode: avoid low-RGB alpha (which draws grey/soot corners) and paint airy luminous color washes instead.
+    vec3 lightSilk = mix(vec3(0.98), min(vec3(1.0), silkCol * 1.18 + vec3(0.18)), 0.78);
+    float lightAlpha = clamp(silkEnergy * 0.14 + (w1 + w2 + w3 + w4 + w5) * 0.11 + ptrGlow * 0.45, 0.0, 0.24);
+
+    vec3 col = mix(darkCol, lightSilk, step(0.5, uLight));
+    float alpha = mix(darkAlpha, lightAlpha, step(0.5, uLight));
 
     gl_FragColor = vec4(col, alpha);
   }

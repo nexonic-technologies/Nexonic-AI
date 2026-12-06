@@ -537,7 +537,9 @@ export function App() {
         const r = btn.getBoundingClientRect();
         const btnCx = r.left - cr.left + r.width / 2;
         const onLeft = btnCx <= cr.width / 2;
-        const edgeX = onLeft ? r.right - cr.left : r.left - cr.left;
+        // Tuck 2px inside the rounded pill edge (nodes sit at z-index 6 above the canvas)
+        // so lines integrate flush against every node pill box with zero hairline gap.
+        const edgeX = onLeft ? r.right - cr.left - 2 : r.left - cr.left + 2;
         const midY = r.top - cr.top + r.height / 2;
         const px = Math.max(4, Math.min(596, edgeX * sx));
         const py = Math.max(4, Math.min(396, midY * sy));
@@ -556,9 +558,20 @@ export function App() {
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(core);
+    for (const el of core.querySelectorAll<HTMLElement>("[data-node]")) ro.observe(el);
+    const onEnd = () => measure();
+    core.addEventListener("transitionend", onEnd);
+    core.addEventListener("animationend", onEnd);
     window.addEventListener("resize", measure);
+    let alive = true;
+    void document.fonts?.ready.then(() => { if (alive) measure(); });
+    const settleId = window.setTimeout(() => { if (alive) measure(); }, 280);
     return () => {
+      alive = false;
+      window.clearTimeout(settleId);
       ro.disconnect();
+      core.removeEventListener("transitionend", onEnd);
+      core.removeEventListener("animationend", onEnd);
       window.removeEventListener("resize", measure);
     };
   }, [section, live, narrow, nodePos]);
