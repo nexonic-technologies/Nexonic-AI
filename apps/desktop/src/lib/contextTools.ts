@@ -63,7 +63,14 @@ export function contextFromCamera(c: ContextText): PendingContext {
 /** Returns display name and cloud status for the ContextSheet disclosure banner. */
 export function contextBrainSummary(brain: BrainStatus | null): { name: string; cloud: boolean } {
   if (!brain || brain.active === "local") {
-    return { name: `${brain?.local.name ?? "the brain"} on this Mac`, cloud: false };
+    return { name: `${brain?.local.name ?? "the brain"} on this device`, cloud: false };
+  }
+  const rt = brain.localRuntimes?.find((r) => r.id === brain.active);
+  if (rt) {
+    return {
+      name: `${rt.name}${rt.model ? ` · ${rt.model}` : ""} (localhost)`,
+      cloud: false,
+    };
   }
   return { name: brain.providers.find((p) => p.id === brain.active)?.name ?? brain.active, cloud: true };
 }

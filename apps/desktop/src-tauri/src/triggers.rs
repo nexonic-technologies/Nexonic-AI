@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
 use nexonic_memory_engine::persist::PersistentMemory;
-use nexonic_permissions::ExecutionMode;
+use nexonic_permissions::{Actor, Capability, Decision, ExecutionMode};
 use ring::digest::{Context as ShaContext, SHA256};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -271,15 +271,6 @@ struct FiredEvent {
     status: String,
 }
 
-struct EvalUpdate {
-    idx: usize,
-    fp: Option<String>,
-    fired: bool,
-    disable: bool,
-    detail: String,
-    trace: Option<String>,
-}
-
 /// Evaluates triggers using read-only probes outside locks, then returns events to record.
 fn evaluate_once(state: &AppState) -> Vec<FiredEvent> {
     let stopped = state
@@ -291,7 +282,7 @@ fn evaluate_once(state: &AppState) -> Vec<FiredEvent> {
         return Vec::new();
     }
 
-    let (mut list, watcher_paused) = match state.memory.lock() {
+    let (list, watcher_paused) = match state.memory.lock() {
         Ok(m) => (load_triggers(&m), load_watcher_paused(&m)),
         Err(_) => return Vec::new(),
     };
@@ -309,6 +300,28 @@ fn evaluate_once(state: &AppState) -> Vec<FiredEvent> {
         let rules = load_rules(&mem);
         for (idx, tr) in list.iter().enumerate() {
             if !tr.enabled || tr.paused {
+                continue;
+            }
+            let cap_ok = match tr.kind.as_str() {
+                "folder_watch" => {
+                    perms.check(
+                        &Actor::System,
+                        Capability::FilesAndFolders,
+                        Some(&tr.target),
+                    ) == Decision::Allowed
+                }
+                "web_diff" => {
+                    perms.check(&Actor::System, Capability::WebsiteContext, Some(&tr.target))
+                        == Decision::Allowed
+                }
+                _ => true,
+            };
+            if !cap_ok {
+                blocked_events.push(FiredEvent {
+                    title: format!("Trigger blocked: {}", tr.title),
+                    detail: "Required Files & Folders or Website capability is turned off.".into(),
+                    status: "blocked".to_string(),
+                });
                 continue;
             }
             if tr.kind != "countdown" {
@@ -334,49 +347,69 @@ fn evaluate_once(state: &AppState) -> Vec<FiredEvent> {
     }
 
     let now = now_secs();
-    let mut updates: Vec<EvalUpdate> = Vec::new();
+    struct AppliedEval {
+        id: String,
+        fp: Option<String>,
+        fired: bool,
+        disable: bool,
+        detail: String,
+        trace: Option<String>,
+    }
+    let mut updates: Vec<AppliedEval> = Vec::new();
+    let home = crate::computer::home_dir().ok();
     for idx in allowed_indices {
         let tr = &list[idx];
         match tr.kind.as_str() {
-            "folder_watch" => match fingerprint_folder(Path::new(&tr.target)) {
-                Ok((dig, summary)) => {
-                    let changed = tr
-                        .last_fingerprint
-                        .as_deref()
-                        .is_some_and(|prev| prev != dig);
-                    let detail = if changed {
-                        format!("Folder changed · {summary}")
-                    } else {
-                        summary
-                    };
-                    let trace = Some(format!(
-                        "Read-only SHA-256={} (prev={})",
-                        &dig[..12],
-                        tr.last_fingerprint
+            "folder_watch" => {
+                let valid_path = home
+                    .as_deref()
+                    .and_then(|h| crate::computer::home_path(&tr.target, h, Some(true)).ok());
+                let res = match valid_path {
+                    Some(ref safe_dir) => fingerprint_folder(safe_dir),
+                    None => Err("Folder watch path is missing or outside home boundaries.".into()),
+                };
+                match res {
+                    Ok((dig, summary)) => {
+                        let changed = tr
+                            .last_fingerprint
                             .as_deref()
-                            .map(|s| &s[..12.min(s.len())])
-                            .unwrap_or("baseline")
-                    ));
-                    updates.push(EvalUpdate {
-                        idx,
-                        fp: Some(dig),
-                        fired: changed,
-                        disable: false,
-                        detail,
-                        trace,
-                    });
+                            .is_some_and(|prev| prev != dig);
+                        let detail = if changed {
+                            format!("Folder changed · {summary}")
+                        } else {
+                            summary
+                        };
+                        let prev_short: String = tr
+                            .last_fingerprint
+                            .as_deref()
+                            .map(|s| s.chars().take(12).collect())
+                            .unwrap_or_else(|| "baseline".into());
+                        let trace = Some(format!(
+                            "Read-only SHA-256={} (prev={})",
+                            dig.chars().take(12).collect::<String>(),
+                            prev_short
+                        ));
+                        updates.push(AppliedEval {
+                            id: tr.id.clone(),
+                            fp: Some(dig),
+                            fired: changed,
+                            disable: false,
+                            detail,
+                            trace,
+                        });
+                    }
+                    Err(e) => {
+                        updates.push(AppliedEval {
+                            id: tr.id.clone(),
+                            fp: tr.last_fingerprint.clone(),
+                            fired: false,
+                            disable: false,
+                            detail: e.clone(),
+                            trace: Some(e),
+                        });
+                    }
                 }
-                Err(e) => {
-                    updates.push(EvalUpdate {
-                        idx,
-                        fp: tr.last_fingerprint.clone(),
-                        fired: false,
-                        disable: false,
-                        detail: e.clone(),
-                        trace: Some(e),
-                    });
-                }
-            },
+            }
             "web_diff" => match crate::context::fetch_website_text_sync(&tr.target) {
                 Ok(page) => {
                     let dig = sha256_hex(page.text.as_bytes());
@@ -392,10 +425,10 @@ fn evaluate_once(state: &AppState) -> Vec<FiredEvent> {
                     let trace = Some(format!(
                         "SSRF-verified read-only fetch {} SHA-256={}",
                         tr.target,
-                        &dig[..12]
+                        dig.chars().take(12).collect::<String>()
                     ));
-                    updates.push(EvalUpdate {
-                        idx,
+                    updates.push(AppliedEval {
+                        id: tr.id.clone(),
                         fp: Some(dig),
                         fired: changed,
                         disable: false,
@@ -404,8 +437,8 @@ fn evaluate_once(state: &AppState) -> Vec<FiredEvent> {
                     });
                 }
                 Err(e) => {
-                    updates.push(EvalUpdate {
-                        idx,
+                    updates.push(AppliedEval {
+                        id: tr.id.clone(),
                         fp: tr.last_fingerprint.clone(),
                         fired: false,
                         disable: false,
@@ -422,8 +455,8 @@ fn evaluate_once(state: &AppState) -> Vec<FiredEvent> {
                         } else {
                             tr.action_prompt.clone()
                         };
-                        updates.push(EvalUpdate {
-                            idx,
+                        updates.push(AppliedEval {
+                            id: tr.id.clone(),
                             fp: Some("fired".into()),
                             fired: true,
                             disable: true,
@@ -432,8 +465,8 @@ fn evaluate_once(state: &AppState) -> Vec<FiredEvent> {
                         });
                     } else {
                         let rem_mins = (target_ts - now).div_ceil(60);
-                        updates.push(EvalUpdate {
-                            idx,
+                        updates.push(AppliedEval {
+                            id: tr.id.clone(),
                             fp: tr.last_fingerprint.clone(),
                             fired: false,
                             disable: false,
@@ -449,8 +482,11 @@ fn evaluate_once(state: &AppState) -> Vec<FiredEvent> {
 
     let mut fired_events = blocked_events;
     if let Ok(mut mem) = state.memory.lock() {
+        let mut latest = load_triggers(&mem);
         for u in updates {
-            let tr = &mut list[u.idx];
+            let Some(tr) = latest.iter_mut().find(|x| x.id == u.id) else {
+                continue;
+            };
             tr.last_checked = Some(now);
             tr.last_fingerprint = u.fp;
             if u.fired {
@@ -460,18 +496,18 @@ fn evaluate_once(state: &AppState) -> Vec<FiredEvent> {
                     tr.enabled = false;
                 }
                 let ev_title = format!("{} triggered", tr.title);
+                let kind = tr.kind.clone();
+                let title = tr.title.clone();
                 record_timeline_in_mem(&mut mem, "trigger", &ev_title, &u.detail, "done", u.trace);
-                crate::spaces::add_stream_observation_in_mem(
-                    &mut mem, &tr.title, &u.detail, &tr.kind,
-                );
+                crate::spaces::add_stream_observation_in_mem(&mut mem, &title, &u.detail, &kind);
                 fired_events.push(FiredEvent {
-                    title: tr.title.clone(),
+                    title,
                     detail: u.detail,
                     status: "done".into(),
                 });
             }
         }
-        let _ = save_triggers(&mut mem, &list);
+        let _ = save_triggers(&mut mem, &latest);
     }
 
     fired_events
@@ -523,6 +559,14 @@ pub fn triggers_add(
     target: String,
     action_prompt: String,
 ) -> Result<TriggersState, String> {
+    let stopped = state
+        .permissions
+        .lock()
+        .map(|p| p.is_stopped())
+        .unwrap_or(true);
+    if stopped {
+        return Err("Emergency Stop is active. Resume permissions before adding triggers.".into());
+    }
     let norm_kind = normalize_trigger_kind(&kind)?;
     let norm_target = validate_trigger_target(norm_kind, &target)?;
     let clean_title: String = title

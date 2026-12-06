@@ -2,7 +2,7 @@
 //!
 //! Community (Individual) usage remains free and unrestricted under AGPL-3.0-only with zero
 //! account or network requirements. Signed commercial licence keys (`NX1.<payload>.<sig>`) are
-//! verified strictly offline on this Mac with Ed25519 (`ring::signature::ED25519`) and stored
+//! verified strictly offline on this device with Ed25519 (`ring::signature::ED25519`) and stored
 //! inside encrypted SQLite (`license.token` / `license.account`). No telemetry or licence
 //! check-in ever leaves the device.
 
@@ -212,7 +212,7 @@ fn validate_payload(p: LicensePayload) -> Result<LicensePayload, String> {
         .features
         .into_iter()
         .map(|f| clean_inline(&f))
-        .filter(|f| !f.is_empty() && f.len() <= 48)
+        .filter(|f| !f.is_empty() && f.chars().count() <= 48)
         .take(16)
         .collect();
     Ok(LicensePayload {

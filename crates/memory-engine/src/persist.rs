@@ -70,6 +70,50 @@ impl Drop for TempFileGuard {
     }
 }
 
+struct TempDirGuard(std::path::PathBuf);
+
+impl TempDirGuard {
+    fn create(base: &Path, tag: &str) -> Result<Self, MemoryError> {
+        let dir = unique_sibling_path(base, tag);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new()
+                .mode(0o700)
+                .create(&dir)
+                .map_err(err)?;
+        }
+        #[cfg(not(unix))]
+        std::fs::create_dir(&dir).map_err(err)?;
+        Ok(Self(dir))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn write_private_bytes(path: &Path, bytes: &[u8]) -> Result<(), MemoryError> {
+    use std::io::Write;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts.open(path).map_err(err)?;
+    f.write_all(bytes).map_err(err)?;
+    f.flush().map_err(err)?;
+    Ok(())
+}
+
 fn unique_sibling_path(base: &Path, tag: &str) -> std::path::PathBuf {
     let parent = base
         .parent()
@@ -164,17 +208,15 @@ fn copy_sqlite_file_into_memory(src_path: &Path, mem_db: &Connection) -> Result<
             .execute_batch("INSERT INTO main.kv (k, v) SELECT k, v FROM disk_db.kv;")
             .map_err(err)?;
     }
+    if has_table("meta")? {
+        mem_db
+            .execute_batch("INSERT OR REPLACE INTO main.meta (k, v) SELECT k, v FROM disk_db.meta;")
+            .map_err(err)?;
+    }
     mem_db
         .execute_batch("DETACH DATABASE disk_db;")
         .map_err(err)?;
     Ok(())
-}
-
-fn restrict_staging_file(path: &Path) {
-    #[cfg(unix)]
-    restrict_private_file(path);
-    #[cfg(not(unix))]
-    let _ = path;
 }
 
 impl PersistentMemory {
@@ -184,6 +226,9 @@ impl PersistentMemory {
     /// unsealed on disk. Legacy plaintext-header SQLite vaults are migrated
     /// automatically on open. Enforces owner-only permissions (`0600` on Unix).
     pub fn open(path: &Path, key: &[u8; 32]) -> Result<Self, MemoryError> {
+        if path.to_str().is_none() {
+            return Err(MemoryError::Storage("non-utf8 database path".into()));
+        }
         let cipher = XChaCha20Poly1305::new(key.into());
         if path.exists() {
             let raw = std::fs::read(path).map_err(err)?;
@@ -218,12 +263,12 @@ impl PersistentMemory {
                     .map_err(|_| {
                         MemoryError::Storage("wrong encryption key or corrupt database".into())
                     })?;
-                let stage = TempFileGuard::new(unique_sibling_path(path, "nxstage"));
-                std::fs::write(stage.path(), &plain_db).map_err(err)?;
-                restrict_staging_file(stage.path());
+                let stage_dir = TempDirGuard::create(path, "nxstage")?;
+                let stage_file = stage_dir.path().join("vault.sqlite");
+                write_private_bytes(&stage_file, &plain_db)?;
                 let mem_db = Connection::open_in_memory().map_err(err)?;
-                copy_sqlite_file_into_memory(stage.path(), &mem_db)?;
-                drop(stage);
+                copy_sqlite_file_into_memory(&stage_file, &mem_db)?;
+                drop(stage_dir);
                 restrict_private_file(path);
                 return Self::init_with_path(mem_db, key, Some(path.to_path_buf()));
             }
@@ -231,6 +276,7 @@ impl PersistentMemory {
                 let mem_db = Connection::open_in_memory().map_err(err)?;
                 copy_sqlite_file_into_memory(path, &mem_db)?;
                 let me = Self::init_with_path(mem_db, key, Some(path.to_path_buf()))?;
+                me.verify_legacy_kv_if_unmarked()?;
                 me.sync_sealed()?;
                 restrict_private_file(path);
                 if let Some(s) = path.to_str() {
@@ -250,6 +296,24 @@ impl PersistentMemory {
         me.sync_sealed()?;
         restrict_private_file(path);
         Ok(me)
+    }
+
+    fn verify_legacy_kv_if_unmarked(&self) -> Result<(), MemoryError> {
+        let mut stmt = self.db.prepare("SELECT k, v FROM kv").map_err(err)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?))
+            })
+            .map_err(err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(err)?;
+        for (k, v) in rows {
+            self.open_blob(&v, format!("kv:{k}").as_bytes())
+                .map_err(|_| {
+                    MemoryError::Storage("wrong key for this legacy memory database".into())
+                })?;
+        }
+        Ok(())
     }
 
     /// In-memory database, for tests.
@@ -283,17 +347,16 @@ impl PersistentMemory {
         let Some(ref seal_path) = self.seal_path else {
             return Ok(());
         };
-        let stage = TempFileGuard::new(unique_sibling_path(seal_path, "nxstage"));
-        let stage_str = stage
-            .path()
+        let stage_dir = TempDirGuard::create(seal_path, "nxstage")?;
+        let stage_file = stage_dir.path().join("vault.sqlite");
+        let stage_str = stage_file
             .to_str()
             .ok_or_else(|| MemoryError::Storage("non-utf8 database path".into()))?;
         self.db
             .execute("VACUUM INTO ?1", params![stage_str])
             .map_err(err)?;
-        restrict_staging_file(stage.path());
-        let plain_db = std::fs::read(stage.path()).map_err(err)?;
-        drop(stage);
+        let plain_db = std::fs::read(&stage_file).map_err(err)?;
+        drop(stage_dir);
 
         let mut nonce_bytes = [0u8; 24];
         rand::rng().fill_bytes(&mut nonce_bytes);
@@ -312,11 +375,28 @@ impl PersistentMemory {
         out.extend_from_slice(&nonce_bytes);
         out.extend_from_slice(&ct);
 
-        let tmp = TempFileGuard::new(unique_sibling_path(seal_path, "nxtmp"));
-        std::fs::write(tmp.path(), &out).map_err(err)?;
-        restrict_staging_file(tmp.path());
-        std::fs::rename(tmp.path(), seal_path).map_err(err)?;
-        restrict_staging_file(seal_path);
+        #[cfg(unix)]
+        {
+            let tmp = TempFileGuard::new(unique_sibling_path(seal_path, "nxtmp"));
+            write_private_bytes(tmp.path(), &out)?;
+            std::fs::rename(tmp.path(), seal_path).map_err(err)?;
+        }
+        #[cfg(not(unix))]
+        {
+            use std::io::Write;
+            let existed = seal_path.exists();
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(seal_path)
+                .map_err(err)?;
+            f.write_all(&out).map_err(err)?;
+            f.flush().map_err(err)?;
+            if !existed {
+                restrict_private_file(seal_path);
+            }
+        }
         Ok(())
     }
 
@@ -399,17 +479,21 @@ impl PersistentMemory {
             .map_err(err)?;
         drop(stmt);
         for (id, domain, kind, confidence, never, created, text, source) in rows {
+            let uid = u64::try_from(id)
+                .map_err(|_| MemoryError::Storage("invalid negative memory id".into()))?;
+            let created_at = u64::try_from(created)
+                .map_err(|_| MemoryError::Storage("invalid negative timestamp".into()))?;
             let text = self.open_blob(&text, format!("mem:{id}:text").as_bytes())?;
             let source = self.open_blob(&source, format!("mem:{id}:source").as_bytes())?;
             self.store.restore(Memory {
-                id: MemoryId(id as u64),
+                id: MemoryId(uid),
                 domain: parse_domain(&domain)?,
                 kind: parse_kind(&kind)?,
                 text: String::from_utf8(text).map_err(err)?,
                 source: String::from_utf8(source).map_err(err)?,
                 confidence: confidence as f32,
                 never_share_with: parse_agents(&never)?,
-                created_at: created as u64,
+                created_at,
             });
         }
         Ok(())
@@ -418,11 +502,23 @@ impl PersistentMemory {
     pub fn remember(&mut self, new: NewMemory) -> Result<MemoryId, MemoryError> {
         let id = self.store.remember(new)?;
         let m = self.store.get(Reader::User, id)?.clone();
-        let text = self.seal(m.text.as_bytes(), format!("mem:{}:text", id.0).as_bytes())?;
-        let source = self.seal(
+        let text = match self.seal(m.text.as_bytes(), format!("mem:{}:text", id.0).as_bytes()) {
+            Ok(b) => b,
+            Err(e) => {
+                let _ = self.store.forget(Reader::User, id);
+                return Err(e);
+            }
+        };
+        let source = match self.seal(
             m.source.as_bytes(),
             format!("mem:{}:source", id.0).as_bytes(),
-        )?;
+        ) {
+            Ok(b) => b,
+            Err(e) => {
+                let _ = self.store.forget(Reader::User, id);
+                return Err(e);
+            }
+        };
         let res = self.db.execute(
             "INSERT INTO memories (id, domain, kind, confidence, never_share, created_at, text, source)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -438,56 +534,171 @@ impl PersistentMemory {
             ],
         );
         if let Err(e) = res {
-            // keep memory and disk consistent
             let _ = self.store.forget(Reader::User, id);
             return Err(err(e));
         }
-        self.sync_sealed()?;
+        if let Err(e) = self.sync_sealed() {
+            let _ = self
+                .db
+                .execute("DELETE FROM memories WHERE id = ?1", params![id.0 as i64]);
+            let _ = self.store.forget(Reader::User, id);
+            return Err(e);
+        }
         Ok(id)
     }
 
     /// The user corrects a record's text. The old meaning vector no longer
     /// matches, so it is removed (it is rebuilt on the next recall).
     pub fn correct(&mut self, by: Reader, id: MemoryId, text: &str) -> Result<(), MemoryError> {
+        let prev = self.store.get(Reader::User, id).ok().cloned();
+        let old_row: Option<(Vec<u8>, f64)> = self
+            .db
+            .query_row(
+                "SELECT text, confidence FROM memories WHERE id = ?1",
+                params![id.0 as i64],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(err)?;
+        let old_vec: Option<Vec<u8>> = self
+            .db
+            .query_row(
+                "SELECT v FROM kv WHERE k = ?1",
+                params![vector_key(id)],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(err)?;
         self.store.correct(by, id, text)?;
         let m = self.store.get(Reader::User, id)?.clone();
-        let blob = self.seal(m.text.as_bytes(), format!("mem:{}:text", id.0).as_bytes())?;
-        self.db
+        let blob = match self.seal(m.text.as_bytes(), format!("mem:{}:text", id.0).as_bytes()) {
+            Ok(b) => b,
+            Err(e) => {
+                if let Some(old) = prev {
+                    let _ = self.store.forget(Reader::User, id);
+                    self.store.restore(old);
+                }
+                return Err(e);
+            }
+        };
+        if let Err(e) = self
+            .db
             .execute(
                 "UPDATE memories SET text = ?1, confidence = ?2 WHERE id = ?3",
                 params![blob, f64::from(m.confidence), id.0 as i64],
             )
-            .map_err(err)?;
-        self.db
-            .execute("DELETE FROM kv WHERE k = ?1", params![vector_key(id)])
-            .map_err(err)?;
-        self.sync_sealed()?;
+            .map_err(err)
+            .and_then(|_| {
+                self.db
+                    .execute("DELETE FROM kv WHERE k = ?1", params![vector_key(id)])
+                    .map_err(err)?;
+                self.sync_sealed()
+            })
+        {
+            if let Some((old_text, old_conf)) = old_row {
+                let _ = self.db.execute(
+                    "UPDATE memories SET text = ?1, confidence = ?2 WHERE id = ?3",
+                    params![old_text, old_conf, id.0 as i64],
+                );
+            }
+            if let Some(v) = old_vec {
+                let _ = self.db.execute(
+                    "INSERT OR REPLACE INTO kv (k, v) VALUES (?1, ?2)",
+                    params![vector_key(id), v],
+                );
+            }
+            if let Some(old) = prev {
+                let _ = self.store.forget(Reader::User, id);
+                self.store.restore(old);
+            }
+            return Err(e);
+        }
         Ok(())
     }
 
     pub fn share(&mut self, by: Reader, id: MemoryId) -> Result<(), MemoryError> {
+        let prev = self.store.get(Reader::User, id).ok().cloned();
         self.store.share(by, id)?;
-        self.db
+        if let Err(e) = self
+            .db
             .execute(
                 "UPDATE memories SET domain = ?1 WHERE id = ?2",
                 params![domain_str(Domain::Collective), id.0 as i64],
             )
-            .map_err(err)?;
-        self.sync_sealed()?;
+            .map_err(err)
+            .and_then(|_| self.sync_sealed())
+        {
+            if let Some(old) = prev {
+                let _ = self.db.execute(
+                    "UPDATE memories SET domain = ?1 WHERE id = ?2",
+                    params![domain_str(old.domain), id.0 as i64],
+                );
+                let _ = self.store.forget(Reader::User, id);
+                self.store.restore(old);
+            }
+            return Err(e);
+        }
         Ok(())
     }
 
     /// Deletes the row (with SQLite secure_delete) and every derived index entry.
     pub fn forget(&mut self, by: Reader, id: MemoryId) -> Result<(), MemoryError> {
+        let prev = self.store.get(Reader::User, id).ok().cloned();
+        let old_row: Option<(Vec<u8>, Vec<u8>)> = self
+            .db
+            .query_row(
+                "SELECT text, source FROM memories WHERE id = ?1",
+                params![id.0 as i64],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(err)?;
+        let old_vec: Option<Vec<u8>> = self
+            .db
+            .query_row(
+                "SELECT v FROM kv WHERE k = ?1",
+                params![vector_key(id)],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(err)?;
         self.store.forget(by, id)?;
-        self.db
+        if let Err(e) = self
+            .db
             .execute("DELETE FROM memories WHERE id = ?1", params![id.0 as i64])
-            .map_err(err)?;
-        // Derived data goes with the record: its embedding can reveal content.
-        self.db
-            .execute("DELETE FROM kv WHERE k = ?1", params![vector_key(id)])
-            .map_err(err)?;
-        self.sync_sealed()?;
+            .map_err(err)
+            .and_then(|_| {
+                self.db
+                    .execute("DELETE FROM kv WHERE k = ?1", params![vector_key(id)])
+                    .map_err(err)?;
+                self.sync_sealed()
+            })
+        {
+            if let (Some(old), Some((txt, src))) = (prev, old_row) {
+                let _ = self.db.execute(
+                    "INSERT OR REPLACE INTO memories (id, domain, kind, confidence, never_share, created_at, text, source)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![
+                        old.id.0 as i64,
+                        domain_str(old.domain),
+                        kind_str(old.kind),
+                        f64::from(old.confidence),
+                        agents_str(&old.never_share_with),
+                        old.created_at as i64,
+                        txt,
+                        src
+                    ],
+                );
+                self.store.restore(old);
+            }
+            if let Some(v) = old_vec {
+                let _ = self.db.execute(
+                    "INSERT OR REPLACE INTO kv (k, v) VALUES (?1, ?2)",
+                    params![vector_key(id), v],
+                );
+            }
+            return Err(e);
+        }
         Ok(())
     }
 
@@ -499,6 +710,15 @@ impl PersistentMemory {
         }
         let key = vector_key(id);
         let blob = self.seal(&bytes, format!("kv:{key}").as_bytes())?;
+        self.put_kv_blob(&key, &blob)
+    }
+
+    fn put_kv_blob(&self, key: &str, blob: &[u8]) -> Result<(), MemoryError> {
+        let prev: Option<Vec<u8>> = self
+            .db
+            .query_row("SELECT v FROM kv WHERE k = ?1", params![key], |r| r.get(0))
+            .optional()
+            .map_err(err)?;
         let mut stmt = self
             .db
             .prepare_cached(
@@ -507,7 +727,20 @@ impl PersistentMemory {
             .map_err(err)?;
         stmt.execute(params![key, blob]).map_err(err)?;
         drop(stmt);
-        self.sync_sealed()?;
+        if let Err(e) = self.sync_sealed() {
+            match prev {
+                Some(old) => {
+                    let _ = self.db.execute(
+                        "INSERT OR REPLACE INTO kv (k, v) VALUES (?1, ?2)",
+                        params![key, old],
+                    );
+                }
+                None => {
+                    let _ = self.db.execute("DELETE FROM kv WHERE k = ?1", params![key]);
+                }
+            }
+            return Err(e);
+        }
         Ok(())
     }
 
@@ -557,16 +790,7 @@ impl PersistentMemory {
     /// Encrypted key/value storage for small app state (e.g. the focus list).
     pub fn put(&mut self, key: &str, value: &str) -> Result<(), MemoryError> {
         let blob = self.seal(value.as_bytes(), format!("kv:{key}").as_bytes())?;
-        let mut stmt = self
-            .db
-            .prepare_cached(
-                "INSERT INTO kv (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = excluded.v",
-            )
-            .map_err(err)?;
-        stmt.execute(params![key, blob]).map_err(err)?;
-        drop(stmt);
-        self.sync_sealed()?;
-        Ok(())
+        self.put_kv_blob(key, &blob)
     }
 
     pub fn get_value(&self, key: &str) -> Result<Option<String>, MemoryError> {

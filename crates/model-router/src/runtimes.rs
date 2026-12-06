@@ -72,6 +72,13 @@ pub fn validate_loopback_base_url(raw: &str) -> Result<String, String> {
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err("Local engine URL must use http:// or https://.".into());
     }
+    if !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err("Local engine URL must not contain credentials, queries, or fragments.".into());
+    }
     let host = parsed
         .host_str()
         .ok_or_else(|| "Local engine URL needs a host.".to_string())?
@@ -151,6 +158,7 @@ pub fn probe_local_runtime(kind: LocalRuntimeKind, custom_url: Option<&str>) -> 
     };
 
     let client = match reqwest::blocking::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_millis(800))
         .timeout(Duration::from_secs(3))
         .build()
@@ -232,6 +240,7 @@ pub fn chat_local_runtime(
         )));
     }
     let client = reqwest::blocking::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(4))
         .timeout(Duration::from_secs(180))
         .build()

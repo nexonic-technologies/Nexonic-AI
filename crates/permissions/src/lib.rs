@@ -74,11 +74,35 @@ impl Scope {
         match (self, resource) {
             (Scope::Any, _) => true,
             (Scope::Only(_), None) => false,
-            (Scope::Only(set), Some(r)) => set
-                .iter()
-                .any(|p| r == p || r.starts_with(&format!("{}/", p.trim_end_matches('/')))),
+            (Scope::Only(set), Some(r)) => {
+                let norm_r = normalize_scope_path(r);
+                if has_parent_segment(&norm_r) {
+                    return false;
+                }
+                set.iter().any(|p| {
+                    let norm_p = normalize_scope_path(p);
+                    if has_parent_segment(&norm_p) {
+                        return false;
+                    }
+                    norm_r == norm_p || norm_r.starts_with(&format!("{norm_p}/"))
+                })
+            }
         }
     }
+}
+
+fn normalize_scope_path(raw: &str) -> String {
+    let replaced = raw.replace('\\', "/");
+    let trimmed = replaced.trim_end_matches('/');
+    if trimmed.is_empty() && replaced.starts_with('/') {
+        "/".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn has_parent_segment(norm: &str) -> bool {
+    norm.split('/').any(|seg| seg == "..")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -189,6 +213,11 @@ impl Permissions {
 
     pub fn is_stopped(&self) -> bool {
         self.stopped
+    }
+
+    /// Read-only UI/status check without recording an `AuditEvent::Denied`.
+    pub fn is_granted(&self, cap: Capability) -> bool {
+        !self.stopped && self.grants.contains_key(&cap)
     }
 
     /// Checks whether `actor` may use `cap` on `resource`. Denials are audited.
@@ -513,5 +542,20 @@ mod tests {
             ),
             RuleOutcome::Deny(DenyReason::EmergencyStopActive)
         );
+    }
+
+    #[test]
+    fn scope_normalizes_trailing_slashes_and_blocks_parent_traversal() {
+        let mut set = BTreeSet::new();
+        set.insert("/Users/me/Documents/".into());
+        let scope = Scope::Only(set);
+        assert!(scope.allows(Some("/Users/me/Documents")));
+        assert!(scope.allows(Some("/Users/me/Documents/notes.md")));
+        assert!(!scope.allows(Some("/Users/me/Documents/../.ssh/id_ed25519")));
+        assert!(!scope.allows(Some("/Users/me/DocumentsOther")));
+
+        let p = Permissions::default();
+        assert!(!p.is_granted(Capability::Screen));
+        assert!(p.audit().is_empty());
     }
 }

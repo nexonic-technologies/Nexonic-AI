@@ -116,7 +116,7 @@ export function useListening(opts: {
     }
     const locale = o.current.locale ?? pickLocale(s, null);
     if (!locale) {
-      setError("No language can be recognised on this Mac. Turn on Dictation once in System Settings → Keyboard to download one.");
+      setError("No language can be recognised on this device. Enable on-device dictation or speech packs in system settings to download one.");
       return;
     }
     active.current = true;

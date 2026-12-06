@@ -32,7 +32,7 @@ The default palette (`classic`) follows the Nexonic Technologies website (nexoni
 | `text` / `text-muted` | `#0A0E24` / `#4A4D57` |
 | `core` | `#4F46E5` |
 | `coreGlow` | `#F97316` |
-| `success` | `#22C55E` |
+| `success` (Light) | `#15803D` |
 
 Alternate palettes: `cyan` (Cyan & Amber), `aurora` (Emerald & Coral), `cobalt` (Cobalt & Gold), `violet` (Violet & Rose). Each sets `--core`, `--core-glow`, their `-rgb` twins and `--on-core`.
 
@@ -76,7 +76,7 @@ Listening · Speaking · Thinking · Executing · Learning · Completed · Atten
 
 ## Main dashboard composition
 
-- **Header:** window controls, Nexonic AI wordmark, customizable workspace title & tagline, Start/Stop session button, global search (`⌘K`), theme toggle, notifications, profile avatar.
+- **Header:** window controls, Nexonic AI wordmark, customizable workspace title & tagline, Start/Stop session button, global search (`⌘K` / `Ctrl+K`), About & Updates trigger, Nexo Mascot toggle (`M69`), theme toggle, notifications, profile avatar.
 - **Left navigation:** Presence, Visual Hub, Memory, Evolution, Activity, Computer Control, Intelligence, Settings; detected Local System hardware card; live Nexo availability chip.
 - **Centre stage:** Centered 3D `NeuralCore` orb with six interactive, draggable cognitive nodes (`Reasoning`, `Perception`, `Memory`, `Planning`, `Learning`, `Action`) connected via optical `DataLinks`.
 - **Stage controls:** Collapsible Workspace mode switcher (`Your World`, `Collaborate`, `Analyze`, `Create`, `Automate`) and `Overview` popover drawer (`Today's Focus`, `Conversation`, `Memories`, `Awareness & System`).
@@ -95,7 +95,7 @@ One delegated pointer engine (`apps/desktop/src/lib/interact.ts`, `useInteractio
 | Press squeeze + ink ripple | every enabled button, `.nav`, `.mode` (opt out: `[data-no-ripple]`) | — | ✓ | ✓ | ✓ |
 | Cursor aurora | `.app::after` (`--cx/--cy`) | — | — | ✓ | stronger |
 | Springing nav marker | `.nav-ink` (measured in `Sidebar`) | instant | ✓ | ✓ | + orbiting edge |
-| Expanding glass rail (≤1440 px wide) | `.sidebar:hover` / keyboard focus | ✓ | ✓ | ✓ | ✓ |
+| Expanding glass rail (`761–1280 px`; bottom bar `<= 760 px`) | `.sidebar:hover` / keyboard focus & mobile nav | ✓ | ✓ | ✓ | ✓ |
 | Orbiting gradient ring | `.talk-wrap` while typing/listening, idle `.session-btn` | — | — | ✓ | ✓ |
 | Spring selection | `.seg button.on`, `.palette-opt[aria-pressed]` | — | ✓ | ✓ | ✓ |
 
@@ -116,7 +116,7 @@ Rules for new UI:
 
 ## Core orb & heartbeat (M53)
 
-The centre of `NeuralCore` is a dotted orb: latitude rings of points (18 / 24 / 30 rings for Minimal / Balanced / Cinematic) on a 0.94-radius sphere inside the ring, upright in its own group, depth-shaded (front dots larger and brighter, back dots smaller and fainter), with a soft glow behind it. It is integrated with the ring: each dot takes the ring's colour at its angle (the six node colours, the drifting energy bands, voice glow), a hovered node floods the orb and the ring together, and the same pointer field (magnetic pull, swirl, click shockwaves) moves the ring and the orb's dots. Its shape follows Nexo's real `PresenceState`:
+The centre of `NeuralCore` is a dotted orb: latitude rings of points (18 / 24 / 30 rings for Minimal / Balanced / Cinematic) on a 0.8-radius sphere (`ORB = 0.8`) inside the ring, upright in its own group, depth-shaded (front dots larger and brighter, back dots smaller and fainter), with a soft glow behind it. It is integrated with the ring: each dot takes the ring's colour at its angle (the six node colours, the drifting energy bands, voice glow), a hovered node floods the orb and the ring together, and the same pointer field (magnetic pull, swirl, click shockwaves) moves the ring and the orb's dots. Its shape follows Nexo's real `PresenceState`:
 
 | State | Orb |
 |---|---|

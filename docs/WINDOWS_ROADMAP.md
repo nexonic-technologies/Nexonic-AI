@@ -16,7 +16,7 @@ Goal from the [Master Plan](MASTER_PLAN.md): Nexo runs on **any device**. Order:
 
 | Component | macOS Implementation (Current) | Windows Target Implementation | Priority |
 |---|---|---|---|
-| **Master Key & Secret Vault** | macOS Keychain (`security-framework`) | Cross-platform `keyring` → Windows Credential Manager (`M57`, done); next: optional DPAPI binding | P0 (done) |
+| **Master Key & Secret Vault** | macOS Keychain (`security-framework`) | Cross-platform `keyring` → Windows Credential Manager (`M57`, done) + whole-DB `NXDBV1` `XChaCha20-Poly1305` sealing with in-place ACL-preserving writes (`M78`, `M82`) | P0 (done) |
 | **Database File ACLs** | POSIX `0600` (`chmod`) in `persist.rs` & `hardening.rs` | **Owner-only NTFS DACL via `icacls /inheritance:r /grant:r` (`M67`) + live `is_private_file_mode` `icacls` check (`M74`, done)** | P0 (done) |
 | **Low-RAM Local Brain Tiers** | `Qwen3.5 2B Q4_K_M` (`16K` -> `2K` KV) on `8–16+ GB` Unified Memory | **`Qwen3.5 2B Q4_K_M` CPU download (`M59`) + RAM-tiered `memory_tier` KV caps (`M64`, done) + optional localhost `Ollama`/`LM Studio` (`M73`, done).** Next: Vulkan/DirectML offload | P0 (done) |
 | **Speech Recognition (`listen.rs`)** | `nexonic-listen` Swift binary (`SFSpeechRecognizer`) | **Cross-platform Web Speech / Android `NexoAndroidVoice` bridge (`M75–M76`, done);** optional future: embedded `whisper.cpp` | P1 (done) |

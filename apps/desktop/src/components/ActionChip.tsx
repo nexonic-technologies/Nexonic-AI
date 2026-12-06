@@ -93,7 +93,7 @@ export function ActionChip({ who, action, onSettle, onOpened, onRunAction }: {
       }));
       ipc.computerWorkflow(payload)
         .then((report) => {
-          if (!report) throw new Error("Running multi-step workflows needs the Mac app.");
+          if (!report) throw new Error("Running multi-step workflows needs the desktop app.");
           ok = report.completed > 0;
           const updated = [...steps];
           report.steps.forEach((r) => {

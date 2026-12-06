@@ -95,8 +95,7 @@ pub struct NewMemory {
     pub never_share_with: BTreeSet<AgentId>,
 }
 
-/// In-memory store with the isolation rules. Encrypted SQLite persistence will
-/// implement the same API (see docs/IMPLEMENTATION_STATUS.md).
+/// In-memory store with isolation guarantees matching `persist::PersistentMemory`.
 #[derive(Debug, Default)]
 pub struct MemoryStore {
     next: u64,
@@ -146,7 +145,10 @@ impl MemoryStore {
         if new.domain == Domain::Collective && !new.never_share_with.is_empty() {
             return Err(MemoryError::ConfidentialityConflict);
         }
-        self.next += 1;
+        self.next = self
+            .next
+            .checked_add(1)
+            .ok_or_else(|| MemoryError::Storage("memory id space exhausted".into()))?;
         let id = MemoryId(self.next);
         for w in words(&new.text) {
             self.index.entry(w).or_default().insert(id);
@@ -267,7 +269,15 @@ impl MemoryStore {
 
     /// Deletes a record and every derived index entry that points at it.
     pub fn forget(&mut self, by: Reader, id: MemoryId) -> Result<(), MemoryError> {
-        let m = self.records.get(&id).ok_or(MemoryError::NotFound)?;
+        let m = match self.records.get(&id) {
+            Some(m) => m,
+            None => {
+                return Err(match by {
+                    Reader::User => MemoryError::NotFound,
+                    Reader::Agent(_) => MemoryError::Forbidden,
+                });
+            }
+        };
         if !can_read(by, m) {
             return Err(MemoryError::Forbidden);
         }

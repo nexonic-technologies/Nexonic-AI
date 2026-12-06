@@ -138,33 +138,45 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     onLevel: () => undefined,
   });
 
+  const savedPosRef = useRef(savedPos);
+  savedPosRef.current = savedPos;
+
   useEffect(() => {
+    let gone = false;
     void loadMascotPrefs().then((p) => {
+      if (gone) return;
       setPrefs(p);
-      if (!savedPos) setPos(defaultPosition(p.side));
+      if (!savedPosRef.current) setPos(defaultPosition(p.side));
     });
-    void ipc.brainStatus().then(setBrain).catch(() => undefined);
-    void ipc.permissions().then(setPerms).catch(() => undefined);
+    void ipc.brainStatus().then((b) => { if (!gone) setBrain(b); }).catch(() => undefined);
+    void ipc.permissions().then((p) => { if (!gone) setPerms(p); }).catch(() => undefined);
     const onWeb = (e: Event) => {
       const custom = e as CustomEvent<MascotPrefs>;
       if (custom.detail) setPrefs(custom.detail);
     };
     window.addEventListener("nexo-mascot-prefs", onWeb);
-    if (!inDesktop()) return () => window.removeEventListener("nexo-mascot-prefs", onWeb);
+    if (!inDesktop()) return () => { gone = true; window.removeEventListener("nexo-mascot-prefs", onWeb); };
     const offs: (() => void)[] = [];
     void import("@tauri-apps/api/event").then(async ({ listen }) => {
-      offs.push(await listen<MascotPrefs>("mascot-prefs-changed", (ev) => setPrefs(ev.payload)));
-      offs.push(await listen<{ kind?: string; text?: string }>("nexo-mascot-say", (ev) => {
-        if (ev.payload?.text) {
+      const u1 = await listen<MascotPrefs>("mascot-prefs-changed", (ev) => {
+        if (!gone) setPrefs(ev.payload);
+      });
+      if (gone) { u1(); return; }
+      offs.push(u1);
+      const u2 = await listen<{ kind?: string; text?: string }>("nexo-mascot-say", (ev) => {
+        if (!gone && ev.payload?.text) {
           setSay({ kind: ev.payload.kind || "Activity", text: ev.payload.text });
         }
-      }));
+      });
+      if (gone) { u2(); return; }
+      offs.push(u2);
     });
     return () => {
+      gone = true;
       window.removeEventListener("nexo-mascot-prefs", onWeb);
       for (const u of offs) u();
     };
-  }, [savedPos]);
+  }, []);
 
   // Keep mascot within viewport on window resize
   useEffect(() => {
@@ -228,7 +240,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     };
     window.addEventListener("pointermove", onMove, { passive: true });
     return () => window.removeEventListener("pointermove", onMove);
-  });
+  }, [prefs.cameraGaze, prefs.soundFx]);
 
   // Gentle autonomous roaming / idle wake-up when unlocked
   useEffect(() => {
@@ -290,7 +302,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
         }, 180);
       })
       .catch(() => {
-        setSay({ kind: "Camera", text: "Camera gaze unavailable — tracking pointer instead." });
+        if (!cancelled) setSay({ kind: "Camera", text: "Camera gaze unavailable — tracking pointer instead." });
       });
 
     return () => {
@@ -485,7 +497,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
         kind: ai(),
         text: inDesktop()
           ? "Pick your local Qwen3.5 brain or add an API key in Intelligence first."
-          : "Ask Nexo runs with your active brain in the Mac/desktop app.",
+          : "Ask Nexo runs with your active brain in the desktop app.",
       });
       return;
     }
@@ -638,6 +650,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
                   <button
                     key={item.id}
                     type="button"
+                    tabIndex={-1}
                     className="nexo-bubble"
                     style={{ left: item.x, bottom: item.y, width: item.size, height: item.size }}
                     onClick={() => {
@@ -684,7 +697,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
             <button type="button" className={`nexo-dock-btn ${activity === "ride" ? "on" : ""}`} onClick={() => runActivity(activity === "ride" ? "dance" : "ride")}>
               {activity === "ride" ? "Dance" : "Jetpack"}
             </button>
-            <button type="button" className="nexo-dock-btn" title="Tip or joke" onClick={() => runActivity("tip")}>
+            <button type="button" className="nexo-dock-btn" title="Tip or joke" aria-label="Tell a tip or joke" onClick={() => runActivity("tip")}>
               <Icon name="spark" size={12} />
             </button>
             {!standalone && onClosePreview && (

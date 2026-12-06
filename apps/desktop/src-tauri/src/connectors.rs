@@ -293,6 +293,16 @@ pub fn connectors_configure(
     let (clean_url, clean_allow) = validate_connector_update(&endpoint, &allowlist, stopped)?;
 
     let token_clean = token.as_deref().map(str::trim).unwrap_or("");
+    {
+        let mem = state
+            .memory
+            .lock()
+            .map_err(|_| "Lock poisoned".to_string())?;
+        let st = load_connectors_state_in_mem(&mem);
+        if !st.connectors.iter().any(|x| x.id == id) {
+            return Err("Unknown connector ID.".to_string());
+        }
+    }
     let masked = if !token_clean.is_empty() {
         save_provider_key(&secret_slot(&id), token_clean)?;
         Some(mask_key(token_clean))
@@ -424,8 +434,10 @@ pub fn connectors_test(
             c.connected = true;
             "Verified: HTTPS endpoint valid + token present in OS keystore".into()
         } else if !url_ok {
+            c.connected = false;
             "Check failed: valid HTTPS endpoint required".into()
         } else {
+            c.connected = false;
             "Not connected: no token saved in OS keystore yet".into()
         };
         save_connectors_in_mem(&mut mem, &st.connectors)?;

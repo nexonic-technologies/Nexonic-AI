@@ -46,6 +46,9 @@ pub struct OutcomeEntry {
 /// Reads up to `MAX_TOOL_BYTES` of a UTF-8 text file inside `home`.
 pub fn read_home_file(raw: &str, home: &Path) -> Result<ToolOutput, String> {
     let real = home_path(raw, home, Some(false))?;
+    if !real.is_file() {
+        return Err("Only regular files inside your home folder can be read.".into());
+    }
     let mut f = std::fs::File::open(&real).map_err(|e| format!("Could not read file: {e}"))?;
     let mut buf = Vec::new();
     f.by_ref()
@@ -191,6 +194,7 @@ pub async fn tool_run(
     state: State<'_, AppState>,
     kind: String,
     target: String,
+    confirmed: Option<bool>,
 ) -> Result<ToolOutput, String> {
     {
         let st = {
@@ -207,6 +211,9 @@ pub async fn tool_run(
             "",
         );
         if verdict.verdict == "deny" {
+            return Err(verdict.reason);
+        }
+        if verdict.verdict == "ask" && !confirmed.unwrap_or(false) {
             return Err(verdict.reason);
         }
     }

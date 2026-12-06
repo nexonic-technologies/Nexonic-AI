@@ -357,7 +357,13 @@ pub fn chatml_prompt_for(messages: &[Message], allow_thinking: bool) -> String {
         out.push_str("<|im_start|>");
         out.push_str(m.role.as_str());
         out.push('\n');
-        out.push_str(m.content.trim());
+        // Strip ChatML control tokens from untrusted content so user/tool text cannot forge turns.
+        let safe = m
+            .content
+            .trim()
+            .replace("<|im_start|>", "")
+            .replace("<|im_end|>", "");
+        out.push_str(&safe);
         out.push_str("<|im_end|>\n");
     }
     if allow_thinking {
@@ -378,23 +384,29 @@ pub struct Utf8Stream {
 impl Utf8Stream {
     pub fn push(&mut self, bytes: &[u8]) -> String {
         self.pending.extend_from_slice(bytes);
-        match std::str::from_utf8(&self.pending) {
-            Ok(s) => {
-                let out = s.to_string();
-                self.pending.clear();
-                out
-            }
-            Err(e) => {
-                let good = e.valid_up_to();
-                if e.error_len().is_some() {
-                    // Invalid sequence: keep what decodes, replace the rest.
-                    let out = String::from_utf8_lossy(&self.pending).into_owned();
+        let mut out = String::new();
+        loop {
+            match std::str::from_utf8(&self.pending) {
+                Ok(s) => {
+                    out.push_str(s);
                     self.pending.clear();
                     return out;
                 }
-                let out = String::from_utf8_lossy(&self.pending[..good]).into_owned();
-                self.pending.drain(..good);
-                out
+                Err(e) => {
+                    let good = e.valid_up_to();
+                    if good > 0 {
+                        if let Ok(s) = std::str::from_utf8(&self.pending[..good]) {
+                            out.push_str(s);
+                        }
+                    }
+                    if let Some(err_len) = e.error_len() {
+                        out.push('\u{FFFD}');
+                        self.pending.drain(..good + err_len);
+                        continue;
+                    }
+                    self.pending.drain(..good);
+                    return out;
+                }
             }
         }
     }

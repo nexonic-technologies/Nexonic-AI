@@ -135,6 +135,7 @@ export function useSpeaker(
   const generation = useRef(0);
   const queue = useRef<Clip[]>([]);
   const playing = useRef<HTMLAudioElement | null>(null);
+  const activeCleanup = useRef<(() => void) | null>(null);
   const prefsRef = useRef(prefs);
   const cb = useRef({ onLevel, onSilent, onError, engineReady });
   prefsRef.current = prefs;
@@ -189,17 +190,20 @@ export function useSpeaker(
       cb.current.onLevel(clip.agent, Math.min(1, rms * 4));
       raf = requestAnimationFrame(meter);
     };
-    const finish = () => {
+    const finish = (advance: boolean) => {
       cancelAnimationFrame(raf);
       URL.revokeObjectURL(url);
       if (playing.current === el) playing.current = null;
+      if (activeCleanup.current === stopCurrent) activeCleanup.current = null;
       cb.current.onLevel(clip.agent, 0);
-      if (clip.gen === generation.current) void pump();
+      if (advance && clip.gen === generation.current) void pump();
     };
+    const stopCurrent = () => finish(false);
+    activeCleanup.current = stopCurrent;
     el.onplay = () => { if (clip.gen === generation.current) setTalking(clip.agent); meter(); };
-    el.onended = finish;
-    el.onerror = finish;
-    void el.play().catch(finish);
+    el.onended = () => finish(true);
+    el.onerror = () => finish(true);
+    void el.play().catch(() => finish(true));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -260,6 +264,8 @@ export function useSpeaker(
       playing.current.pause();
       playing.current = null;
     }
+    activeCleanup.current?.();
+    activeCleanup.current = null;
     setTalking(null);
   }, []);
 

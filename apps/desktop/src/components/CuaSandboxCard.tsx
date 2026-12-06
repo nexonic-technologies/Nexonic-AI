@@ -99,8 +99,10 @@ export function CuaSandboxCard() {
     if (!active) return;
     setErr(null);
     if (inDesktop()) {
-      const res = await ipc.sandboxPause(active.id);
-      if (res) setSt(res);
+      try {
+        const res = await ipc.sandboxPause(active.id);
+        if (res) setSt(res);
+      } catch (e) { setErr(String(e)); }
     } else {
       setSt((cur) => ({
         ...cur,
@@ -127,9 +129,12 @@ export function CuaSandboxCard() {
 
   const abortSession = async () => {
     if (!active) return;
+    setErr(null);
     if (inDesktop()) {
-      const res = await ipc.sandboxAbort(active.id);
-      if (res) setSt(res);
+      try {
+        const res = await ipc.sandboxAbort(active.id);
+        if (res) setSt(res);
+      } catch (e) { setErr(String(e)); }
     } else {
       setSt((cur) => ({
         ...cur,
@@ -141,8 +146,10 @@ export function CuaSandboxCard() {
   const resetWorkspace = async () => {
     setErr(null);
     if (inDesktop()) {
-      const res = await ipc.sandboxResetWorkspace();
-      if (res) setSt(res);
+      try {
+        const res = await ipc.sandboxResetWorkspace();
+        if (res) setSt(res);
+      } catch (e) { setErr(String(e)); return; }
     } else {
       setSt((cur) => ({ ...cur, sessions: [], activeId: null }));
     }
@@ -176,9 +183,12 @@ export function CuaSandboxCard() {
   };
 
   const removeSecret = async (id: string) => {
+    setErr(null);
     if (inDesktop()) {
-      const res = await ipc.vaultDeleteSecret(id);
-      if (res) setSt(res);
+      try {
+        const res = await ipc.vaultDeleteSecret(id);
+        if (res) setSt(res);
+      } catch (e) { setErr(String(e)); }
     } else {
       setSt((cur) => ({ ...cur, vault: cur.vault.filter((v) => v.id !== id) }));
     }

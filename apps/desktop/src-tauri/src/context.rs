@@ -294,7 +294,9 @@ fn extract_zip_entry(bytes: &[u8], entry_name: &str) -> Result<Vec<u8>, String> 
 
     let mut pos = cd_offset;
     for _ in 0..total_entries {
-        if pos + 46 > cd_end || bytes[pos..pos + 4] != [0x50, 0x4b, 0x01, 0x02] {
+        if pos.checked_add(46).filter(|&end| end <= cd_end).is_none()
+            || bytes[pos..pos + 4] != [0x50, 0x4b, 0x01, 0x02]
+        {
             break;
         }
         let method = le_u16(bytes, pos + 10).ok_or("Bad archive entry")?;
@@ -305,15 +307,27 @@ fn extract_zip_entry(bytes: &[u8], entry_name: &str) -> Result<Vec<u8>, String> 
         let comment_len = le_u16(bytes, pos + 32).ok_or("Bad archive entry")? as usize;
         let local_off = le_u32(bytes, pos + 42).ok_or("Bad archive entry")? as usize;
 
-        let name_start = pos + 46;
-        let name_end = name_start + name_len;
-        let next = name_end + extra_len + comment_len;
+        let name_start = pos
+            .checked_add(46)
+            .ok_or_else(|| "Archive offset overflow.".to_string())?;
+        let name_end = name_start
+            .checked_add(name_len)
+            .ok_or_else(|| "Archive offset overflow.".to_string())?;
+        let next = name_end
+            .checked_add(extra_len)
+            .and_then(|v| v.checked_add(comment_len))
+            .ok_or_else(|| "Archive offset overflow.".to_string())?;
         if next > cd_end {
             break;
         }
         let name = std::str::from_utf8(&bytes[name_start..name_end]).unwrap_or("");
         if name == entry_name {
-            if uncomp_size > MAX_ZIP_XML || local_off + 30 > bytes.len() {
+            if uncomp_size > MAX_ZIP_XML
+                || local_off
+                    .checked_add(30)
+                    .filter(|&end| end <= bytes.len())
+                    .is_none()
+            {
                 return Err("Document body is too large or malformed.".into());
             }
             if bytes[local_off..local_off + 4] != [0x50, 0x4b, 0x03, 0x04] {
@@ -321,7 +335,11 @@ fn extract_zip_entry(bytes: &[u8], entry_name: &str) -> Result<Vec<u8>, String> 
             }
             let l_name_len = le_u16(bytes, local_off + 26).ok_or("Bad local entry")? as usize;
             let l_extra_len = le_u16(bytes, local_off + 28).ok_or("Bad local entry")? as usize;
-            let data_start = local_off + 30 + l_name_len + l_extra_len;
+            let data_start = local_off
+                .checked_add(30)
+                .and_then(|v| v.checked_add(l_name_len))
+                .and_then(|v| v.checked_add(l_extra_len))
+                .ok_or_else(|| "Archive local header offset overflow.".to_string())?;
             let data_end = data_start
                 .checked_add(comp_size)
                 .filter(|&end| end <= bytes.len())

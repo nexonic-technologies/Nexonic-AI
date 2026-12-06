@@ -147,6 +147,17 @@ pub fn home_path(raw: &str, home: &Path, want_dir: Option<bool>) -> Result<PathB
     if !real.starts_with(&home_real) {
         return Err("Only files and folders inside your home folder can be opened.".into());
     }
+    #[cfg(target_os = "windows")]
+    let real = {
+        let s = real.to_string_lossy();
+        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            PathBuf::from(format!(r"\\{rest}"))
+        } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+            PathBuf::from(rest)
+        } else {
+            real
+        }
+    };
     match want_dir {
         Some(true) if !real.is_dir() => Err(format!("{raw} is not a folder.")),
         Some(false) if real.is_dir() => Err(format!("{raw} is a folder, not a file.")),
@@ -385,6 +396,7 @@ pub fn format_xdotool_args(kind: &str, value: &str) -> Result<Vec<String>, Strin
         "type" => Ok(vec![
             "type".into(),
             "--clearmodifiers".into(),
+            "--".into(),
             value.to_string(),
         ]),
         "keys" => {
@@ -392,10 +404,28 @@ pub fn format_xdotool_args(kind: &str, value: &str) -> Result<Vec<String>, Strin
                 .split('+')
                 .map(|p| match p.trim().to_ascii_lowercase().as_str() {
                     "cmd" | "command" => "Super_L".into(),
+                    "ctrl" | "control" => "Control_L".into(),
+                    "shift" => "Shift_L".into(),
+                    "opt" | "option" | "alt" => "Alt_L".into(),
                     "enter" | "return" => "Return".into(),
                     "escape" | "esc" => "Escape".into(),
                     "backspace" => "BackSpace".into(),
                     "delete" => "Delete".into(),
+                    "tab" => "Tab".into(),
+                    "space" => "space".into(),
+                    "left" => "Left".into(),
+                    "right" => "Right".into(),
+                    "up" => "Up".into(),
+                    "down" => "Down".into(),
+                    "," => "comma".into(),
+                    "." => "period".into(),
+                    "/" => "slash".into(),
+                    "-" => "minus".into(),
+                    "=" => "equal".into(),
+                    "[" => "bracketleft".into(),
+                    "]" => "bracketright".into(),
+                    ";" => "semicolon".into(),
+                    "'" => "apostrophe".into(),
                     other => other.to_string(),
                 })
                 .collect();
@@ -453,6 +483,8 @@ fn run_act_blocking(app: &AppHandle, kind: &str, value: &str) -> Result<String, 
     }
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let _ = app;
         let sk = format_windows_sendkeys(kind, value)?;
         let escaped = sk.replace('\'', "''");
@@ -461,6 +493,7 @@ fn run_act_blocking(app: &AppHandle, kind: &str, value: &str) -> Result<String, 
         );
         let st = Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
+            .creation_flags(CREATE_NO_WINDOW)
             .status()
             .map_err(|e| format!("Windows UIA SendKeys failed: {e}"))?;
         if st.success() {
@@ -950,7 +983,11 @@ mod tests {
         );
         assert_eq!(
             format_xdotool_args("type", "hello").unwrap(),
-            vec!["type", "--clearmodifiers", "hello"]
+            vec!["type", "--clearmodifiers", "--", "hello"]
+        );
+        assert_eq!(
+            format_xdotool_args("keys", "opt+tab+,").unwrap(),
+            vec!["key", "--clearmodifiers", "Alt_L+Tab+comma"]
         );
     }
 }

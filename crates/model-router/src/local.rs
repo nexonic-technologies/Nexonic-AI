@@ -364,7 +364,9 @@ fn generate(
     ]);
 
     let mut text = String::new();
+    let mut emitted_len = 0usize;
     let mut utf8 = Utf8Stream::default();
+    const IM_END: &str = "<|im_end|>";
     for pos in (tokens.len() as i32..).take(max_new) {
         if job.stop.is_stopped() {
             return Err(RouterError::Cancelled);
@@ -376,17 +378,43 @@ fn generate(
         let piece = utf8.push(&vocab.token_to_piece(tok, false, None));
         if !piece.is_empty() {
             text.push_str(&piece);
-            if text.contains("<|im_end|>") {
-                text.truncate(text.find("<|im_end|>").unwrap_or(text.len()));
+            if let Some(end_idx) = text.find(IM_END) {
+                if end_idx > emitted_len {
+                    let _ = job
+                        .events
+                        .send(Event::Token(text[emitted_len..end_idx].to_string()));
+                    emitted_len = end_idx;
+                }
+                text.truncate(end_idx);
                 break;
             }
-            let _ = job.events.send(Event::Token(piece));
+            // Hold back any incomplete `<|im_end|>` prefix at the tail until disambiguated.
+            let tail = &text[emitted_len..];
+            let mut hold = 0usize;
+            for k in (1..IM_END.len()).rev() {
+                if tail.ends_with(&IM_END[..k]) {
+                    hold = k;
+                    break;
+                }
+            }
+            let flush_end = text.len() - hold;
+            if flush_end > emitted_len {
+                let _ = job
+                    .events
+                    .send(Event::Token(text[emitted_len..flush_end].to_string()));
+                emitted_len = flush_end;
+            }
         }
         batch.clear();
         batch
             .add(tok, pos, &[0], true)
             .map_err(|e| fail("batch", &e))?;
         ctx.decode(&mut batch).map_err(|e| fail("decode", &e))?;
+    }
+    if emitted_len < text.len() && !text.contains(IM_END) {
+        let _ = job
+            .events
+            .send(Event::Token(text[emitted_len..].to_string()));
     }
     let reply = text.trim().to_string();
     if reply.is_empty() {

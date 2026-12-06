@@ -32,7 +32,7 @@ const ENGINES: { id: VoiceEngine; title: string; note: string }[] = [
 const PERMISSION: Record<string, string> = {
   authorized: "allowed",
   denied: "denied in System Settings",
-  restricted: "restricted on this Mac",
+  restricted: "restricted on this device",
   notDetermined: "macOS asks the first time you talk",
 };
 
@@ -118,7 +118,7 @@ export function VoiceSettings({
               ? Math.min(100, Math.round((progress.doneBytes / progress.totalBytes) * 100))
               : 0;
             return (
-              <label key={id} className={`brain-card ${prefs.engine === id ? "on" : ""}`}>
+              <div key={id} className={`brain-card ${prefs.engine === id ? "on" : ""}`}>
                 <input type="radio" name="voice-engine" checked={prefs.engine === id} onChange={() => set({ engine: id })} />
                 <div>
                   <b>
@@ -165,9 +165,9 @@ export function VoiceSettings({
                       <input type="password" autoComplete="off" spellCheck={false} aria-label={`${title} API key`}
                         placeholder={st?.available ? "Replace key…" : id === "openai" ? "Paste OpenAI key (or add it in Intelligence)" : "Paste ElevenLabs key"}
                         value={keys[id] ?? ""} onChange={(e) => setKeys((k) => ({ ...k, [id]: e.target.value }))} />
-                      <button className="secondary" disabled={!(keys[id] ?? "").trim()}
+                      <button type="button" className="secondary" disabled={!(keys[id] ?? "").trim()}
                         onClick={() => { const k = keys[id] ?? ""; setKeys((x) => ({ ...x, [id]: "" })); void ipc.voiceSaveKey(id, k).then((s) => s && onStatus(s)).catch((e) => setError(String(e))); }}>Save</button>
-                      {id === "elevenlabs" && st?.available && <button className="ghost" onClick={() => void ipc.voiceClearKey("elevenlabs").then((s) => s && onStatus(s))}>Remove</button>}
+                      {id === "elevenlabs" && st?.available && <button type="button" className="ghost" onClick={() => void ipc.voiceClearKey("elevenlabs").then((s) => s && onStatus(s)).catch((e) => setError(String(e)))}>Remove</button>}
                     </div>
                   )}
                   {prefs.engine === id && !st?.available && !downloading && (
@@ -178,7 +178,7 @@ export function VoiceSettings({
                     </small>
                   )}
                 </div>
-              </label>
+              </div>
             );
           })}
         </div>
@@ -202,7 +202,7 @@ export function VoiceSettings({
                 {list.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
                 {value && !list.some((v) => v.id === value) && <option value={value}>{value}</option>}
               </select>
-              <button className="secondary" onClick={() => onPreview(agent, engine, value)} disabled={!ready || !value}>
+              <button type="button" className="secondary" onClick={() => onPreview(agent, engine, value)} disabled={!ready || !value}>
                 <Icon name="play" size={12} />Listen
               </button>
             </div>
@@ -217,12 +217,12 @@ export function VoiceSettings({
         <small className="muted">
           {prefs.engine === "local"
             ? "Everything runs offline on your CPU across Windows and macOS (~560 MB peak RAM). Zero reply text leaves your device."
-            : `Only the text of each reply is sent to ${prefs.engine === "openai" ? "OpenAI" : "ElevenLabs"}, which charges for it on your account. The key stays in your Keychain. Without internet, a key or credits, ${ai()} answers in text only.`}
+            : `Only the text of each reply is sent to ${prefs.engine === "openai" ? "OpenAI" : "ElevenLabs"}, which charges for it on your account. The key stays in your OS credential vault. Without internet, a key or credits, ${ai()} answers in text only.`}
         </small>
 
         <h4 className="intel-h">Listening</h4>
         {!listen ? (
-          <p className="muted">Checking speech recognition on this Mac…</p>
+          <p className="muted">Checking on-device speech recognition…</p>
         ) : !listen.available ? (
           <p className="muted">{listen.reason}</p>
         ) : (
@@ -249,13 +249,12 @@ export function VoiceSettings({
             </label>
             <dl className="about-meta voice-meta">
               <dt>Microphone in Nexonic AI</dt><dd>{micGranted ? "on" : "off · turn it on in Awareness & System"}</dd>
-              <dt>macOS microphone</dt><dd>{PERMISSION[listen.microphone] ?? listen.microphone}</dd>
-              <dt>macOS speech recognition</dt><dd>{PERMISSION[listen.speech] ?? listen.speech}</dd>
-              <dt>Languages on this Mac</dt><dd>{onDevice.length ? onDevice.length : "none yet · turn on Dictation once to download one"}</dd>
+              <dt>OS microphone</dt><dd>{PERMISSION[listen.microphone] ?? listen.microphone}</dd>
+              <dt>OS speech recognition</dt><dd>{PERMISSION[listen.speech] ?? listen.speech}</dd>
+              <dt>On-device languages</dt><dd>{onDevice.length ? onDevice.length : "none yet · enable system dictation to download one"}</dd>
             </dl>
             <small className="muted">
-              Speech is recognised on this Mac only; audio is never saved or sent. Languages that macOS can only recognise
-              on Apple's servers are not used.
+              Speech is recognised on this device only; audio is never saved or sent. Cloud-only dictation languages are not used.
             </small>
           </>
         )}

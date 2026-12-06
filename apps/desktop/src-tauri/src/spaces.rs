@@ -152,7 +152,9 @@ pub fn add_stream_observation_in_mem(
         let drop_n = list.len() - MAX_STREAM_NOTES;
         list.drain(..drop_n);
     }
-    let _ = save_stream(mem, &list);
+    if save_stream(mem, &list).is_err() {
+        return None;
+    }
     Some(item)
 }
 
@@ -261,7 +263,7 @@ pub fn spaces_create(
         .chars()
         .take(64)
         .collect();
-    if clean_name.len() < 2 {
+    if clean_name.chars().count() < 2 {
         return Err("Project space name must be at least 2 characters.".into());
     }
     let clean_desc: String = description.trim().chars().take(180).collect();

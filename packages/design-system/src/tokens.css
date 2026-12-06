@@ -54,6 +54,7 @@
   --info: #3b82f6;
   --error: #ef4444;
   --success: #10b981;
+  --warn-text: #fbbf24;
   --intelligence: #a78bfa;
   --glass: rgb(15 19 40 / 0.64);
   --shadow-panel: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 24px 48px -24px rgb(0 0 0 / 0.7);
@@ -79,8 +80,9 @@
   --brand-indigo: #4f46e5;
   --on-core: #ffffff;
   --info: #3b82f6;
-  --error: #ef4444;
-  --success: #22c55e;
+  --error: #dc2626;
+  --success: #15803d;
+  --warn-text: #b45309;
   --intelligence: #8b5cf6;
   --glass: rgb(255 255 255 / 0.72);
   --shadow-panel: 0 1px 2px rgb(15 23 42 / 0.06), 0 16px 32px -20px rgb(15 23 42 / 0.25);
@@ -95,11 +97,12 @@
   --core-glow-rgb: 255 181 104;
   --on-core: #04130f;
 }
-:root[data-theme="light"][data-accent="cyan"] {
-  --core: #0ea5e9;
-  --core-rgb: 14 165 233;
-  --core-glow: #f59e0b;
-  --core-glow-rgb: 245 158 11;
+:root[data-theme="light"][data-accent="cyan"],
+[data-accent="cyan"] [data-theme="light"] {
+  --core: #0284c7;
+  --core-rgb: 2 132 199;
+  --core-glow: #d97706;
+  --core-glow-rgb: 217 119 6;
   --on-core: #ffffff;
 }
 
@@ -112,10 +115,11 @@
   --core-glow: #fb923c;
   --core-glow-rgb: 251 146 60;
 }
-:root[data-theme="light"][data-accent="aurora"] {
-  --core: #059669;
+:root[data-theme="light"][data-accent="aurora"],
+[data-accent="aurora"] [data-theme="light"] {
+  --core: #047857;
   --on-core: #ffffff;
-  --core-rgb: 5 150 105;
+  --core-rgb: 4 120 87;
   --core-glow: #ea580c;
   --core-glow-rgb: 234 88 12;
 }
@@ -128,7 +132,8 @@
   --core-glow: #fbbf24;
   --core-glow-rgb: 251 191 36;
 }
-:root[data-theme="light"][data-accent="cobalt"] {
+:root[data-theme="light"][data-accent="cobalt"],
+[data-accent="cobalt"] [data-theme="light"] {
   --core: #2563eb;
   --on-core: #ffffff;
   --core-rgb: 37 99 235;
@@ -144,7 +149,8 @@
   --core-glow: #f472b6;
   --core-glow-rgb: 244 114 182;
 }
-:root[data-theme="light"][data-accent="violet"] {
+:root[data-theme="light"][data-accent="violet"],
+[data-accent="violet"] [data-theme="light"] {
   --core: #7c3aed;
   --on-core: #ffffff;
   --core-rgb: 124 58 237;

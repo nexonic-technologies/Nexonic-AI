@@ -124,15 +124,25 @@ export function StageAura({ reduced }: { reduced: boolean }) {
       prev = now;
       draw(now);
     };
+    let gone = false;
+    let timer = 0;
     if (reduced) {
       // One still frame, redrawn only when they speak.
-      const still = () => { draw(performance.now()); raf = requestAnimationFrame(() => window.setTimeout(still, 250)); };
+      const still = () => {
+        if (gone) return;
+        draw(performance.now());
+        raf = requestAnimationFrame(() => {
+          if (!gone) timer = window.setTimeout(still, 250);
+        });
+      };
       still();
     } else {
       raf = requestAnimationFrame(frame);
     }
     return () => {
+      gone = true;
       cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
       ro.disconnect();
       window.removeEventListener("pointermove", onMove);
     };

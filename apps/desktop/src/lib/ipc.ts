@@ -837,7 +837,8 @@ export const ipc = {
     channel.onmessage = onEvent;
     return call<string>("agent_reply", { agent, history, onEvent: channel });
   },
-  toolRun: (kind: string, target: string) => call<ToolOutput>("tool_run", { kind, target }),
+  toolRun: (kind: string, target: string, confirmed = true) =>
+    call<ToolOutput>("tool_run", { kind, target, confirmed }),
   outcomeRecord: (kind: string, target: string, status: string, detail: string) =>
     call<void>("outcome_record", { kind, target, status, detail }),
   outcomeList: () => call<OutcomeEntry[]>("outcome_list"),
