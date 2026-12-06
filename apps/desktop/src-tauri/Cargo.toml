@@ -28,6 +28,8 @@ zeroize = "1"
 ring = "0.17"
 # Website context: one page fetched when the user asks (same client as the brains).
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+# M88: send email through the user's own SMTP account (Gmail, Outlook, iCloud, Zoho, …).
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "hostname", "rustls-tls"] }
 # Verifies downloaded models against their pinned SHA-256.
 sha2 = "0.10"
 flate2 = "1"

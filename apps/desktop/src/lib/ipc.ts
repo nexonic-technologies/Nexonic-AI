@@ -694,6 +694,28 @@ export interface ConnectorConfig {
   lastCheckedAt: number;
   statusNote: string;
 }
+/** M88: the user's own SMTP account for really sending email. */
+export interface MailAccount {
+  host: string;
+  port: number;
+  security: "starttls" | "tls";
+  username: string;
+  fromAddress: string;
+  fromName: string;
+  sendDirect: boolean;
+}
+
+export interface MailAccountView {
+  account: MailAccount | null;
+  hasPassword: boolean;
+}
+
+export interface SentMail {
+  to: string;
+  subject: string;
+  at: number;
+}
+
 export interface ConnectorsState {
   offlineDefault: boolean;
   connectors: ConnectorConfig[];
@@ -1016,6 +1038,13 @@ export const ipc = {
     channel.onmessage = onEvent;
     return call<string>("agent_reply", { agent, history, onEvent: channel });
   },
+  /** M88: email account for sending (password goes to the OS secret store). */
+  mailAccountGet: () => call<MailAccountView>("mail_account_get"),
+  mailAccountSet: (account: MailAccount, password?: string) =>
+    call<MailAccountView>("mail_account_set", { account, password: password ?? null }),
+  mailAccountClear: () => call<MailAccountView>("mail_account_clear"),
+  mailAccountTest: () => call<string>("mail_account_test"),
+  mailSentList: () => call<SentMail[]>("mail_sent_list"),
   toolRun: (kind: string, target: string, confirmed = true) =>
     call<ToolOutput>("tool_run", { kind, target, confirmed }),
   outcomeRecord: (kind: string, target: string, status: string, detail: string) =>

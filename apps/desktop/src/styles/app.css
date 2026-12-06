@@ -1033,3 +1033,7 @@ html[data-theme="light"] .stage .modes { margin-bottom: var(--sp-2); }
 .tool-batch > .secondary { justify-self: start; }
 .chat-turn.agent-step { padding: 2px 0; background: none; border: 0; box-shadow: none; }
 .chat-turn.agent-step small { color: var(--text-muted); font-size: 11.5px; display: inline-flex; gap: 6px; align-items: center; }
+/* M88 Email account card */
+.email-account-card .profile-check { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.email-account-card .profile-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.email-account-card select { width: 100%; }
