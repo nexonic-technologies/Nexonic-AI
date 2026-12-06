@@ -18,6 +18,10 @@ import { levels } from "../lib/levels";
  * torus in 3D with momentum while Core's energy band follows the hand; on
  * release it glides and settles back to its resting pose.
  *
+ * Living layer: the core breathes slowly at rest, three comet orbits circle
+ * the orb at a pace set by Nexo's real state, and every real state change
+ * fires a flash and a shockwave from the centre.
+ *
  * `activity` (0–1) must come from real events. At 0 only the slow idle drift
  * runs, which is decorative.
  */
@@ -127,6 +131,9 @@ export function NeuralCore({
       uRig: { value: new THREE.Matrix4() },
       uOrb: { value: 1 },
       uVoiceMix: { value: new THREE.Vector3(0, 0, 0) },
+      // Living layer (M93): slow idle breath, and a flash that fires when Nexo's state changes.
+      uBreath: { value: 0 },
+      uPulse: { value: 0 },
     };
 
     const bandGLSL = /* glsl */ `
@@ -412,7 +419,7 @@ export function NeuralCore({
       depthWrite: false,
       vertexShader: /* glsl */ `
         ${bandGLSL}
-        uniform float uPixel, uHeart, uThink, uSpeak, uListen, uWork, uMorph, uDim, uVoice;
+        uniform float uPixel, uHeart, uThink, uSpeak, uListen, uWork, uMorph, uDim, uVoice, uBreath, uPulse;
         attribute vec3 aCube; attribute vec2 aRing;
         varying vec3 vCol; varying float vA;
         void main(){
@@ -425,6 +432,8 @@ export function NeuralCore({
           // speaking: rings breathe with Nexo's voice; listening: a soft ripple with yours
           float rad = 1.0
             + uHeart * 0.09
+            + uBreath * 0.022
+            + uPulse * 0.07 * sin(ph * 4.0 + uTime * 9.0)
             + uSpeak * (0.03 + uVoice * 0.11) * sin(ph * 9.0 - uTime * 7.0)
             + uListen * (0.025 + uVoice * 0.08) * sin(aRing.y * 6.0 + uTime * 3.2);
           vec3 p = mix(d * rad, aCube * (1.0 + uHeart * 0.05), smoothstep(0.0, 1.0, uMorph)) * ${ORB.toFixed(2)};
@@ -470,15 +479,15 @@ export function NeuralCore({
       blending: THREE.AdditiveBlending,
       vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: /* glsl */ `
-        uniform vec3 uCore, uFocusCol; uniform float uHeart, uDim, uThink, uSpeak, uFocusK, uLight;
+        uniform vec3 uCore, uFocusCol; uniform float uHeart, uDim, uThink, uSpeak, uFocusK, uLight, uBreath, uPulse;
         varying vec2 vUv;
         void main(){
           float r = length(vUv - 0.5) * 2.0;
-          float g = exp(-r * r * 6.0) * (0.26 + 0.38 * uHeart + 0.08 * (uThink + uSpeak)) * (1.0 - uDim * 0.6);
+          float g = exp(-r * r * 6.0) * (0.26 + 0.38 * uHeart + 0.08 * (uThink + uSpeak) + 0.07 * uBreath + 0.45 * uPulse) * (1.0 - uDim * 0.6);
           // cool white-violet glow in dark mode; soft vivid halo in light mode
           vec3 col = mix(mix(uCore, vec3(0.62, 0.74, 1.0), 0.55), uFocusCol, uFocusK * 0.6);
           vec3 lightHalo = mix(uCore, uFocusCol, uFocusK * 0.65);
-          float lightG = exp(-r * r * 5.0) * (0.14 + 0.22 * uHeart + 0.05 * (uThink + uSpeak)) * (1.0 - uDim * 0.6);
+          float lightG = exp(-r * r * 5.0) * (0.14 + 0.22 * uHeart + 0.05 * (uThink + uSpeak) + 0.04 * uBreath + 0.25 * uPulse) * (1.0 - uDim * 0.6);
           gl_FragColor = mix(vec4(col * g, g), vec4(lightHalo, lightG), uLight);
         }`,
     });
@@ -556,6 +565,77 @@ export function NeuralCore({
     const tethers = new THREE.LineSegments(tethGeo, tethMat);
     tethers.frustumCulled = false;
     scene.add(tethers);
+
+
+    // ---------- Aura (M93): three tilted electron-like orbits of comet trails ----------
+    // Speed, radius and brightness follow Nexo's real state: a slow faint drift at
+    // rest, fast bright orbits while thinking, pulled in tight while listening,
+    // pulsing with the voice while speaking, long streaks while acting.
+    const ORBITS = 3;
+    const COMETS = level === "cinematic" ? 9 : level === "balanced" ? 6 : 3;
+    const TAIL = 36;
+    const aN = ORBITS * COMETS * TAIL;
+    const aOrbit = new Float32Array(aN);
+    const aPhase = new Float32Array(aN);
+    const aTail = new Float32Array(aN);
+    for (let o = 0, k = 0; o < ORBITS; o++) {
+      for (let c = 0; c < COMETS; c++) {
+        const ph = (Math.PI * 2 * (c + Math.random() * 0.4)) / COMETS;
+        for (let t = 0; t < TAIL; t++, k++) { aOrbit[k] = o; aPhase[k] = ph; aTail[k] = t / (TAIL - 1); }
+      }
+    }
+    const auraGeo = new THREE.BufferGeometry();
+    auraGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(aN * 3), 3));
+    auraGeo.setAttribute("aOrbit", new THREE.BufferAttribute(aOrbit, 1));
+    auraGeo.setAttribute("aPhase", new THREE.BufferAttribute(aPhase, 1));
+    auraGeo.setAttribute("aTail", new THREE.BufferAttribute(aTail, 1));
+    const auraMat = new THREE.ShaderMaterial({
+      uniforms: { ...shared, uAuraT: { value: 0 } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: /* glsl */ `
+        ${bandGLSL}
+        uniform float uPixel, uOrb, uHeart, uThink, uSpeak, uListen, uWork, uDim, uVoice, uBreath, uPulse, uAuraT;
+        attribute float aOrbit, aPhase, aTail;
+        varying vec3 vCol; varying float vA;
+        mat3 rotX(float a){ float c = cos(a), s = sin(a); return mat3(1.0,0.0,0.0, 0.0,c,s, 0.0,-s,c); }
+        mat3 rotZ(float a){ float c = cos(a), s = sin(a); return mat3(c,s,0.0, -s,c,0.0, 0.0,0.0,1.0); }
+        void main(){
+          float trail = 0.95 + uThink * 0.45 + uWork * 1.1 + uSpeak * 0.25;
+          float dirn = mod(aOrbit, 2.0) < 0.5 ? 1.0 : -1.0;
+          float ang = aPhase + dirn * (uAuraT * (1.0 + aOrbit * 0.23) - aTail * trail);
+          float rad = ${ORB.toFixed(2)} * uOrb * (1.2 + 0.07 * aOrbit
+            - uListen * (0.1 + uVoice * 0.05)
+            + uSpeak * uVoice * 0.16 * sin(ang * 3.0 + uTime * 6.0)
+            + uBreath * 0.03 + uPulse * 0.25);
+          vec3 p = vec3(cos(ang), sin(ang), 0.0) * rad;
+          p = rotZ(aOrbit * 2.094 + uTime * 0.05) * (rotX(1.15 + aOrbit * 0.17) * p);
+          float g;
+          p += field(p, g) * 0.5;
+          float th = atan(p.y, p.x);
+          vec3 c = tint(bands(th), th);
+          float head = pow(1.0 - aTail, 1.5);
+          float energy = 0.6 + uThink * 0.55 + uSpeak * (0.35 + uVoice * 0.6) + uListen * 0.45 + uWork * 0.6 + uHeart * 0.5 + uPulse * 0.9 + g * 0.4;
+          vCol = c * (1.0 + head * 0.9) + vec3(1.0) * head * 0.55 * energy;
+          vA = (0.12 + 0.88 * head) * clamp(energy, 0.0, 1.5) * (1.0 - uDim * 0.5);
+          vec4 mv = viewMatrix * vec4(p, 1.0);
+          gl_PointSize = (1.4 + head * 5.0 * (0.6 + energy * 0.5)) * uPixel * (7.4 / -mv.z);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform float uLight;
+        varying vec3 vCol; varying float vA;
+        void main(){
+          float d = length(gl_PointCoord - 0.5);
+          float a = vA * smoothstep(0.5, 0.1, d);
+          vec3 lightC = pow(clamp(vCol, 0.0, 1.0), vec3(1.6)) * 0.84;
+          gl_FragColor = mix(vec4(vCol * a, a), vec4(lightC, clamp(a * 1.3, 0.0, 1.0)), uLight);
+        }`,
+    });
+    const aura = new THREE.Points(auraGeo, auraMat);
+    aura.frustumCulled = false;
+    scene.add(aura);
 
     const glow = new THREE.Mesh(glowGeo, glowMat);
     glow.position.z = -0.6;
@@ -665,7 +745,7 @@ export function NeuralCore({
       const isLight = scope.dataset.theme === "light";
       shared.uLight.value = isLight ? 1 : 0;
       const mode = isLight ? THREE.NormalBlending : THREE.AdditiveBlending;
-      for (const m of [lineMat, spikeMat, dustMat, glowMat, tethMat]) {
+      for (const m of [lineMat, spikeMat, dustMat, glowMat, tethMat, auraMat]) {
         if (m.blending !== mode) {
           m.blending = mode;
           m.needsUpdate = true;
@@ -689,6 +769,9 @@ export function NeuralCore({
     const focusColor = new THREE.Color();
     const voiceTarget = new THREE.Vector3();
     const ptrVelTarget = new THREE.Vector2();
+    let auraT = 0;
+    let lastState: PresenceState = stateRef.current;
+    let pulse = 0;
 
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
@@ -718,6 +801,23 @@ export function NeuralCore({
       to(shared.uMorph, st === "attention" ? 1 : 0);
       to(shared.uDim, st === "offline" ? 1 : 0);
       shared.uVoice.value = voiceEnv;
+
+      // Alive at rest: a slow breath (~6 per minute), and a flash + shockwave from
+      // the centre whenever the real presence state changes.
+      shared.uBreath.value = Math.sin(t * 0.65) * (1 - shared.uDim.value * 0.7);
+      if (st !== lastState) {
+        lastState = st;
+        if (st !== "idle" && st !== "offline") {
+          pulse = reduced ? 0.35 : 1;
+          shared.uRip.value[ripIndex % 4]!.set(0, 0, shared.uClock.value, reduced ? 0.3 : 0.8);
+          ripIndex++;
+        }
+      }
+      pulse *= Math.exp(-dt * 3.2);
+      shared.uPulse.value = pulse;
+      const auraSpeed = 0.35 + shared.uThink.value * 1.5 + shared.uWork.value * 1.1 + shared.uSpeak.value * (0.5 + voiceEnv) + shared.uListen.value * 0.6 + pulse * 2;
+      auraT += dt * auraSpeed * (reduced ? 0.2 : 1) * (1 - shared.uDim.value * 0.8);
+      auraMat.uniforms.uAuraT!.value = auraT;
 
       // Heartbeat (lub-dub) for the whole core while you talk or chat with Nexo.
       const engaged = st === "listening" || st === "thinking" || st === "speaking" || st === "executing" || st === "attention" || voiceEnv > 0.02;
@@ -809,8 +909,8 @@ export function NeuralCore({
       window.removeEventListener("pointercancel", onUp);
       document.documentElement.removeEventListener("pointerleave", onLeave);
       document.removeEventListener("visibilitychange", onVis);
-      [lineGeo, spikeGeo, dustGeo, orbGeo, glowGeo, tethGeo].forEach((g) => g.dispose());
-      [lineMat, spikeMat, dustMat, orbMat, glowMat, tethMat].forEach((m) => m.dispose());
+      [lineGeo, spikeGeo, dustGeo, orbGeo, glowGeo, tethGeo, auraGeo].forEach((g) => g.dispose());
+      [lineMat, spikeMat, dustMat, orbMat, glowMat, tethMat, auraMat].forEach((m) => m.dispose());
       renderer.dispose();
       renderer.domElement.remove();
     };
