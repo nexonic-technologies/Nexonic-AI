@@ -18,6 +18,7 @@ export const AUTO_CONTINUE_TOOLS: ReadonlySet<TurnTool["kind"]> = new Set<TurnTo
   "fetch_web",
   "web_search",
   "web_find",
+  "browse_web",
   "calendar",
   "see_screen",
   "screen_ui",

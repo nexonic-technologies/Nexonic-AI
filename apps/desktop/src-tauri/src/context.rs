@@ -1302,7 +1302,7 @@ pub fn is_public_ip(ip: IpAddr) -> bool {
     }
 }
 
-fn is_public_host(host: &str) -> bool {
+pub(crate) fn is_public_host(host: &str) -> bool {
     let bare = host.trim_matches(['[', ']']);
     if let Ok(ip) = bare.parse::<IpAddr>() {
         return is_public_ip(ip);
@@ -1325,7 +1325,7 @@ fn is_public_host(host: &str) -> bool {
         .any(|sfx| dom.ends_with(sfx))
 }
 
-fn resolve_public_host(url: &reqwest::Url) -> Result<(), String> {
+pub(crate) fn resolve_public_host(url: &reqwest::Url) -> Result<(), String> {
     let Some(host) = url.host_str() else {
         return Err("Missing web host.".into());
     };
@@ -1613,7 +1613,14 @@ pub(crate) async fn fetch_website_text(raw_url: &str) -> Result<ContextText, Str
 
 /// Fetches a public website and prioritizes lines matching `question`.
 pub(crate) fn web_find_sync(raw_url: &str, question: &str) -> Result<ContextText, String> {
-    let mut ctx = fetch_website_text_sync(raw_url)?;
+    Ok(focus_on_question(
+        fetch_website_text_sync(raw_url)?,
+        question,
+    ))
+}
+
+/// Puts the lines that best match `question` first (used by `web_find` and `browse_web`).
+pub(crate) fn focus_on_question(mut ctx: ContextText, question: &str) -> ContextText {
     let q_terms: Vec<String> = question
         .to_ascii_lowercase()
         .split(|c: char| !c.is_alphanumeric())
@@ -1621,7 +1628,7 @@ pub(crate) fn web_find_sync(raw_url: &str, question: &str) -> Result<ContextText
         .map(str::to_string)
         .collect();
     if q_terms.is_empty() {
-        return Ok(ctx);
+        return ctx;
     }
     let mut scored: Vec<(usize, usize, &str)> = ctx
         .text
@@ -1650,7 +1657,7 @@ pub(crate) fn web_find_sync(raw_url: &str, question: &str) -> Result<ContextText
         );
         ctx.text = combined.chars().take(MAX_TEXT).collect();
     }
-    Ok(ctx)
+    ctx
 }
 
 /// Largest index `<= i` that is a char boundary of `s` (stable stand-in for

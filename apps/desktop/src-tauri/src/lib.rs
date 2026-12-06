@@ -8,6 +8,7 @@ mod ambient;
 mod background;
 mod brain;
 mod brain_download;
+mod browse;
 mod computer;
 mod connectors;
 mod context;

@@ -1490,6 +1490,7 @@ const TARGET_LABEL: Record<RuleTargetKind, string> = {
   fetch_web: "Fetch website",
   web_search: "Web search",
   web_find: "Extract web info",
+  browse_web: "Browse website",
   calendar: "Calendar",
   see_screen: "Look at screen",
   screen_ui: "Read screen UI",
