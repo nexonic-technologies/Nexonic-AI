@@ -30,6 +30,15 @@ interface Line {
 
 const SAMPLES = 72;
 
+const LIGHT_LINE_RGB: Record<string, [number, number, number]> = {
+  Reasoning: [109, 40, 217],
+  Perception: [2, 132, 199],
+  Memory: [219, 39, 119],
+  Planning: [22, 163, 74],
+  Learning: [217, 119, 6],
+  Action: [234, 88, 12],
+};
+
 function hexRgb(hex: string): [number, number, number] {
   const n = parseInt(hex.replace("#", ""), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
@@ -172,7 +181,8 @@ export function DataLinks({
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
-      ctx.globalCompositeOperation = "lighter";
+      const isLight = (box.closest<HTMLElement>("[data-theme]") ?? document.documentElement).dataset.theme === "light";
+      ctx.globalCompositeOperation = isLight ? "source-over" : "lighter";
       const { focus: f, activity: act, reduced: red } = props.current;
 
       for (const line of lines.current.values()) {
@@ -190,7 +200,7 @@ export function DataLinks({
         const want = Math.max(f === line.id ? 1 : 0, near, act * 0.7);
         line.energy += (want - line.energy) * Math.min(dt * 5, 1);
         const e = line.energy;
-        const [r, g, b] = line.color;
+        const [r, g, b] = isLight ? (LIGHT_LINE_RGB[line.id] ?? line.color) : line.color;
 
         // A fine fibre, brightest at the node and fading to nothing where it
         // enters the ring: one continuous stroke with a gradient along it.
@@ -201,18 +211,18 @@ export function DataLinks({
         const fibre = (alpha: number) => {
           const gr = ctx.createLinearGradient(p0.x, p0.y, p1.x, p1.y);
           gr.addColorStop(0, `rgba(${r},${g},${b},${alpha})`);
-          gr.addColorStop(0.45, `rgba(${r},${g},${b},${alpha * 0.9})`);
-          gr.addColorStop(0.8, `rgba(${r},${g},${b},${alpha * 0.25})`);
+          gr.addColorStop(0.45, `rgba(${r},${g},${b},${alpha * 0.92})`);
+          gr.addColorStop(0.8, `rgba(${r},${g},${b},${alpha * 0.3})`);
           gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
           return gr;
         };
         ctx.beginPath();
         line.pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
-        ctx.strokeStyle = fibre(0.08 + e * 0.12);
-        ctx.lineWidth = 5 + e * 4;
+        ctx.strokeStyle = fibre(isLight ? 0.14 + e * 0.16 : 0.08 + e * 0.12);
+        ctx.lineWidth = 4.5 + e * 3.5;
         ctx.stroke();
-        ctx.strokeStyle = fibre(0.34 + e * 0.36);
-        ctx.lineWidth = 1.2 + e * 0.8;
+        ctx.strokeStyle = fibre(isLight ? 0.62 + e * 0.34 : 0.34 + e * 0.36);
+        ctx.lineWidth = (isLight ? 1.5 : 1.2) + e * 0.8;
         ctx.stroke();
 
         if (red) continue;
@@ -234,10 +244,10 @@ export function DataLinks({
           // fade in at the node, melt away as it enters the core
           const fade = Math.min(1, p.t * 8) * (1 - smooth(0.55, 1.0, p.t));
           const inbound = p.dir === 1;
-          const cr = inbound ? r : Math.round(r + (255 - r) * 0.6);
-          const cg = inbound ? g : Math.round(g + (255 - g) * 0.6);
-          const cb = inbound ? b : Math.round(b + (255 - b) * 0.6);
-          const alpha = (0.55 + e * 0.45) * fade;
+          const cr = isLight ? r : inbound ? r : Math.round(r + (255 - r) * 0.6);
+          const cg = isLight ? g : inbound ? g : Math.round(g + (255 - g) * 0.6);
+          const cb = isLight ? b : inbound ? b : Math.round(b + (255 - b) * 0.6);
+          const alpha = (isLight ? 0.72 + e * 0.28 : 0.55 + e * 0.45) * fade;
           const size = (1.1 + e * 1.1) * p.size;
           const grad = ctx.createLinearGradient(tail.x, tail.y, head.x, head.y);
           grad.addColorStop(0, `rgba(${cr},${cg},${cb},0)`);
@@ -249,8 +259,8 @@ export function DataLinks({
           ctx.lineTo(head.x, head.y);
           ctx.stroke();
           const glow = ctx.createRadialGradient(head.x, head.y, 0, head.x, head.y, size * 4);
-          glow.addColorStop(0, `rgba(255,255,255,${alpha})`);
-          glow.addColorStop(0.3, `rgba(${cr},${cg},${cb},${alpha * 0.8})`);
+          glow.addColorStop(0, isLight ? `rgba(${cr},${cg},${cb},${alpha})` : `rgba(255,255,255,${alpha})`);
+          glow.addColorStop(0.35, `rgba(${cr},${cg},${cb},${alpha * (isLight ? 0.55 : 0.8)})`);
           glow.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
           ctx.fillStyle = glow;
           ctx.beginPath();
@@ -259,11 +269,11 @@ export function DataLinks({
         }
         line.pulses = keep;
 
-        // a small socket at the node end only; the core end has none
+        // a small socket integrated flush at the node border only; the core end has none
         const pin = line.pts[0]!;
-        ctx.fillStyle = `rgba(${r},${g},${b},${0.45 + e * 0.4})`;
+        ctx.fillStyle = `rgba(${r},${g},${b},${isLight ? 0.88 : 0.45 + e * 0.4})`;
         ctx.beginPath();
-        ctx.arc(pin.x, pin.y, 1.8 + e * 0.8, 0, Math.PI * 2);
+        ctx.arc(pin.x, pin.y, (isLight ? 2.4 : 1.9) + e * 0.8, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.globalCompositeOperation = "source-over";

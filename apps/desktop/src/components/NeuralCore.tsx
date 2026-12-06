@@ -267,7 +267,12 @@ export function NeuralCore({
       fragmentShader: /* glsl */ `
         uniform float uLight;
         varying vec3 vCol; varying float vA;
-        void main(){ gl_FragColor = vec4(mix(vCol, vCol * 0.55, uLight), vA); }`,
+        void main(){
+          vec3 lightC = pow(clamp(vCol, 0.0, 1.0), vec3(1.65)) * 0.86;
+          vec3 c = mix(vCol, lightC, uLight);
+          float a = clamp(vA * mix(1.0, 1.45, uLight), 0.0, 1.0);
+          gl_FragColor = vec4(c, a);
+        }`,
     });
     rig.add(new THREE.LineSegments(lineGeo, lineMat));
 
@@ -321,7 +326,12 @@ export function NeuralCore({
       fragmentShader: /* glsl */ `
         uniform float uLight;
         varying vec3 vCol; varying float vA;
-        void main(){ gl_FragColor = vec4(mix(vCol, vCol * 0.55, uLight), vA); }`,
+        void main(){
+          vec3 lightC = pow(clamp(vCol, 0.0, 1.0), vec3(1.65)) * 0.86;
+          vec3 c = mix(vCol, lightC, uLight);
+          float a = clamp(vA * mix(1.0, 1.4, uLight), 0.0, 1.0);
+          gl_FragColor = vec4(c, a);
+        }`,
     });
     rig.add(new THREE.LineSegments(spikeGeo, spikeMat));
 
@@ -360,8 +370,15 @@ export function NeuralCore({
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
+        uniform float uLight;
         varying vec3 vCol; varying float vA;
-        void main(){ float d = length(gl_PointCoord - 0.5); gl_FragColor = vec4(vCol, vA * smoothstep(0.5, 0.0, d)); }`,
+        void main(){
+          float d = length(gl_PointCoord - 0.5);
+          vec3 lightC = pow(clamp(vCol, 0.0, 1.0), vec3(1.75)) * 0.82;
+          vec3 c = mix(vCol, lightC, uLight);
+          float a = clamp(vA * mix(1.0, 1.25, uLight), 0.0, 1.0) * smoothstep(0.5, 0.0, d);
+          gl_FragColor = vec4(c, a);
+        }`,
     });
     rig.add(new THREE.Points(dustGeo, dustMat));
 
@@ -425,9 +442,12 @@ export function NeuralCore({
           // (node palette, drifting bands, hovered-node flood, voice glow).
           float pth = atan(wp.y, wp.x);
           vec3 c = tint(bands(pth), pth);
-          vCol = c * (0.42 + 0.78 * front) + vec3(0.92, 0.96, 1.0) * pow(front, 6.0) * 0.22
+          vec3 darkCol = c * (0.42 + 0.78 * front) + vec3(0.92, 0.96, 1.0) * pow(front, 6.0) * 0.22
                + c * (hi * 0.7 + uHeart * 0.3) + vec3(0.35, 0.45, 0.6) * g;
-          vA = (0.22 + 0.78 * pow(front, 1.2) + hi * 0.4 + g * 0.6) * (1.0 - uDim * 0.55);
+          vec3 lightCol = pow(clamp(c * (0.55 + 0.52 * front), 0.0, 1.0), vec3(1.6)) * 0.84
+               + c * (hi * 0.45 + uHeart * 0.2) + vec3(0.15, 0.22, 0.35) * g;
+          vCol = mix(darkCol, lightCol, uLight);
+          vA = clamp((0.22 + 0.78 * pow(front, 1.2) + hi * 0.4 + g * 0.6) * (1.0 - uDim * 0.55) * mix(1.0, 1.22, uLight), 0.0, 1.0);
           vec4 mv = viewMatrix * vec4(wp, 1.0);
           gl_PointSize = (1.7 + 4.4 * f2 + hi * 2.6 + uHeart * 1.8 + g * 3.0) * uPixel * (7.4 / -mv.z);
           gl_Position = projectionMatrix * mv;
@@ -450,14 +470,16 @@ export function NeuralCore({
       blending: THREE.AdditiveBlending,
       vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: /* glsl */ `
-        uniform vec3 uCore, uFocusCol; uniform float uHeart, uDim, uThink, uSpeak, uFocusK;
+        uniform vec3 uCore, uFocusCol; uniform float uHeart, uDim, uThink, uSpeak, uFocusK, uLight;
         varying vec2 vUv;
         void main(){
           float r = length(vUv - 0.5) * 2.0;
           float g = exp(-r * r * 6.0) * (0.26 + 0.38 * uHeart + 0.08 * (uThink + uSpeak)) * (1.0 - uDim * 0.6);
-          // cool white-violet glow; takes a hovered node's colour like the ring
+          // cool white-violet glow in dark mode; soft vivid halo in light mode
           vec3 col = mix(mix(uCore, vec3(0.62, 0.74, 1.0), 0.55), uFocusCol, uFocusK * 0.6);
-          gl_FragColor = vec4(col * g, g);
+          vec3 lightHalo = mix(uCore, uFocusCol, uFocusK * 0.65);
+          float lightG = exp(-r * r * 5.0) * (0.14 + 0.22 * uHeart + 0.05 * (uThink + uSpeak)) * (1.0 - uDim * 0.6);
+          gl_FragColor = mix(vec4(col * g, g), vec4(lightHalo, lightG), uLight);
         }`,
     });
     // ---------- Tethers: synapse filaments from the orb to the ring's inner rim ----------
@@ -522,8 +544,14 @@ export function NeuralCore({
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
       fragmentShader: /* glsl */ `
+        uniform float uLight;
         varying vec3 vCol; varying float vA;
-        void main(){ gl_FragColor = vec4(vCol * vA, vA); }`,
+        void main(){
+          vec3 lightC = pow(clamp(vCol, 0.0, 1.0), vec3(1.6)) * 0.84;
+          vec3 c = mix(vCol, lightC, uLight);
+          float a = clamp(vA * mix(1.0, 1.35, uLight), 0.0, 1.0);
+          gl_FragColor = mix(vec4(c * a, a), vec4(c, a), uLight);
+        }`,
     });
     const tethers = new THREE.LineSegments(tethGeo, tethMat);
     tethers.frustumCulled = false;
@@ -630,9 +658,20 @@ export function NeuralCore({
     window.addEventListener("pointercancel", onUp);
     document.documentElement.addEventListener("pointerleave", onLeave);
 
-    // follow the nearest theme scope (the presence stage stays dark in both themes)
+    // Switch shader blending per theme: AdditiveBlending shines on dark obsidian
+    // whereas NormalBlending with deep saturated pigments preserves razor-sharp intensity on light surfaces.
     const scope = el.closest<HTMLElement>("[data-theme]") ?? document.documentElement;
-    const readTheme = () => { shared.uLight.value = scope.dataset.theme === "light" ? 1 : 0; };
+    const readTheme = () => {
+      const isLight = scope.dataset.theme === "light";
+      shared.uLight.value = isLight ? 1 : 0;
+      const mode = isLight ? THREE.NormalBlending : THREE.AdditiveBlending;
+      for (const m of [lineMat, spikeMat, dustMat, glowMat, tethMat]) {
+        if (m.blending !== mode) {
+          m.blending = mode;
+          m.needsUpdate = true;
+        }
+      }
+    };
     readTheme();
     const themeObs = new MutationObserver(readTheme);
     themeObs.observe(scope, { attributes: true, attributeFilter: ["data-theme"] });

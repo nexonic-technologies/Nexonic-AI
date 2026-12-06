@@ -39,7 +39,7 @@
 .tag-planned { color: var(--text-muted); border-color: var(--line-strong); background: rgb(148 163 184 / 0.08); }
 .tag-off { color: var(--text-faint); border-color: var(--line); }
 
-.primary-btn { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 16px; border-radius: 999px; font: 600 13px/1 var(--font-sans); color: var(--on-core, #04130f); background: linear-gradient(135deg, var(--core), color-mix(in srgb, var(--core) 60%, var(--core-glow))); box-shadow: 0 6px 18px -8px rgb(var(--core-rgb) / 0.8); }
+.primary-btn { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 16px; border-radius: 999px; font: 600 13px/1 var(--font-sans); color: var(--on-core, #04130f); background: linear-gradient(135deg, var(--btn-from, var(--core)), var(--btn-to, var(--intelligence))); box-shadow: 0 6px 18px -8px rgb(var(--core-rgb) / 0.8); }
 .primary-btn:hover { filter: brightness(1.06); }
 .danger-btn { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border-radius: 999px; font: 600 12.5px/1 var(--font-sans); color: #fff; background: rgb(239 68 68 / 0.85); }
 .danger-btn:disabled { opacity: 0.5; }
