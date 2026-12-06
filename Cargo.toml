@@ -15,3 +15,14 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+# Keep AEAD stream/MAC primitives fast in unoptimized dev and test builds so
+# whole-database NXDBV1 sealing never stalls CI runners.
+[profile.dev.package.chacha20]
+opt-level = 3
+
+[profile.dev.package.chacha20poly1305]
+opt-level = 3
+
+[profile.dev.package.poly1305]
+opt-level = 3
