@@ -318,7 +318,9 @@ pub async fn parallel_run(
     .map_err(|e| e.to_string())??;
 
     let _ = app.emit("parallel-changed", load_runs(&app.state::<AppState>()));
-    let _ = app.emit("spaces-changed", ());
+    if save_to_space {
+        let _ = app.emit("spaces-changed", crate::spaces::spaces_state(app.state()));
+    }
     Ok(run)
 }
 

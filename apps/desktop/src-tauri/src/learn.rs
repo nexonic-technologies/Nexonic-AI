@@ -1,11 +1,14 @@
 //! Behavioral and personality learning (M35 / M36): with "Learn from our
-//! conversations" on (the Automatic memory learning permission), the brain on
-//! this Mac reads the user's last few messages now and then and extracts:
+//! conversations" on (the Automatic memory learning permission), Nexo reads
+//! the user's last few messages now and then and extracts:
 //! 1. Lasting facts ("The user …") shown in Evolution & Learning and included
-//!    in Core's instructions.
+//!    in Nexo's instructions.
 //! 2. Optional routine proposals (M36) for Activity Center and bounded
 //!    communication-style proposals (M35) for Personality Studio, applied only
 //!    after the user accepts them.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -16,6 +19,14 @@ use crate::custom::{
     PERSONALITY_KEY,
 };
 use crate::AppState;
+
+static LEARN_NOTE_LOCK: Mutex<()> = Mutex::new(());
+static LEARN_ID_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn next_learn_id(prefix: &str, now: u64) -> String {
+    let seq = LEARN_ID_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("{prefix}{now:x}-{seq}")
+}
 
 pub(crate) const LEARNED_KEY: &str = "learned";
 const PENDING_KEY: &str = "learn.pending";
@@ -335,12 +346,12 @@ pub fn parse_suggestions(text: &str, now: u64) -> Vec<Suggestion> {
     let mut style_count = 0usize;
     for raw in text.lines() {
         let line = raw.trim().trim_start_matches(['-', '*', '•', ' ']).trim();
-        let idx = out.len();
+        let _ = out.len();
         if line.starts_with("ROUTINE") && routine_count < 2 {
             if let Some((title, detail, routine)) = parse_routine_line(line) {
                 routine_count += 1;
                 out.push(Suggestion {
-                    id: format!("s{now:x}{idx}"),
+                    id: next_learn_id("s", now),
                     kind: "routine".into(),
                     title,
                     detail,
@@ -353,7 +364,7 @@ pub fn parse_suggestions(text: &str, now: u64) -> Vec<Suggestion> {
             if let Some((title, detail, style)) = parse_style_line(line) {
                 style_count += 1;
                 out.push(Suggestion {
-                    id: format!("s{now:x}{idx}"),
+                    id: next_learn_id("s", now),
                     kind: "style".into(),
                     title,
                     detail,
@@ -370,13 +381,13 @@ pub fn parse_suggestions(text: &str, now: u64) -> Vec<Suggestion> {
 /// Adds new facts, skipping ones already known (case/punctuation aside).
 pub fn merge(list: &mut Vec<Learned>, new: Vec<String>, now: u64) -> usize {
     let mut added = 0;
-    for (i, text) in new.into_iter().enumerate() {
+    for text in new {
         let n = norm_words(&text);
         if list.iter().any(|l| norm_words(&l.text) == n) {
             continue;
         }
         list.push(Learned {
-            id: format!("{now:x}{i}"),
+            id: next_learn_id("l", now),
             text,
             at: now,
         });
@@ -518,6 +529,7 @@ fn note_blocking(app: &AppHandle, text: String) -> Result<usize, String> {
     if text.is_empty() {
         return Ok(0);
     }
+    let _note_guard = LEARN_NOTE_LOCK.lock().map_err(|e| e.to_string())?;
     let mut pending: Vec<String> = load(&state, PENDING_KEY);
     pending.push(text);
     let start = pending.len().saturating_sub(8);
@@ -532,7 +544,7 @@ fn note_blocking(app: &AppHandle, text: String) -> Result<usize, String> {
         request(&pending)
     };
     let Some(answer) = crate::brain::local_quiet(app, prompt, 260)? else {
-        return Ok(0); // the brain on this Mac is missing or busy: try next time
+        return Ok(0); // local brain is missing or busy: try next time
     };
     let now = crate::now_secs();
     let (learned_added, skills_added) = {

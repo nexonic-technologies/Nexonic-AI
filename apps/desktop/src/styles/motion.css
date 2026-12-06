@@ -92,6 +92,7 @@
   background: linear-gradient(90deg, rgb(var(--core-rgb) / 0.14), rgb(var(--core-glow-rgb) / 0.12));
   border: 1px solid rgb(var(--core-glow-rgb) / 0.5);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.10), 0 8px 24px -10px rgb(var(--core-glow-rgb) / 0.45);
+  transform: translateY(var(--ink-y, 0px));
   transition: transform 620ms var(--spring), height 420ms var(--ease-out);
 }
 .nav-ink::before {
@@ -245,6 +246,16 @@ button.pill[role="switch"] .ripple-box { display: none; }
 .palette-opt { min-height: 56px; }
 .seg { flex-wrap: nowrap; }
 .seg button { white-space: nowrap; }
+@media (max-width: 760px) {
+  .nav-ink {
+    right: auto;
+    width: var(--ink-w, auto);
+    transform: translate(var(--ink-x, 0px), var(--ink-y, 0px));
+    transition: transform 420ms var(--spring), width 320ms var(--ease-out), height 320ms var(--ease-out);
+  }
+  .nav-ink::before { display: none; }
+  .seg { flex-wrap: wrap; max-width: 100%; }
+}
 
 /* ---------- Update prompt (M57): signed in-app updates ---------- */
 .update-prompt {

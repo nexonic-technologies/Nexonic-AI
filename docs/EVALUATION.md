@@ -1,16 +1,17 @@
 # Nexonic AI Evaluation Framework (M48)
 
-Nexonic AI evaluates releases across five deterministic, offline-verifiable quality dimensions plus optional on-device LLM/embedding hardware benchmarks.
+Nexonic AI evaluates releases across deterministic, offline-verifiable quality dimensions (`npm run eval`, `npm test`, and Rust crate/desktop suites) plus optional on-device LLM/embedding hardware benchmarks.
 
 ## 1. Automated Evaluation Pillars
 
 | Pillar | What is measured | Suite / Command | Acceptance Target |
 |---|---|---|---|
-| **Assistant Routing & Workflows** | Single Nexo routing (`responders`), isolated history (`historyFor`), and 1–8 step `ACTION:` workflow parsing | `npm run eval` | 100% golden dataset accuracy |
+| **Assistant Routing & Workflows** | Single Nexo routing (`responders`), isolated history (`historyFor`), and 1–8 step `ACTION:` workflow parsing | `npm run eval`, `npm test` | 100% golden dataset accuracy |
 | **Voice Streaming & Hygiene** | URL/markdown stripping (`speakable`), English `. ! ?` & Urdu `۔ ؟` streaming splits (`takeSentences`), Devanagari Urdu prep (`speech_prep.rs`), legacy engine migration (`withDefaults`) | `npm run eval`, `apps/desktop/src-tauri/src/eval.rs` | 0 leaked markdown/URLs, 100% boundary match |
-| **Memory Isolation & Performance** | 60-record encrypted XChaCha20-Poly1305 SQLite write & reload latency, `0600` file permissions, vector precision, and 0 confidential leaks | `cargo test -p nexonic-memory-engine --test eval_suite -- --nocapture` | 0 leaks, write < 5 s, reload < 2 s |
-| **Model Router & KV Budget** | Free-only OpenRouter pool gating (`allow_paid = false`), `429` cooldown rotation, and dynamic KV turn sizing (`turn_context_size`) | `cargo test -p nexonic-model-router --features local --test eval_suite -- --nocapture` | 0 paid leaks, >= 75% short-turn KV savings vs 16K cap |
-| **Frontend Bundle & Contract** | Production main chunk (`index-*.js`) & lazy `Screens-*.js` size budgets plus 100% `ipc.ts` <-> `tauri::generate_handler!` coverage | `npm run eval`, `npm test` | Main chunk <= 200 kB, 100% IPC coverage |
+| **Routines Timing Accuracy** | Due vs missed triage and one-time reminder settlement (`check`, `settled`) | `npm run eval`, `npm test` | 3/3 deterministic schedule cases |
+| **Memory Isolation & Performance** | 60-record `NXDBV1` sealed `XChaCha20-Poly1305` SQLite write & reload latency, private permissions (`0600` / NTFS DACL), vector precision, and 0 confidential leaks | `cargo test -p nexonic-memory-engine --test eval_suite -- --nocapture` | 0 leaks, write < 5 s, reload < 2 s |
+| **Model Router & KV Budget** | Free-only OpenRouter pool gating (`allow_paid = false`), `429` cooldown rotation, loopback runtime SSRF guards, and dynamic KV turn sizing (`turn_context_size`) | `cargo test -p nexonic-model-router --features local --test eval_suite -- --nocapture` | 0 paid leaks, >= 75% short-turn KV savings vs 16K cap |
+| **Frontend Bundle & Contract** | Production main chunk (`index-*.js <= 200 kB`), lazy `Screens-*.js` (`<= 100 kB`), 19-screen matrix parity, modal a11y, Phase G–L E2E checks, and 100% `ipc.ts` <-> `tauri::generate_handler!` coverage | `npm run eval`, `npm test` | Within budgets, 100% IPC coverage, 44+ frontend tests |
 
 ## 2. Recorded Apple Silicon Hardware Baselines (M44 / M5 16 GB)
 

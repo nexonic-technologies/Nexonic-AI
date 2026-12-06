@@ -15,13 +15,16 @@ import Foundation
 import Speech
 
 let maxListenSeconds: TimeInterval = 60
+private let stdoutQueue = DispatchQueue(label: "ai.nexonic.listen.stdout")
 
 func emit(_ object: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject: object),
-          var line = String(data: data, encoding: .utf8)
+          var line = String(data: data, encoding: .utf8),
+          let bytes = ({ line += "\n"; return line.data(using: .utf8) })()
     else { return }
-    line += "\n"
-    FileHandle.standardOutput.write(line.data(using: .utf8)!)
+    stdoutQueue.sync {
+        try? FileHandle.standardOutput.write(contentsOf: bytes)
+    }
 }
 
 func fail(_ message: String, code: String) -> Never {
@@ -92,6 +95,7 @@ final class Listener {
     let recognizer: SFSpeechRecognizer
     let request = SFSpeechAudioBufferRecognitionRequest()
     var task: SFSpeechRecognitionTask?
+    private let stateLock = NSLock()
     var lastLevel = Date.distantPast
     var lastText = ""
     var audioEnded = false
@@ -129,15 +133,24 @@ final class Listener {
                 if result.isFinal {
                     emit(["type": "final", "text": text])
                     self?.end()
-                } else if text != self?.lastText {
-                    self?.lastText = text
-                    emit(["type": "partial", "text": text])
+                } else if let self = self {
+                    let changed: Bool = self.stateLock.withLock {
+                        if text != self.lastText {
+                            self.lastText = text
+                            return true
+                        }
+                        return false
+                    }
+                    if changed {
+                        emit(["type": "partial", "text": text])
+                    }
                 }
             }
             if let error = error as NSError? {
                 // 1110: nothing was said. 216/301: the task was cancelled or finished early.
                 if error.code == 1110 || error.code == 216 || error.code == 301 {
-                    emit(["type": "final", "text": self?.lastText ?? ""])
+                    let tail = self?.stateLock.withLock { self?.lastText ?? "" } ?? ""
+                    emit(["type": "final", "text": tail])
                 } else {
                     emit(["type": "error", "message": error.localizedDescription, "code": "recognition"])
                 }
@@ -161,10 +174,12 @@ final class Listener {
     /// Input level for the waveform: RMS of the newest buffer mapped from -55…-10 dBFS to 0…1.
     func level(_ buffer: AVAudioPCMBuffer) {
         let now = Date()
-        guard now.timeIntervalSince(lastLevel) >= 1.0 / 15.0,
-              let samples = buffer.floatChannelData?[0], buffer.frameLength > 0
-        else { return }
-        lastLevel = now
+        let allowed: Bool = stateLock.withLock {
+            guard now.timeIntervalSince(lastLevel) >= 1.0 / 15.0 else { return false }
+            lastLevel = now
+            return true
+        }
+        guard allowed, let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
         var sum: Float = 0
         let n = Int(buffer.frameLength)
         for i in 0..<n { sum += samples[i] * samples[i] }
@@ -176,8 +191,12 @@ final class Listener {
 
     /// No more audio: the recogniser finishes the phrase and sends the final text.
     func finishAudio() {
-        guard !audioEnded else { return }
-        audioEnded = true
+        let shouldStop = stateLock.withLock {
+            if audioEnded { return false }
+            audioEnded = true
+            return true
+        }
+        guard shouldStop else { return }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         request.endAudio()
@@ -190,8 +209,12 @@ final class Listener {
     }
 
     func end() {
-        if !audioEnded {
+        let shouldStop = stateLock.withLock {
+            if audioEnded { return false }
             audioEnded = true
+            return true
+        }
+        if shouldStop {
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()
         }

@@ -224,7 +224,10 @@ pub fn load_provider_key(provider: &str) -> Result<Option<Zeroizing<String>>, St
         return Ok(None);
     };
     match e.get_password() {
-        Ok(k) => Ok(Some(Zeroizing::new(k))),
+        Ok(k) => {
+            let clean = k.trim().to_string();
+            Ok((!clean.is_empty()).then(|| Zeroizing::new(clean)))
+        }
         Err(keyring::Error::NoEntry)
         | Err(keyring::Error::PlatformFailure(_))
         | Err(keyring::Error::NoStorageAccess(_)) => Ok(None),

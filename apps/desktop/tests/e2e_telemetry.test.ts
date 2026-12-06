@@ -41,7 +41,7 @@ test("resolveNodeTelemetry reports real local brain, memory, learning, and autom
   assert.equal(map.Reasoning.active, false);
 
   assert.match(map.Perception.status, /2 awareness switches granted/);
-  assert.match(map.Memory.status, /14 stored · encrypted SQLite \(Keychain\) · saving conversations/);
+  assert.match(map.Memory.status, /14 stored · sealed NXDBV1 vault · saving conversations/);
   assert.match(map.Planning.status, /2 active routines/);
   assert.match(map.Learning.status, /memory learning · skills active/);
   assert.match(map.Action.status, /Confirmed apps, typing, clicks/);

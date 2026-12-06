@@ -355,3 +355,72 @@ html.mascot-mode, body.mascot-body {
   font-size: 10.5px;
   color: #94a3b8;
 }
+
+/* Light-mode overrides so mascot float/drawer/bubble stay crisp on light surfaces */
+[data-theme="light"] .mascot-shell {
+  color: var(--text, #0a0e24);
+  background: radial-gradient(280px 260px at 50% 80%, rgb(var(--core-rgb) / 0.12), rgb(255 255 255 / 0.96) 72%);
+  border-color: rgb(var(--core-rgb) / 0.35);
+}
+[data-theme="light"] .mascot-topbar {
+  background: rgb(255 255 255 / 0.92);
+  border-color: var(--line-strong);
+}
+[data-theme="light"] .mascot-status-pill { color: var(--text); }
+[data-theme="light"] .mascot-icon-btn {
+  background: rgb(15 23 42 / 0.06);
+  color: var(--text);
+}
+[data-theme="light"] .mascot-icon-btn:hover { background: rgb(var(--core-rgb) / 0.16); color: var(--text); }
+[data-theme="light"] .nexo-say {
+  background: rgb(255 255 255 / 0.96);
+  color: var(--text);
+  border-color: rgb(var(--core-rgb) / 0.45);
+  box-shadow: 0 16px 34px -14px rgb(15 23 42 / 0.25);
+}
+[data-theme="light"] .nexo-say-k { color: var(--core); }
+[data-theme="light"] .nexo-say-close { color: var(--text-muted); }
+[data-theme="light"] .nexo-drawer {
+  background: rgb(255 255 255 / 0.97);
+  color: var(--text);
+  border-color: rgb(var(--core-rgb) / 0.45);
+  box-shadow: 0 22px 48px -16px rgb(15 23 42 / 0.28);
+}
+[data-theme="light"] .nexo-drawer-head,
+[data-theme="light"] .nexo-drawer-foot { border-color: var(--line); }
+[data-theme="light"] .nexo-drawer-turn b { color: var(--core); }
+[data-theme="light"] .nexo-drawer-turn.you b { color: var(--text-muted); }
+[data-theme="light"] .nexo-drawer-turn p { color: var(--text); }
+[data-theme="light"] .nexo-qpill {
+  border-color: var(--line-strong);
+  background: rgb(15 23 42 / 0.05);
+  color: var(--text);
+}
+[data-theme="light"] .nexo-qpill:hover:not(:disabled) {
+  border-color: var(--core);
+  color: var(--core);
+}
+[data-theme="light"] .nexo-drawer-form input {
+  background: var(--bg);
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+[data-theme="light"] .nexo-dock {
+  background: rgb(255 255 255 / 0.94);
+  border-color: rgb(var(--core-rgb) / 0.35);
+  box-shadow: 0 12px 26px -10px rgb(15 23 42 / 0.22);
+}
+[data-theme="light"] .nexo-dock-btn { color: var(--text); }
+[data-theme="light"] .nexo-dock-btn:hover { background: rgb(var(--core-rgb) / 0.14); color: var(--core); }
+[data-theme="light"] .nexo-dock-btn.on { background: var(--core); color: var(--on-core, #ffffff); }
+[data-theme="light"] .nexo-ctx-menu {
+  background: rgb(255 255 255 / 0.98);
+  color: var(--text);
+  border-color: rgb(var(--core-rgb) / 0.35);
+  box-shadow: 0 20px 44px -14px rgb(15 23 42 / 0.28);
+}
+[data-theme="light"] .nexo-ctx-head { color: var(--core); }
+[data-theme="light"] .nexo-ctx-sep { background: var(--line); }
+[data-theme="light"] .nexo-ctx-item { color: var(--text); }
+[data-theme="light"] .nexo-ctx-item:hover { background: rgb(var(--core-rgb) / 0.12); color: var(--text); }
+[data-theme="light"] .nexo-ctx-item small { color: var(--text-muted); }

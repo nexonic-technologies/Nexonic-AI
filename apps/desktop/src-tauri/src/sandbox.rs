@@ -255,7 +255,7 @@ fn handoff_key(id: &str) -> String {
 
 fn run_session_steps(
     session: &mut SandboxSession,
-    perms: &mut Permissions,
+    perms_lock: &std::sync::Mutex<nexonic_permissions::Permissions>,
     rules: &crate::rules::CustomRulesState,
     handoff_id: Option<&str>,
     vault: &[VaultSecretMeta],
@@ -263,25 +263,32 @@ fn run_session_steps(
     while session.next_index < session.steps.len() {
         let idx = session.next_index;
         let step = session.steps[idx].clone();
-        if perms.is_stopped() {
-            session.status = "stopped".into();
-            session.paused_reason = Some("Halted immediately by Emergency Stop.".into());
-            break;
-        }
-        if let Err(err) =
-            authorize_sandbox_step(perms, rules, &step.kind, &step.target, &session.goal)
         {
-            session.status = "paused_by_user".into();
-            session.paused_reason = Some(err.clone());
-            session.results.push(SandboxStepResult {
-                index: idx,
-                kind: step.kind,
-                target: step.target,
-                status: "blocked".into(),
-                detail: err,
-                elapsed_ms: 0,
-            });
-            break;
+            let Ok(mut perms) = perms_lock.lock() else {
+                session.status = "stopped".into();
+                session.paused_reason = Some("Permissions lock poisoned.".into());
+                break;
+            };
+            if perms.is_stopped() {
+                session.status = "stopped".into();
+                session.paused_reason = Some("Halted immediately by Emergency Stop.".into());
+                break;
+            }
+            if let Err(err) =
+                authorize_sandbox_step(&mut perms, rules, &step.kind, &step.target, &session.goal)
+            {
+                session.status = "paused_by_user".into();
+                session.paused_reason = Some(err.clone());
+                session.results.push(SandboxStepResult {
+                    index: idx,
+                    kind: step.kind,
+                    target: step.target,
+                    status: "blocked".into(),
+                    detail: err,
+                    elapsed_ms: 0,
+                });
+                break;
+            }
         }
 
         let started = Instant::now();
@@ -536,13 +543,7 @@ pub fn sandbox_start(
         (load_sandbox_state_in_mem(&mem).vault, load_rules(&mem))
     };
 
-    {
-        let mut perms = state
-            .permissions
-            .lock()
-            .map_err(|_| "Permissions lock poisoned".to_string())?;
-        run_session_steps(&mut session, &mut perms, &rules, None, &vault);
-    }
+    run_session_steps(&mut session, &state.permissions, &rules, None, &vault);
 
     let next = {
         let mut mem = state
@@ -618,19 +619,13 @@ pub fn sandbox_resume(
     };
 
     session.status = "running".into();
-    {
-        let mut perms = state
-            .permissions
-            .lock()
-            .map_err(|_| "Permissions lock poisoned".to_string())?;
-        run_session_steps(
-            &mut session,
-            &mut perms,
-            &rules,
-            handoff_id.as_deref(),
-            &vault,
-        );
-    }
+    run_session_steps(
+        &mut session,
+        &state.permissions,
+        &rules,
+        handoff_id.as_deref(),
+        &vault,
+    );
 
     let next = {
         let mut mem = state
@@ -639,7 +634,11 @@ pub fn sandbox_resume(
             .map_err(|_| "Lock poisoned".to_string())?;
         let mut st = load_sandbox_state_in_mem(&mem);
         if let Some(pos) = st.sessions.iter().position(|x| x.id == session.id) {
-            st.sessions[pos] = session;
+            if st.sessions[pos].status == "paused_by_user" && session.status == "completed" {
+                st.sessions[pos].updated_at = now_secs();
+            } else {
+                st.sessions[pos] = session;
+            }
         }
         save_sessions_in_mem(&mut mem, &st.sessions, Some(&session_id))?;
         st
@@ -711,10 +710,30 @@ pub fn vault_save_secret(
     source: Option<String>,
 ) -> Result<SandboxState, String> {
     let clean_label = label.trim().to_string();
-    let clean_domain = domain.trim().to_ascii_lowercase();
+    let mut clean_domain = domain.trim().to_ascii_lowercase();
+    if let Some(rest) = clean_domain
+        .strip_prefix("https://")
+        .or_else(|| clean_domain.strip_prefix("http://"))
+    {
+        clean_domain = rest.to_string();
+    }
+    clean_domain = clean_domain
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let valid_domain = !clean_domain.is_empty()
+        && clean_domain.contains('.')
+        && !clean_domain.starts_with('.')
+        && !clean_domain.ends_with('.')
+        && !clean_domain.contains("..")
+        && clean_domain
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
     let clean_user = username.trim().to_string();
-    if clean_label.is_empty() || clean_domain.is_empty() {
-        return Err("Vault label and domain are required.".into());
+    if clean_label.is_empty() || !valid_domain {
+        return Err("Provide a vault label and a valid domain host (e.g. github.com).".into());
     }
     if secret.trim().is_empty() {
         return Err("Secret value must not be empty.".into());
@@ -878,12 +897,14 @@ mod tests {
             paused_reason: None,
             updated_at: 1,
         };
-        run_session_steps(&mut session, &mut perms, &rules, None, &[]);
+        let perms_lock = std::sync::Mutex::new(perms);
+        run_session_steps(&mut session, &perms_lock, &rules, None, &[]);
         assert_eq!(session.status, "paused_for_auth");
         assert_eq!(session.next_index, 1);
         assert_eq!(session.auth_domain.as_deref(), Some("example.com"));
 
         // Emergency stop immediately halts sandbox execution
+        let mut perms = perms_lock.into_inner().unwrap();
         perms.emergency_stop();
         assert!(
             authorize_sandbox_step(&mut perms, &rules, "scroll", "down", "check site").is_err()

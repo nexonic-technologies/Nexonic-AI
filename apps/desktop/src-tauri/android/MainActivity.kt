@@ -20,7 +20,7 @@ class MainActivity : TauriActivity() {
   private var speechRecognizer: SpeechRecognizer? = null
   private var tts: TextToSpeech? = null
   private var webViewRef: WebView? = null
-  private var ttsReady = false
+  @Volatile private var ttsReady = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -68,6 +68,7 @@ class MainActivity : TauriActivity() {
             put("type", "error")
             put("message", "Grant Microphone access when Android prompts to talk to Nexo.")
           })
+          emitVoiceEvent(JSONObject().apply { put("type", "end") })
           return@runOnUiThread
         }
         val recognizer = speechRecognizer ?: SpeechRecognizer.createSpeechRecognizer(this@MainActivity).also {

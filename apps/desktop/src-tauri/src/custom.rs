@@ -1,6 +1,6 @@
-//! What the user changed about Core (Personality Studio), and the
-//! one instruction that lets them propose opening things on the Mac
-//! (Computer Control). Both become a short extra paragraph of the agent's
+//! What the user changed about Nexo (Personality Studio), and the
+//! one instruction that lets Nexo propose opening things on this device
+//! (Computer Control). Both become a short extra paragraph of the assistant's
 //! system prompt; nothing here talks to the network.
 
 use serde::{Deserialize, Serialize};
@@ -99,10 +99,18 @@ impl Style {
         language: Option<&str>,
     ) -> bool {
         let cur = self.with_defaults();
-        formality.map_or(true, |v| cur.formality == v)
-            && humour.map_or(true, |v| cur.humour == v)
-            && length.map_or(true, |v| cur.length == v)
-            && language.map_or(true, |v| cur.language == v)
+        formality
+            .filter(|v| is_valid_formality(v))
+            .map_or(true, |v| cur.formality == v)
+            && humour
+                .filter(|v| is_valid_humour(v))
+                .map_or(true, |v| cur.humour == v)
+            && length
+                .filter(|v| is_valid_length(v))
+                .map_or(true, |v| cur.length == v)
+            && language
+                .filter(|v| is_valid_language(v))
+                .map_or(true, |v| cur.language == v)
     }
 }
 

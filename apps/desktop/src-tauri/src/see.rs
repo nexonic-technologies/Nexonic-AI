@@ -176,18 +176,24 @@ try {
     $null = $writer.StoreAsync().GetResults()
     $null = $writer.FlushAsync().GetResults()
     $ras.Seek(0)
-    $dec = [Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($ras).GetAwaiter().GetResult()
-    $sbmp = $dec.GetSoftwareBitmapAsync().GetAwaiter().GetResult()
-    $res = $ocr.RecognizeAsync($sbmp).GetAwaiter().GetResult()
+    $decOp = [Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($ras)
+    $dec = [System.WindowsRuntimeSystemExtensions]::AsTask($decOp, [Windows.Graphics.Imaging.BitmapDecoder]).GetAwaiter().GetResult()
+    $sbmpOp = $dec.GetSoftwareBitmapAsync()
+    $sbmp = [System.WindowsRuntimeSystemExtensions]::AsTask($sbmpOp, [Windows.Graphics.Imaging.SoftwareBitmap]).GetAwaiter().GetResult()
+    $resOp = $ocr.RecognizeAsync($sbmp)
+    $res = [System.WindowsRuntimeSystemExtensions]::AsTask($resOp, [Windows.Media.Ocr.OcrResult]).GetAwaiter().GetResult()
     $text = $res.Text
   }
 } catch {}
-$lines = ($text -split "`n").Count
+$lines = if ([string]::IsNullOrEmpty($text)) { 0 } else { ($text -split "`n").Count }
 $obj = @{ type = "seen"; app = "Windows"; title = $title; text = $text; lines = $lines; truncated = $false; preview = "data:image/jpeg;base64,$b64" }
 $obj | ConvertTo-Json -Compress
 "#;
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let out = Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", ps])
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|e| format!("Windows screen OCR helper failed: {e}"))?;
     if !out.status.success() {
@@ -198,13 +204,16 @@ $obj | ConvertTo-Json -Compress
 
 #[cfg(target_os = "linux")]
 fn capture_linux_screen_blocking() -> Result<Seen, String> {
-    let jpeg = Command::new("grim")
-        .args(["-t", "jpeg", "-"])
-        .output()
-        .or_else(|_| Command::new("import").args(["-window", "root", "jpg:-"]).output())
-        .map_err(|_| {
-            "Install `grim` (Wayland) or ImageMagick `import` + `tesseract-ocr` on Linux to read your screen.".to_string()
-        })?;
+    let grim_out = Command::new("grim").args(["-t", "jpeg", "-"]).output().ok();
+    let jpeg = match grim_out {
+        Some(o) if o.status.success() && !o.stdout.is_empty() => o,
+        _ => Command::new("import")
+            .args(["-window", "root", "jpg:-"])
+            .output()
+            .map_err(|_| {
+                "Install `grim` (Wayland) or ImageMagick `import` + `tesseract-ocr` on Linux to read your screen.".to_string()
+            })?,
+    };
     if !jpeg.status.success() || jpeg.stdout.is_empty() {
         return Err("Linux screen capture could not capture the active display.".into());
     }

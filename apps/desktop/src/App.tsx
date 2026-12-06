@@ -173,6 +173,14 @@ export function App() {
   const log = useCallback((icon: IconName, text: string) => setActivity((a) => [...a.slice(-199), { at: Date.now(), icon, text }]), []);
   const [prefill, setPrefill] = useState<{ text: string; at: number }>({ text: "", at: 0 });
   const [node, setNode] = useState<Node | null>(null);
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 760px)").matches);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 760px)");
+    const sync = () => setNarrow(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
   // Nodes can be dragged anywhere in the core area; positions are % of the core box.
   const [nodePos, setNodePos] = usePersisted<Partial<Record<Node, { x: number; y: number }>>>("node-pos", {});
   const nodeDrag = useRef<{ id: Node; sx: number; sy: number; moved: boolean } | null>(null);
@@ -553,7 +561,7 @@ export function App() {
       ro.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [section, live, nodePos]);
+  }, [section, live, narrow, nodePos]);
   useEffect(() => {
     const onToggle = () => setMascotOpen((v) => !v);
     window.addEventListener("nexo-mascot-toggle", onToggle);
@@ -772,6 +780,7 @@ export function App() {
       <Header
         workspaceTitle={profile.workspaceTitle}
         userName={profile.userName}
+        sys={sys}
         activityCount={activity.length}
         onSearch={() => setPalette(true)}
         onAbout={() => setAboutOpen(true)}
@@ -804,7 +813,7 @@ export function App() {
                 const active = hoverNode === n.id || node === n.id;
                 const sideClass = n.pos.endsWith("l") ? "left" : "right";
                 const rawPos = nodePos[n.id];
-                const effPos = live ? undefined : rawPos;
+                const effPos = live || narrow ? undefined : rawPos;
                 const trace = measuredTraces[n.id] ?? tracePath(n, effPos);
                 return (
                   <g key={n.id} className={`trace ${sideClass} ${active ? "active" : ""}`} style={{ ["--node-c" as string]: NODE_COLORS[n.id] }}>
@@ -813,11 +822,11 @@ export function App() {
                 );
               })}
             </svg>
-            <DataLinks colors={NODE_COLORS} focus={coreFocus} burst={burst} activity={coreActivity} reduced={reduced} layoutKey={`${live}-${traceTick}-${JSON.stringify(nodePos)}`} />
+            <DataLinks colors={NODE_COLORS} focus={coreFocus} burst={burst} activity={coreActivity} reduced={reduced} layoutKey={`${live}-${narrow}-${traceTick}-${JSON.stringify(nodePos)}`} />
             <span className="sr-only" role="status">Autonomous {ai()} · {coreActivity > 0 ? "voice heartbeat active" : "resting"}</span>
             {nodes.map((n) => {
               const rawPos = nodePos[n.id];
-              const effPos = live ? undefined : rawPos;
+              const effPos = live || narrow ? undefined : rawPos;
               return (
               <button key={n.id} className={`node ${n.pos} ${effPos ? "moved" : ""}`} data-node={n.id} data-live={n.active} data-ready={n.ready} data-spot aria-pressed={node === n.id}
                 style={{ ["--node-c" as string]: NODE_COLORS[n.id], ...(effPos ? { left: `${effPos.x}%`, top: `${effPos.y}%`, right: "auto", bottom: "auto" } : {}) }}
@@ -830,12 +839,12 @@ export function App() {
                 }}
                 onPointerMove={(e) => {
                   const d = nodeDrag.current;
-                  if (!d || d.id !== n.id) return;
+                  if (narrow || !d || d.id !== n.id) return;
                   if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 5) return;
                   d.moved = true;
                   const core = (e.currentTarget as HTMLElement).closest(".core")!.getBoundingClientRect();
-                  const x = Math.min(92, Math.max(8, ((e.clientX - core.left) / core.width) * 100));
-                  const y = Math.min(94, Math.max(6, ((e.clientY - core.top) / core.height) * 100));
+                  const x = Math.min(86, Math.max(14, ((e.clientX - core.left) / core.width) * 100));
+                  const y = Math.min(92, Math.max(8, ((e.clientY - core.top) / core.height) * 100));
                   setNodePos((p) => ({ ...p, [n.id]: { x, y } }));
                 }}
                 onPointerUp={(e) => {
@@ -843,6 +852,7 @@ export function App() {
                   nodeDrag.current = null;
                   if (d && !d.moved && e.detail < 2) { setNode((cur) => (cur === n.id ? null : n.id)); setBurst({ id: n.id, at: performance.now() }); }
                 }}
+                onPointerCancel={() => { nodeDrag.current = null; }}
                 onDoubleClick={() => { setNode(null); setNodePos((p) => { const q = { ...p }; delete q[n.id]; return q; }); }}
                 onPointerEnter={() => setHoverNode(n.id)} onPointerLeave={() => setHoverNode(null)} onFocus={() => setHoverNode(n.id)} onBlur={() => setHoverNode(null)}>
                 <Icon name={n.icon} size={15} /><span>{n.id}</span>
@@ -1085,7 +1095,7 @@ function usePointerLight(reduced: boolean) {
 
 function Sidebar({ section, onSection, sys, live, ready }: { section: Section; onSection: (s: Section) => void; sys: SystemInfo | null; live: boolean; ready: boolean }) {
   const navRef = useRef<HTMLElement>(null);
-  const [ink, setInk] = useState<{ y: number; h: number } | null>(null);
+  const [ink, setInk] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   // The active marker springs between items; re-measured when the rail
   // expands or the window resizes.
   useLayoutEffect(() => {
@@ -1093,7 +1103,7 @@ function Sidebar({ section, onSection, sys, live, ready }: { section: Section; o
     if (!nav) return;
     const measure = () => {
       const el = nav.querySelector<HTMLElement>('[aria-current="page"]');
-      setInk(el ? { y: el.offsetTop, h: el.offsetHeight } : null);
+      setInk(el ? { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight } : null);
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -1103,7 +1113,18 @@ function Sidebar({ section, onSection, sys, live, ready }: { section: Section; o
   return (
     <aside className="sidebar">
       <nav aria-label="Main" ref={navRef}>
-        {ink && <span className="nav-ink" aria-hidden="true" style={{ transform: `translateY(${ink.y}px)`, height: ink.h }} />}
+        {ink && (
+          <span
+            className="nav-ink"
+            aria-hidden="true"
+            style={{
+              ["--ink-x" as string]: `${ink.x}px`,
+              ["--ink-y" as string]: `${ink.y}px`,
+              ["--ink-w" as string]: `${ink.w}px`,
+              height: ink.h,
+            }}
+          />
+        )}
         {NAV.map((n) => (
           <button key={n.id} className="nav" data-spot aria-label={n.title} title={n.title} aria-current={section === n.id ? "page" : undefined} onClick={() => onSection(n.id)}>
             <Icon name={n.icon} size={20} />
@@ -1161,6 +1182,7 @@ function Mark() {
 function Header({
   workspaceTitle,
   userName,
+  sys,
   activityCount,
   onSearch,
   onAbout,
@@ -1177,6 +1199,7 @@ function Header({
 }: {
   workspaceTitle: string;
   userName: string;
+  sys: SystemInfo | null;
   activityCount: number;
   onSearch: () => void;
   onAbout: () => void;
@@ -1212,7 +1235,7 @@ function Header({
         <span>{live ? "Stop" : "Start"}<em className="header-ext"> Nexonic AI</em></span>
       </button>
       <button className="search" onClick={onSearch} aria-label="Search memories, files, tasks">
-        <Icon name="search" /> <span>Search<em className="header-ext"> memories, files, tasks</em>…</span> <kbd>⌘ K</kbd>
+        <Icon name="search" /> <span>Search<em className="header-ext"> memories, files, tasks</em>…</span> <kbd>{isAppleOs(sys?.osName) ? "⌘ K" : "Ctrl K"}</kbd>
       </button>
       {!inDesktop() && <span className="preview-chip" title="Browser preview · desktop services unavailable">Preview</span>}
       <button className="icon-btn plain" onClick={onAbout} aria-label="About and updates" title="About Nexonic AI & Check Updates">
@@ -1372,7 +1395,7 @@ function ToolChip({ tool, busyReply, onSettle, onUse }: {
   const run = useCallback(() => {
     if (busy) return;
     setBusy(true);
-    void ipc.toolRun(tool.kind, tool.target)
+    void ipc.toolRun(tool.kind, tool.target, true)
       .then((output) => {
         if (!output) throw new Error("Tool execution requires the desktop app.");
         onSettle({ ...tool, state: "done", output });

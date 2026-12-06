@@ -65,6 +65,7 @@ fn openai_content(m: &Message) -> Value {
     parts.extend(
         m.images
             .iter()
+            .filter(|url| split_data_url(url).is_some())
             .map(|url| json!({ "type": "image_url", "image_url": { "url": url } })),
     );
     json!(parts)
@@ -213,6 +214,11 @@ pub fn chat(
             full.push_str(&t);
             on_token(&t);
         } else if data.contains("\"error\"") {
+            if let Ok(v) = serde_json::from_str::<Value>(data) {
+                if v.pointer("/error/code").and_then(|c| c.as_u64()) == Some(429) {
+                    return Err(RouterError::RateLimited(p.name.into()));
+                }
+            }
             if let Some(why) = error_message(data) {
                 return Err(RouterError::Provider(format!("{}: {why}", p.name)));
             }

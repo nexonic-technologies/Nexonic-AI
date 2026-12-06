@@ -31,7 +31,7 @@ body.ambient-body { background: var(--bg); overflow: hidden; }
 [data-theme="light"] .amb-input { background: var(--surface); }
 .amb-input textarea { flex: 1; resize: none; border: 0; outline: none; background: transparent; color: var(--text); font: 400 14px/1.4 var(--font-sans); padding: 6px 0; max-height: 120px; user-select: text; }
 .amb-input .icon-btn { width: 32px; height: 32px; flex: 0 0 auto; }
-.amb-input .icon-btn.send:not(:disabled) { color: #04130f; background: var(--core); }
+.amb-input .icon-btn.send:not(:disabled) { color: var(--on-core, #ffffff); background: var(--core); }
 .amb-input .icon-btn:disabled { opacity: 0.4; }
 .chat-error { color: var(--danger, #f87171); font-size: 12px; }
 .amb-input .icon-btn.mic { color: var(--text-muted); }

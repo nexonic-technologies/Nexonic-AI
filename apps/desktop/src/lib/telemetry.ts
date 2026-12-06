@@ -42,6 +42,8 @@ function isGranted(perms: PermissionsView | null, cap: Capability): boolean {
 function brainName(brain: BrainStatus | null): string {
   if (!brain) return "No brain loaded";
   if (brain.active === "local") return `${brain.local.name} · on device`;
+  const rt = brain.localRuntimes?.find((r) => r.id === brain.active);
+  if (rt) return `${rt.name}${rt.model ? ` · ${rt.model}` : ""} (localhost)`;
   return brain.providers.find((p) => p.id === brain.active)?.name ?? brain.active;
 }
 
@@ -78,7 +80,7 @@ export function resolveNodeTelemetry(input: TelemetryInput): Record<CognitiveNod
   const memoryStatus = memoryInfo?.storage_error
     ? "Temporary store · encrypted storage unavailable (see Memory panel)"
     : memoryInfo?.persistent
-      ? `${count ?? 0} stored · encrypted SQLite (Keychain)${memConsent ? " · saving conversations" : ""}`
+      ? `${count ?? 0} stored · sealed NXDBV1 vault${memConsent ? " · saving conversations" : ""}`
       : desktop
         ? "Isolation active · encrypted SQLite"
         : "Browser preview · desktop storage unavailable";

@@ -68,7 +68,7 @@ test("context formatters and brain disclosure handle screen, selection, website,
     openrouterAllowPaid: false,
     showReasoning: true,
   };
-  assert.deepEqual(contextBrainSummary(localBrain), { name: "Qwen3.5 2B on this Mac", cloud: false });
+  assert.deepEqual(contextBrainSummary(localBrain), { name: "Qwen3.5 2B on this device", cloud: false });
   assert.deepEqual(contextBrainSummary({ ...localBrain, active: "anthropic" }), { name: "Claude", cloud: true });
 });
 

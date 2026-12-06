@@ -41,7 +41,7 @@ export const WEB_DEFAULT_CONNECTORS: ConnectorsState = {
       readOnlyDefault: true,
       maskedToken: "",
       lastCheckedAt: 0,
-      statusNote: "Off by default (local Mac Calendar already supported)",
+      statusNote: "Off by default (local system Calendar already supported)",
     },
     {
       id: "slack",

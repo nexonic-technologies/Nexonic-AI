@@ -2,8 +2,10 @@
 
 ## Unreleased
 
-### An offline brain on every computer (M59)
-- **Windows and Linux can think offline too:** open Intelligence and choose **Download** to get the on-device model once (1.3 GB, checked against its published fingerprint). After that your assistant works with no internet and no API key, and nothing leaves your computer.
+### Phase H–L Autonomous Capabilities & Deep Hardening (`M59–M82`)
+- **On-device brain & local engines (`M59`, `M61`, `M64`, `M73`):** Guided Brain setup, Google Gemini BYOK (`M60`), RAM-tiered `Qwen3.5 2B` downloads on Windows/Linux, and opt-in localhost `Ollama` / `LM Studio` runtimes (`M73`).
+- **Stronger Nexo & Always-On Autonomy (`M62–M63`, `M68–M72`):** Adaptive `<think>` + `PLAN:` reasoning, `TOOL:` execution (`files`, `web`, `calendar`), Custom Rules & Auto-review (`M68`), Persistent Interactive 3D Nexo Mascot (`M69`), Live Activity View timeline & event triggers (`M70`), Scoped Project Memory Spaces & parallel tasks (`M71`), and Sandboxed Browser CUA + OS-vault credential handoff + Opt-in Connectors (`M72`).
+- **Cross-platform native edges, encryption & polish (`M65–M67`, `M74–M82`):** Android `arm64-v8a` APK + `NexoAndroidVoice` bridge (`M65`, `M75`, `M80`), Windows `Windows.Media.Ocr`/`SendKeys` & Linux `grim`/`tesseract`/`xdotool` (`M76`), whole-database `NXDBV1` XChaCha20-Poly1305 sealing (`M78`), modal focus-traps (`M74`), live voice telemetry, Light contrast & mobile portrait fixes (`M81`), and Phase A–L deep security/code audit & docs reconciliation (`M82`).
 
 ## v0.3.0 — Every desktop, always up to date (2 December 2026)
 

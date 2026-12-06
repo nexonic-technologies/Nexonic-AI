@@ -47,7 +47,7 @@ use nexonic_model_router::{
     fetch_openrouter_catalogue, ChatMessage, CompletionResult, ModelEntry, ModelRouter,
     OpenRouterHttpTransport, RouterConfig,
 };
-use nexonic_permissions::{Actor, Capability, Decision, Permissions, Scope};
+use nexonic_permissions::{Actor, Capability, Permissions, Scope};
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 
@@ -211,12 +211,12 @@ fn parse_cap(name: &str) -> Result<Capability, String> {
         .ok_or_else(|| format!("unknown capability: {name}"))
 }
 
-fn view(p: &mut Permissions) -> PermissionsView {
+fn view(p: &Permissions) -> PermissionsView {
     let items = Capability::ALL
         .into_iter()
         .map(|c| PermissionView {
             capability: cap_name(c),
-            granted: p.check(&Actor::System, c, None) == Decision::Allowed,
+            granted: p.is_granted(c),
         })
         .collect();
     PermissionsView {
@@ -232,8 +232,8 @@ fn system_info() -> SystemInfo {
 
 #[tauri::command]
 fn permissions(state: State<'_, AppState>) -> Result<PermissionsView, String> {
-    let mut p = state.permissions.lock().map_err(|e| e.to_string())?;
-    Ok(view(&mut p))
+    let p = state.permissions.lock().map_err(|e| e.to_string())?;
+    Ok(view(&p))
 }
 
 /// Called only from the Privacy & Permissions UI, i.e. by the user.
@@ -255,7 +255,7 @@ fn set_permission(
             listen.cancel();
         }
     }
-    Ok(view(&mut p))
+    Ok(view(&p))
 }
 
 #[tauri::command]
@@ -266,14 +266,14 @@ fn emergency_stop(
     listen.cancel();
     let mut p = state.permissions.lock().map_err(|e| e.to_string())?;
     p.emergency_stop();
-    Ok(view(&mut p))
+    Ok(view(&p))
 }
 
 #[tauri::command]
 fn resume(state: State<'_, AppState>) -> Result<PermissionsView, String> {
     let mut p = state.permissions.lock().map_err(|e| e.to_string())?;
     p.resume(&Actor::User).map_err(|e| e.to_string())?;
-    Ok(view(&mut p))
+    Ok(view(&p))
 }
 
 #[derive(Debug, Serialize)]
@@ -475,7 +475,7 @@ fn memory_search(
     )
 }
 
-/// The user corrects what Core remembers.
+/// The user corrects what Nexo remembers.
 #[tauri::command]
 fn memory_correct(state: State<'_, AppState>, id: u64, text: String) -> Result<MemoryView, String> {
     let text = text.trim();
@@ -494,7 +494,7 @@ fn memory_correct(state: State<'_, AppState>, id: u64, text: String) -> Result<M
     Ok(memory_to_view(stored))
 }
 
-/// Everything Core and the workspace remember, as readable JSON (not encrypted).
+/// Everything Nexo and the workspace remember, as readable JSON (not encrypted).
 pub fn export_json(store: &PersistentMemory, version: &str, now: u64) -> Result<String, String> {
     let memories: Vec<MemoryView> = store
         .recent(Reader::User, usize::MAX)
@@ -548,7 +548,7 @@ pub struct ReplyNote {
     pub text: String,
 }
 
-/// Called once per exchange, after Core replied. Keeps
+/// Called once per exchange, after Nexo replied. Keeps
 /// "remember that …" facts always, and the exchange itself only with consent.
 /// Returns how many records were written.
 #[tauri::command]
@@ -822,7 +822,11 @@ async fn test_completion(
     })
     .await
     .map_err(|e| e.to_string())?;
-    *state.router.lock().map_err(|e| e.to_string())? = res.0;
+    state
+        .router
+        .lock()
+        .map_err(|e| e.to_string())?
+        .merge_cooldowns(&res.0);
     res.1.map_err(|e| e.to_string())
 }
 
@@ -1139,8 +1143,8 @@ mod tests {
 
     #[test]
     fn permissions_view_starts_all_off() {
-        let mut p = Permissions::new();
-        let v = view(&mut p);
+        let p = Permissions::new();
+        let v = view(&p);
         assert!(!v.stopped);
         assert!(v.items.iter().all(|i| !i.granted));
         assert_eq!(v.items.len(), Capability::ALL.len());

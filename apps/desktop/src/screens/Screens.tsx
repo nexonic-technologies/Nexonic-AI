@@ -181,7 +181,7 @@ function NexoScreen({ ctx }: { ctx: ScreenCtx }) {
       <div className="page-grid">
         <Card title={`${ai()}'s private memory`} icon="memory" meta={all === null ? "…" : `${own.length} notes`}>
           {own.length === 0
-            ? <p className="muted">{inDesktop() ? `Nothing yet. ${ai()} keeps private notes of replies when \"Remember conversations\" is on.` : "Memories live in the Mac app."}</p>
+            ? <p className="muted">{inDesktop() ? `Nothing yet. ${ai()} keeps private notes of replies when "Remember conversations" is on.` : "Memories live in the desktop app."}</p>
             : <ul className="list">{own.slice(0, 6).map((m) => <li key={m.id}><span>{m.text}</span><small>{ago(m.createdAt)}</small></li>)}</ul>}
           <button className="link" onClick={() => ctx.go("memory")}>Open Memory Studio</button>
         </Card>
@@ -238,7 +238,7 @@ function MemoryScreen({ ctx }: { ctx: ScreenCtx }) {
         <Stat label="Stored" value={ctx.memoryInfo?.userVisible ?? "—"} />
         <Stat label="Shared" value={all ? count("collective") : "—"} />
         <Stat label={`${ai()}`} value={all ? count("nexo") : "—"} />
-        <Stat label="Storage" value={ctx.memoryInfo ? (ctx.memoryInfo.encrypted ? "Encrypted" : "Temporary") : "—"} note={ctx.memoryInfo?.persistent ? "SQLite, key in Keychain" : undefined} />
+        <Stat label="Storage" value={ctx.memoryInfo ? (ctx.memoryInfo.encrypted ? "Encrypted" : "Temporary") : "—"} note={ctx.memoryInfo?.persistent ? "SQLite, key in OS vault" : undefined} />
       </div>
       <div className="embed">{ctx.memoryReview}</div>
     </Page>
@@ -336,12 +336,12 @@ function LearnedCard({ ctx }: { ctx: ScreenCtx }) {
   return (
     <>
       <Card title={`What ${ai()} learned about you`} icon="evolution" meta={<Tag kind={on ? "live" : "off"}>{on ? "Learning" : "Off"}</Tag>} wide>
-        <label className="inline-switch">Learn from our conversations (on this Mac)
+        <label className="inline-switch">Learn from our conversations (on this device)
           <Toggle on={on} disabled={!ctx.perms || ctx.perms.stopped} onChange={(v) => set("AutomaticMemoryLearning", v)} label="Learn from our conversations" />
         </label>
-        <p className="muted small">Every few messages, the brain on this Mac notes lasting things you said about yourself: preferences, routines, goals, people and places. Nothing leaves your Mac for this. {ai()} uses what is listed here; delete anything you don't want {ai()} to know.</p>
+        <p className="muted small">Every few messages, the brain on this device notes lasting things you said about yourself: preferences, routines, goals, people and places. Nothing leaves your device for this. {ai()} uses what is listed here; delete anything you don't want {ai()} to know.</p>
         {items === null ? null : items.length === 0
-          ? <p className="muted">{inDesktop() ? (on ? `Nothing yet. Talk with ${ai()} for a while.` : "Nothing learned. Turn learning on to start.") : "This list lives in the Mac app."}</p>
+          ? <p className="muted">{inDesktop() ? (on ? `Nothing yet. Talk with ${ai()} for a while.` : "Nothing learned. Turn learning on to start.") : "This list lives in the desktop app."}</p>
           : <>
               <ul className="list learned-list">{[...items].reverse().map((l) => (
                 <li key={l.id}><span>{l.text}</span><small>{ago(l.at)}</small>
@@ -351,9 +351,9 @@ function LearnedCard({ ctx }: { ctx: ScreenCtx }) {
             </>}
       </Card>
       <Card title="Suggested routines & style" icon="target" meta={<Tag kind={sugs && sugs.length > 0 ? "live" : "off"}>{sugs ? `${sugs.length} pending` : "—"}</Tag>} wide>
-        <p className="muted small">When the brain on this Mac notices a repeatable routine (M36) or a speaking-style preference (M35), it proposes it here. Nothing changes unless you accept it.</p>
+        <p className="muted small">When the brain on this device notices a repeatable routine (M36) or a speaking-style preference (M35), it proposes it here. Nothing changes unless you accept it.</p>
         {sugs === null ? null : sugs.length === 0
-          ? <p className="muted">{inDesktop() ? (on ? "No pending suggestions yet." : "Turn learning on above to spot habits and style preferences.") : "Suggestions appear here in the Mac app."}</p>
+          ? <p className="muted">{inDesktop() ? (on ? "No pending suggestions yet." : "Turn learning on above to spot habits and style preferences.") : "Suggestions appear here in the desktop app."}</p>
           : <ul className="list suggestion-list">{[...sugs].reverse().map((s) => (
               <li key={s.id}>
                 <Tag kind="partial">{s.kind === "routine" ? "Routine" : "Style"}</Tag>
@@ -442,7 +442,7 @@ function SkillsCard({ ctx }: { ctx: ScreenCtx }) {
     setNote("");
     setErr("");
     if (!inDesktop()) {
-      setErr("Custom skills save to your encrypted Mac vault in the desktop app.");
+      setErr("Custom skills save to your encrypted vault in the desktop app.");
       return;
     }
     void ipc.skillsCreate("Nexo", name, triggers, steps).then((s) => {
@@ -462,10 +462,10 @@ function SkillsCard({ ctx }: { ctx: ScreenCtx }) {
 
   return (
     <Card title="Acquired skills" icon="spark" meta={<Tag kind={on ? "live" : "off"}>{on ? `${active.length} active` : "Off"}</Tag>} wide>
-      <label className="inline-switch">Suggest reusable skills automatically (on this Mac)
+      <label className="inline-switch">Suggest reusable skills automatically (on this device)
         <Toggle on={on} disabled={!ctx.perms || ctx.perms.stopped} onChange={(v) => set("AutomaticSkillAcquisition", v)} label="Suggest reusable skills automatically" />
       </label>
-      <p className="muted small">Every few messages, the brain on this Mac can propose a repeatable workflow or domain skill you taught {ai()}. Proposals wait here until you approve them, or you can teach a skill manually.</p>
+      <p className="muted small">Every few messages, the brain on this device can propose a repeatable workflow or domain skill you taught {ai()}. Proposals wait here until you approve them, or you can teach a skill manually.</p>
 
       {pending.length > 0 && (
         <>
@@ -508,7 +508,7 @@ function SkillsCard({ ctx }: { ctx: ScreenCtx }) {
       )}
 
       {skills === null ? null : active.length === 0
-        ? <p className="muted">{inDesktop() ? (on ? `No active skills yet. Talk with ${ai()} or click Teach a skill.` : "No active skills yet. Turn Skill acquisition on above or teach one manually.") : "Acquired skills live in your Mac vault in the desktop app."}</p>
+        ? <p className="muted">{inDesktop() ? (on ? `No active skills yet. Talk with ${ai()} or click Teach a skill.` : "No active skills yet. Turn Skill acquisition on above or teach one manually.") : "Acquired skills live in your encrypted vault in the desktop app."}</p>
         : (
           <ul className="routine-list skill-list">
             {[...active].reverse().map((s) => (
@@ -560,14 +560,14 @@ function FineTuneCard({ ctx }: { ctx: ScreenCtx }) {
     setErr("");
     setNote("");
     if (!inDesktop()) {
-      setNote("Dataset curation and GGUF tuning run locally inside the Mac app.");
+      setNote("Dataset curation and GGUF tuning run locally inside the desktop app.");
       return;
     }
     setBusy(true);
     void ipc.finetuneBuildDataset().then((s) => {
       if (!s) return;
       setSt(s);
-      setNote(`Prepared ${s.breakdown.total} training examples on your Mac (excluded ${s.breakdown.skippedConfidential} confidential items).`);
+      setNote(`Prepared ${s.breakdown.total} training examples locally (excluded ${s.breakdown.skippedConfidential} confidential items).`);
       ctx.log("evolution", `Prepared ${s.breakdown.total} private fine-tuning examples`);
     }).catch((e) => setErr(String(e))).finally(() => setBusy(false));
   };
@@ -576,13 +576,13 @@ function FineTuneCard({ ctx }: { ctx: ScreenCtx }) {
     setErr("");
     setNote("");
     if (!inDesktop()) {
-      setNote("Local fine-tuning runs on your Apple Silicon Mac in the desktop app.");
+      setNote("Local fine-tuning runs on your device in the desktop app.");
       return;
     }
     setBusy(true);
     void ipc.finetuneRun().then((s) => {
       if (s) setSt(s);
-      setNote("Local fine-tuning started cleanly on this Mac.");
+      setNote("Local fine-tuning started cleanly on this device.");
       ctx.log("evolution", "Started local GGUF fine-tuning");
     }).catch((e) => setErr(String(e))).finally(() => setBusy(false));
   };
@@ -591,7 +591,7 @@ function FineTuneCard({ ctx }: { ctx: ScreenCtx }) {
     setErr("");
     setNote("");
     if (!inDesktop()) {
-      setNote("Attaching a local GGUF LoRA adapter works in the Mac app.");
+      setNote("Attaching a local GGUF LoRA adapter works in the desktop app.");
       return;
     }
     void ipc.finetuneAttachAdapter(loraInput).then((s) => {
@@ -618,7 +618,7 @@ function FineTuneCard({ ctx }: { ctx: ScreenCtx }) {
   const running = st?.runState === "running";
 
   return (
-    <Card title="Local fine-tuning" icon="memory" meta={<Tag kind={st?.adapterEnabled ? "live" : st?.trainerAvailable ? "partial" : "off"}>{st?.adapterEnabled ? "Adapted" : st?.trainerAvailable ? "Trainer ready" : inDesktop() ? "Dataset mode" : "Mac app"}</Tag>} wide>
+    <Card title="Local fine-tuning" icon="memory" meta={<Tag kind={st?.adapterEnabled ? "live" : st?.trainerAvailable ? "partial" : "off"}>{st?.adapterEnabled ? "Adapted" : st?.trainerAvailable ? "Trainer ready" : inDesktop() ? "Dataset mode" : "Desktop app"}</Tag>} wide>
       <p className="muted small">Adapt the on-device Qwen3.5 brain privately to your Personality, learned facts, approved skills, and shared memories — strictly excluding private and confidential secrets.</p>
       <div className="stats">
         <Stat label="Curated samples" value={inDesktop() ? total : "—"} note={bd ? `${bd.styles} style · ${bd.facts} facts · ${bd.skills} skills · ${bd.memories} shared` : "Requires desktop vault"} />
@@ -790,7 +790,7 @@ function ProactiveCard({ ctx }: { ctx: ScreenCtx }) {
     setNote("");
     setErr("");
     if (!inDesktop()) {
-      setNote("Proactive check-ins run privately on your Mac in the desktop app.");
+      setNote("Proactive check-ins run privately on your device in the desktop app.");
       return;
     }
     if (!on) {
@@ -835,7 +835,7 @@ function ProactiveCard({ ctx }: { ctx: ScreenCtx }) {
   return (
     <Card title="Proactive advice" icon="spark" meta={<Tag kind={on ? "live" : "off"}>{on ? `${items.length} notes` : "Off"}</Tag>} wide>
       <div className="proactive-bar">
-        <label className="inline-switch">Proactive check-ins (Background reasoning · on this Mac)
+        <label className="inline-switch">Proactive check-ins (Background reasoning · on this device)
           <Toggle on={on} disabled={!ctx.perms || ctx.perms.stopped} onChange={(v) => set("BackgroundReasoning", v)} label="Proactive check-ins" />
         </label>
         <button type="button" className="secondary" disabled={checking} onClick={checkNow}>
@@ -843,7 +843,7 @@ function ProactiveCard({ ctx }: { ctx: ScreenCtx }) {
         </button>
       </div>
       {state === null ? null : items.length === 0
-        ? <p className="muted">{inDesktop() ? (on ? `No proactive notes yet. ${ai()} checks in quietly on your Mac every 30 minutes when Focus items or routines exist.` : "Turn on Background reasoning above to receive occasional helpful nudges about Today's Focus and routines.") : "Proactive check-ins and background notes run on your Mac in the desktop app."}</p>
+        ? <p className="muted">{inDesktop() ? (on ? `No proactive notes yet. ${ai()} checks in quietly on this device every 30 minutes when Focus items or routines exist.` : "Turn on Background reasoning above to receive occasional helpful nudges about Today's Focus and routines.") : "Proactive check-ins and background notes run on this device in the desktop app."}</p>
         : (
           <>
             <ul className="list suggestion-list">
@@ -868,7 +868,7 @@ function ProactiveCard({ ctx }: { ctx: ScreenCtx }) {
         )}
       {err && <p className="small proactive-err" role="alert">{err}</p>}
       {note && <p className="small sug-note" role="status">{note}</p>}
-      <p className="muted small">Runs locally at most once per 30 minutes using Today&apos;s Focus, active routines, and learned notes — nothing leaves your Mac for background checks.{voiceOn ? " Proactive voice is on, so new notes can also be read aloud." : " Proactive voice is off, so notes stay visual until you open them."}</p>
+      <p className="muted small">Runs locally at most once per 30 minutes using Today&apos;s Focus, active routines, and learned notes — nothing leaves your device for background checks.{voiceOn ? " Proactive voice is on, so new notes can also be read aloud." : " Proactive voice is off, so notes stay visual until you open them."}</p>
     </Card>
   );
 }
@@ -1154,7 +1154,7 @@ function WorkflowsCard({ ctx, on }: { ctx: ScreenCtx; on: boolean }) {
     setNote("");
     setReport(null);
     if (!inDesktop()) {
-      setErr("Running Computer Control workflows needs the Mac desktop app.");
+      setErr("Running Computer Control workflows needs the desktop app.");
       return;
     }
     if (!on) {
@@ -1180,7 +1180,7 @@ function WorkflowsCard({ ctx, on }: { ctx: ScreenCtx; on: boolean }) {
     setErr("");
     setNote("");
     if (!inDesktop()) {
-      setErr("Saved workflows store to your encrypted Mac vault in the desktop app.");
+      setErr("Saved workflows store to your encrypted vault in the desktop app.");
       return;
     }
     void ipc.computerWorkflowsSave(name, steps).then((next) => {
@@ -1253,7 +1253,7 @@ function WorkflowsCard({ ctx, on }: { ctx: ScreenCtx; on: boolean }) {
       )}
 
       {presets === null ? null : presets.length === 0
-        ? (!open && <p className="muted" style={{ marginTop: 10 }}>{inDesktop() ? `No saved workflows yet. Click New workflow or ask ${ai()} in chat for a multi-step action.` : "Saved workflows live in your Mac vault; click New workflow to try the builder."}</p>)
+        ? (!open && <p className="muted" style={{ marginTop: 10 }}>{inDesktop() ? `No saved workflows yet. Click New workflow or ask ${ai()} in chat for a multi-step action.` : "Saved workflows live in your encrypted vault; click New workflow to try the builder."}</p>)
         : (
           <ul className="list suggestion-list" style={{ marginTop: 10 }}>
             {[...presets].reverse().map((w) => (
@@ -1297,7 +1297,7 @@ function ComputerScreen({ ctx }: { ctx: ScreenCtx }) {
   useEffect(() => { void ipc.computerApps().then((a) => setApps(a ?? [])); }, []);
   const shown = useMemo(() => (apps ?? []).filter((a) => a.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 24), [apps, q]);
   const open = (kind: "app" | "url" | "folder", target: string) => {
-    if (!inDesktop()) { setStatus({ ok: false, text: "Opening things works in the Mac app." }); return; }
+    if (!inDesktop()) { setStatus({ ok: false, text: "Opening things works in the desktop app." }); return; }
     const finish = ctx.beginAction?.();
     let ok = false;
     ipc.computerOpen(kind, target)
@@ -1317,9 +1317,9 @@ function ComputerScreen({ ctx }: { ctx: ScreenCtx }) {
         <Toggle on={on} disabled={locked} onChange={(v) => set("ComputerAutomation", v)} label="Computer automation" />
       </label>}>
       <div className="page-grid">
-        <Card title="Open on your Mac" icon="computer" meta={<Tag kind={on ? "live" : "off"}>{on ? "Active" : "Off"}</Tag>} wide>
+        <Card title="Open on this device" icon="computer" meta={<Tag kind={on ? "live" : "off"}>{on ? "Active" : "Off"}</Tag>} wide>
           <p className="muted">{on
-            ? `Open apps, websites and folders from here, or just ask ${ai()}: \"open Safari\", \"type my address\", \"press cmd+s\", \"click Send\". ${ai()} asks you first, every time, and nothing happens until you press the button. Typing, keys and clicks go to the app you were using (macOS asks once to allow Accessibility).`
+            ? `Open apps, websites and folders from here, or just ask ${ai()}: \"open Safari\", \"type my address\", \"press cmd+s\", \"click Send\". ${ai()} asks you first, every time, and nothing happens until you press the button. Typing, keys and clicks go to the app you were using.`
             : `Turn on Computer automation to open apps, websites, files and folders from here or by asking ${ai()}. Only installed apps, http(s) links and places inside your home folder can be opened.`}</p>
           <div className="open-grid">
             <div>
@@ -1327,7 +1327,7 @@ function ComputerScreen({ ctx }: { ctx: ScreenCtx }) {
               <input className="field" type="search" placeholder={apps === null ? "Loading apps…" : `Search ${apps.length} apps`} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search apps" disabled={!on} />
               <div className="app-list">{inDesktop()
                 ? shown.map((a) => <button key={a} className="chip-btn" disabled={!on} onClick={() => open("app", a)}>{a}</button>)
-                : <p className="muted small">The list of your apps appears in the Mac app.</p>}</div>
+                : <p className="muted small">The list of your apps appears in the desktop app.</p>}</div>
             </div>
             <div>
               <h4 className="section-h">Website</h4>
@@ -1361,12 +1361,12 @@ function ComputerScreen({ ctx }: { ctx: ScreenCtx }) {
 }
 
 const AWARE_ROWS: { cap: Capability; icon: IconName; text: string; action?: "look" | "selection" | "camera" | "website" }[] = [
-  { cap: "Microphone", icon: "mic", text: "You talk through the dock microphone; speech is recognised on this Mac and never saved." },
+  { cap: "Microphone", icon: "mic", text: "You talk through the dock microphone; speech is recognised on this device and never saved." },
   { cap: "Screen", icon: "screen", text: "Reads the window you were working in, once, when you ask. Text only is sent.", action: "look" },
   { cap: "Applications", icon: "apps", text: "Reads the text you selected in another app.", action: "selection" },
   { cap: "FilesAndFolders", icon: "folder", text: "Reads files you open or find with Search." },
   { cap: "WebsiteContext", icon: "world", text: "Reads one web page you give it.", action: "website" },
-  { cap: "Camera", icon: "camera", text: "One photo when you ask; its text is read on this Mac. Never continuous.", action: "camera" },
+  { cap: "Camera", icon: "camera", text: "One photo when you ask; its text is read on this device. Never continuous.", action: "camera" },
 ];
 
 function AwarenessScreen({ ctx }: { ctx: ScreenCtx }) {
@@ -1464,11 +1464,11 @@ function CustomRulesCard({ ctx }: { ctx: ScreenCtx }) {
     <Card title="Custom Rules &amp; Auto-review (M68)" icon="shield" meta={`${st.rules.length} rules`} wide>
       <p className="muted small">Control how {ai()} handles files, websites, background scans, and desktop actions. Background research is strictly read-only, and high-impact actions (passwords, permanent deletes, payments) always ask before running.</p>
       <form className="routine-form" onSubmit={addRule}>
-        <input className="field" maxLength={64} placeholder="Rule title (e.g. Auto-read project notes)" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <input className="field" maxLength={64} aria-label="Rule title" placeholder="Rule title (e.g. Auto-read project notes)" value={title} onChange={(e) => setTitle(e.target.value)} />
         <select className="field" aria-label="Rule scope" value={targetKind} onChange={(e) => setTargetKind(e.target.value as RuleTargetKind)}>
           {(Object.keys(TARGET_LABEL) as RuleTargetKind[]).map((k) => <option key={k} value={k}>{TARGET_LABEL[k]}</option>)}
         </select>
-        <input className="field" maxLength={80} placeholder="Target filter (optional, e.g. ~/Documents)" value={pattern} onChange={(e) => setPattern(e.target.value)} />
+        <input className="field" maxLength={80} aria-label="Rule target filter" placeholder="Target filter (optional, e.g. ~/Documents)" value={pattern} onChange={(e) => setPattern(e.target.value)} />
         <select className="field" aria-label="Authority tier" value={tier} onChange={(e) => setTier(e.target.value as AuthorityTier)}>
           {(Object.keys(TIER_LABEL) as AuthorityTier[]).map((t) => <option key={t} value={t}>{TIER_LABEL[t]}</option>)}
         </select>
@@ -1490,11 +1490,11 @@ function CustomRulesCard({ ctx }: { ctx: ScreenCtx }) {
         </ul>
       )}
       <div className="row wrap" style={{ gap: 8, marginTop: 8 }}>
-        <input className="field" maxLength={600} placeholder="Additional boundaries for Nexo (e.g. Never draft external messages without review)" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        <input className="field" maxLength={600} aria-label="Additional boundary notes" placeholder="Additional boundaries for Nexo (e.g. Never draft external messages without review)" value={notes} onChange={(e) => setNotes(e.target.value)} />
         <button type="button" className="secondary" disabled={!inDesktop() || notes === st.notes} onClick={() => void ipc.rulesSetNotes(notes).then((next) => { if (next) { setSt(next); setNotes(next.notes); setMsg("Boundary notes saved."); } })}>Save notes</button>
       </div>
       <div className="row wrap" style={{ gap: 8, marginTop: 8 }}>
-        <input className="field" placeholder="Test Auto-review target (e.g. ~/Documents/Secrets/key.txt)" value={testTarget} onChange={(e) => setTestTarget(e.target.value)} />
+        <input className="field" aria-label="Auto-review test target" placeholder="Test Auto-review target (e.g. ~/Documents/Secrets/key.txt)" value={testTarget} onChange={(e) => setTestTarget(e.target.value)} />
         <button type="button" className="secondary" onClick={runPreflightCheck}>Test Auto-review</button>
         {testVerdict && <small className="muted">{testVerdict}</small>}
       </div>
@@ -1523,7 +1523,7 @@ function PrivacyScreen({ ctx }: { ctx: ScreenCtx }) {
         ["Helpers", hardening.helperBounded ? "25s timeout · 8 MB cap" : "Unbounded"],
       ]
     : [
-        ["Vault", "XChaCha20-Poly1305 · 0600 in Mac app"],
+        ["Vault", "XChaCha20-Poly1305 · private mode in desktop app"],
         ["IPC KV", "Scoped (UI keys only)"],
         ["Web SSRF", "Private & loopback blocked"],
         ["CSP", "Strict (no objects/frames)"],
@@ -1662,7 +1662,7 @@ function AmbientScreen({ ctx }: { ctx: ScreenCtx }) {
     </>}>
       <div className="page-grid">
         <MascotControlsCard ctx={ctx} />
-        <Card title={`${ai()} beside your work`} icon="layers" meta={<Tag kind={inDesktop() ? "live" : "partial"}>{inDesktop() ? "Active" : "Mac app"}</Tag>} wide>
+        <Card title={`${ai()} beside your work`} icon="layers" meta={<Tag kind={inDesktop() ? "live" : "partial"}>{inDesktop() ? "Active" : "Desktop app"}</Tag>} wide>
           <p>A small floating window that stays above your other apps. Type or talk to {ai()} without leaving what you're doing.</p>
           <div className="kbd-row">{keys.map((k) => <kbd key={k}>{k}</kbd>)}<span className="muted">shows or hides it from any app · Esc hides it</span></div>
           {shortcut === false && inDesktop() && <p className="chat-error">The shortcut is taken by another app (often Spotlight or an input-source switch). Use the button above, or change that app's shortcut in System Settings → Keyboard → Keyboard Shortcuts.</p>}
@@ -1754,7 +1754,7 @@ function PersonalityScreen({ ctx }: { ctx: ScreenCtx }) {
           <button className="link" onClick={() => ctx.go("nexo")}>Open {ai()} Studio</button>
         </Card>
         <Card title="Style storage" icon="shield" wide>
-          <p className="muted small">These choices are added to {ai()}'s instructions and kept encrypted on this Mac. {ai()}'s core safety guardrails always remain active.</p>
+          <p className="muted small">These choices are added to {ai()}'s instructions and kept encrypted on this device. {ai()}'s core safety guardrails always remain active.</p>
         </Card>
       </div>
     </Page>
@@ -1777,7 +1777,7 @@ function BackgroundCard() {
       <label className="inline-switch">Open at login
         <Toggle on={!!bg?.openAtLogin} disabled={!bg} onChange={(v) => set({ openAtLogin: v })} label="Open at login" />
       </label>
-      <p className="muted small">{bg ? "With the window closed, reminders and routines still run and ⌘⇧Space still works. Quit from the menu-bar icon or with ⌘Q." : "These settings are in the Mac app."}</p>
+      <p className="muted small">{bg ? "With the window closed, reminders and routines still run and the ambient shortcut stays active. Quit from the tray/menu-bar icon." : "These settings are in the desktop app."}</p>
       {error && <p className="chat-error">{error}</p>}
     </Card>
   );
@@ -1926,7 +1926,7 @@ function SettingsScreen({ ctx }: { ctx: ScreenCtx }) {
             </div>
             {error && <p className="skill-err">{error}</p>}
           </form>
-          <p className="muted small">Stored encrypted on this Mac. {ai()} addresses you by name when set.</p>
+          <p className="muted small">Stored encrypted on this device. {ai()} addresses you by name when set.</p>
         </Card>
         <Card title="Appearance & motion" icon={ctx.theme === "dark" ? "moon" : "sun"}>
           <label className="inline-switch">Dark theme<Toggle on={ctx.theme === "dark"} onChange={ctx.onTheme} label="Dark theme" /></label>
@@ -1970,7 +1970,7 @@ function SettingsScreen({ ctx }: { ctx: ScreenCtx }) {
               ))}
             </div>
           </div>
-          <p className="muted small">Reduced motion follows your Mac (System Settings → Accessibility → Display).</p>
+          <p className="muted small">Reduced motion follows your system accessibility preferences.</p>
         </Card>
         <BackgroundCard />
         <Suspense fallback={null}>
@@ -1987,12 +1987,37 @@ function SettingsScreen({ ctx }: { ctx: ScreenCtx }) {
 
 function OnboardingScreen({ ctx }: { ctx: ScreenCtx }) {
   const { granted } = usePerm(ctx);
+  const [styleCustom, setStyleCustom] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const apply = (raw: string | null) => {
+      if (!alive || !raw) return;
+      try {
+        const parsed = JSON.parse(raw) as Partial<Record<"Nexo" | "Sharee" | "Core", Partial<Style>>> & Partial<Style>;
+        const p = parsed.Nexo ?? parsed.Sharee ?? parsed.Core ?? parsed;
+        const customized = !!p.notes?.trim()
+          || (p.formality !== undefined && p.formality !== STYLE_DEFAULT.formality)
+          || (p.humour !== undefined && p.humour !== STYLE_DEFAULT.humour)
+          || (p.length !== undefined && p.length !== STYLE_DEFAULT.length)
+          || (p.language !== undefined && p.language !== STYLE_DEFAULT.language);
+        setStyleCustom(customized);
+      } catch {
+        /* ignore malformed personality prefs */
+      }
+    };
+    if (inDesktop()) {
+      void ipc.kvGet(STYLE_KEY).then(apply).catch(() => undefined);
+    } else {
+      try { apply(localStorage.getItem(`nexonic:${STYLE_KEY}`)); } catch { /* ignore */ }
+    }
+    return () => { alive = false; };
+  }, []);
   const steps: { title: string; text: string; done: boolean; go: () => void; action: string }[] = [
     { title: "Choose a brain", text: "The free brain on this computer works offline; OpenRouter free models or your own keys add cloud brains.", done: !!ctx.brain?.ready, go: () => ctx.go("intelligence"), action: "Intelligence" },
     { title: `Give ${ai()} a voice`, text: "Download the compact offline human voice pack (~404 MB) or add an ElevenLabs or OpenAI key in Voice Studio.", done: !!ctx.voiceStatus?.[ctx.voicePrefs.engine].available, go: () => ctx.go("voice"), action: "Voice Studio" },
     { title: `Let ${ai()} hear you`, text: "Turn on the microphone; speech is recognised on this computer only.", done: granted("Microphone"), go: () => ctx.go("awareness"), action: "Awareness" },
     { title: "Remember conversations", text: `Optional: ${ai()} keeps what you talk about, encrypted on this computer.`, done: !!ctx.memConsent, go: () => ctx.go("memory"), action: "Memory Studio" },
-    { title: `Customise ${ai()}'s style`, text: "Optional: tune tone, humour, reply length, and English/Urdu phrasing.", done: granted("AutomaticMemoryLearning"), go: () => ctx.go("personality"), action: "Personality" },
+    { title: `Customise ${ai()}'s style`, text: "Optional: tune tone, humour, reply length, and English/Urdu phrasing.", done: styleCustom, go: () => ctx.go("personality"), action: "Personality" },
   ];
   const done = steps.filter((s) => s.done).length;
   return (
@@ -2109,7 +2134,7 @@ function LicensingScreen({ ctx }: { ctx: ScreenCtx }) {
     setKeyMsg(null);
     try {
       if (!desktop) {
-        throw new Error("Offline Ed25519 licence verification runs in the Nexonic AI Mac app.");
+        throw new Error("Offline Ed25519 licence verification runs in the Nexonic AI desktop app.");
       }
       const next = await ipc.licensingActivate(keyInput);
       if (next) {

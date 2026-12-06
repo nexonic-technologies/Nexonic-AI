@@ -1,11 +1,10 @@
-//! Background runtime, first step (M40): reminders and routines run while
-//! Nexonic AI is running, even with its window closed. Closing the window
-//! keeps the app in the menu bar (the user can turn that off), it can open at
-//! login, and a due reminder shows a macOS notification banner.
+//! Background runtime: reminders and routines run while Nexonic AI is open
+//! or minimized to the system tray. A due reminder shows a system notification
+//! banner and forwards into the window so Nexo can speak or answer it.
 //!
 //! The list itself is written by the Activity Center (encrypted kv
 //! `routines`); this thread checks it every 20 seconds, marks what ran, and
-//! tells the window so Core can say it or answer it.
+//! tells the window so Nexo can say it or answer it.
 
 use std::time::Duration;
 
@@ -64,8 +63,14 @@ impl Now {
 /// Seconds since midnight when `r` is due on `now`'s day, if it is due that day.
 pub fn due_at(r: &Routine, now: &Now) -> Option<i64> {
     let (h, m) = r.time.split_once(':')?;
+    if r.time.len() != 5
+        || !h.bytes().all(|b| b.is_ascii_digit())
+        || !m.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
     let (h, m): (i64, i64) = (h.parse().ok()?, m.parse().ok()?);
-    if !(0..24).contains(&h) || !(0..60).contains(&m) || r.time.len() != 5 {
+    if !(0..24).contains(&h) || !(0..60).contains(&m) {
         return None;
     }
     let ok = match r.repeat.as_str() {
@@ -120,8 +125,11 @@ fn tick(app: &AppHandle) {
         if run.is_empty() && missed.is_empty() {
             return;
         }
-        if let Ok(json) = serde_json::to_string(&list) {
-            let _ = mem.put(ROUTINES_KEY, &json);
+        let Ok(json) = serde_json::to_string(&list) else {
+            return;
+        };
+        if mem.put(ROUTINES_KEY, &json).is_err() {
+            return;
         }
         (run, missed)
     };

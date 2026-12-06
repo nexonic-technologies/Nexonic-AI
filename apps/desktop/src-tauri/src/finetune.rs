@@ -127,8 +127,13 @@ pub fn detect_trainer() -> Option<PathBuf> {
         }
     }
     if let Ok(path_env) = std::env::var("PATH") {
+        let bin = if cfg!(target_os = "windows") {
+            "llama-finetune.exe"
+        } else {
+            "llama-finetune"
+        };
         for dir in std::env::split_paths(&path_env) {
-            let candidate = dir.join("llama-finetune");
+            let candidate = dir.join(bin);
             if candidate.is_file() {
                 return Some(candidate);
             }
@@ -339,9 +344,14 @@ fn status_from(app: &AppHandle, state: &AppState) -> FineTuneStatus {
     let adapter_or_tuned = meta
         .lora_path
         .as_deref()
-        .or(meta.custom_model_path.as_deref())
         .map(PathBuf::from)
-        .filter(|p| p.is_file());
+        .filter(|p| p.is_file())
+        .or_else(|| {
+            meta.custom_model_path
+                .as_deref()
+                .map(PathBuf::from)
+                .filter(|p| p.is_file())
+        });
     let adapter_size_bytes = adapter_or_tuned
         .as_ref()
         .and_then(|p| std::fs::metadata(p).ok())
@@ -387,6 +397,8 @@ fn status_from(app: &AppHandle, state: &AppState) -> FineTuneStatus {
         adapter_enabled: meta.adapter_enabled && adapter_or_tuned.is_some(),
         run_state: if TRAINING_BUSY.load(Ordering::Relaxed) {
             "running".into()
+        } else if meta.run_state == "running" {
+            "interrupted".into()
         } else {
             meta.run_state
         },
@@ -516,6 +528,7 @@ pub fn finetune_run(app: AppHandle, state: State<'_, AppState>) -> Result<FineTu
                         if out.status.success() && out_model.is_file() {
                             meta.run_state = "succeeded".into();
                             meta.custom_model_path = Some(out_model.to_string_lossy().into_owned());
+                            meta.lora_path = None;
                             meta.adapter_enabled = true;
                             meta.last_trained_at = Some(now);
                             meta.last_error = None;
@@ -579,6 +592,7 @@ pub fn finetune_attach_adapter(
         let mut m = state.memory.lock().map_err(|e| e.to_string())?;
         let mut meta = load_meta(&m);
         meta.lora_path = Some(valid.to_string_lossy().into_owned());
+        meta.custom_model_path = None;
         meta.adapter_enabled = true;
         meta.last_error = None;
         store_meta(&mut m, &meta)?;

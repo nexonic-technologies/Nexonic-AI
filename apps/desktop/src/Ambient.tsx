@@ -188,7 +188,7 @@ export function Ambient() {
         {convo.turns.length === 0 && (
           <li className="amb-empty">
             <p>Hi, I'm {ai()} — right here while you work.</p>
-            <small>{inDesktop() ? `Ask ${ai()} anything, or share your screen, selection, file, or website.` : "Full desktop tools activate in the Mac app."}</small>
+            <small>{inDesktop() ? `Ask ${ai()} anything, or share your screen, selection, file, or website.` : "Full desktop tools activate in the desktop app."}</small>
             <div className="amb-quick" role="group" aria-label="Quick context tools">
               {QUICK_TOOLS.map((tool) => (
                 <button key={tool.id} type="button" className="amb-pill" onClick={() => context.pickMenu(tool.id)}>

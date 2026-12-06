@@ -222,12 +222,16 @@ final class OneFrame: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         session.startRunning()
     }
 
+    private let ciContext = CIContext()
+    private var captured = false
+
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
         frames += 1
         // About a second of frames lets exposure and focus settle.
-        guard frames == 30, let buffer = CMSampleBufferGetImageBuffer(sample) else { return }
+        guard !captured, frames >= 30, let buffer = CMSampleBufferGetImageBuffer(sample) else { return }
         let ci = CIImage(cvPixelBuffer: buffer)
-        guard let image = CIContext().createCGImage(ci, from: ci.extent) else { return }
+        guard let image = ciContext.createCGImage(ci, from: ci.extent) else { return }
+        captured = true
         session.stopRunning()
         done?(image)
     }

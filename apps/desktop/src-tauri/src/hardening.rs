@@ -18,10 +18,23 @@ pub fn is_allowed_ui_kv_key(key: &str) -> bool {
     matches!(key.trim(), "focus" | "personality" | "routines")
 }
 
-/// Writes `content` to `path` and enforces owner-only (`0600` on Unix) permissions.
+/// Writes `content` to `path` cleanly and enforces owner-only (`0600` on Unix) permissions.
 pub fn write_private_file(path: &Path, content: &[u8]) -> Result<(), String> {
-    std::fs::write(path, content)
+    use std::io::Write;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts
+        .open(path)
         .map_err(|e| format!("could not write {}: {e}", path.display()))?;
+    f.write_all(content)
+        .map_err(|e| format!("could not write {}: {e}", path.display()))?;
+    f.flush()
+        .map_err(|e| format!("could not flush {}: {e}", path.display()))?;
     restrict_private_file(path);
     Ok(())
 }
@@ -39,10 +52,16 @@ pub fn is_private_file_mode(path: &Path) -> bool {
     }
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         if !path.is_file() {
             return false;
         }
-        let Ok(out) = std::process::Command::new("icacls").arg(path).output() else {
+        let Ok(out) = std::process::Command::new("icacls")
+            .arg(path)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        else {
             return false;
         };
         if !out.status.success() {
@@ -52,6 +71,9 @@ pub fn is_private_file_mode(path: &Path) -> bool {
         !text.contains("everyone")
             && !text.contains("builtin\\users")
             && !text.contains("authenticated users")
+            && !text.contains("s-1-1-0")
+            && !text.contains("s-1-5-11")
+            && !text.contains("s-1-5-32-545")
     }
     #[cfg(not(any(unix, target_os = "windows")))]
     {

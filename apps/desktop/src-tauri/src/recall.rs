@@ -102,7 +102,7 @@ pub fn clip(text: &str, max: usize) -> String {
 /// "remember that X", "remember: X", "please remember X", "yaad rakhna X".
 /// Returns the fact and, when the message is addressed to one agent, that agent.
 pub fn explicit_fact(message: &str) -> Option<(String, Option<AgentId>)> {
-    let lower = message.to_lowercase();
+    let lower = message.to_ascii_lowercase();
     let triggers = [
         "remember that ",
         "remember: ",

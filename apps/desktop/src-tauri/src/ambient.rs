@@ -11,7 +11,11 @@ mod desktop {
 
     /// The shortcut that calls the ambient window.
     pub fn shortcut() -> Shortcut {
-        Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::Space)
+        #[cfg(target_os = "macos")]
+        let mods = Modifiers::SUPER | Modifiers::SHIFT;
+        #[cfg(not(target_os = "macos"))]
+        let mods = Modifiers::CONTROL | Modifiers::SHIFT;
+        Shortcut::new(Some(mods), Code::Space)
     }
 
     /// The global-shortcut plugin, wired to show or hide the ambient window.

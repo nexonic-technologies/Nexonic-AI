@@ -220,7 +220,11 @@ pub fn parse_completion_response(json: &str) -> Result<String, RouterError> {
             .and_then(|v| v.as_str())
             .unwrap_or("unknown provider error")
             .to_string();
-        let code = err.get("code").and_then(|v| v.as_u64()).unwrap_or(500) as u16;
+        let code = err
+            .get("code")
+            .and_then(|v| v.as_u64())
+            .and_then(|n| u16::try_from(n).ok())
+            .unwrap_or(500);
         if code == 429 {
             return Err(RouterError::RateLimited {
                 model: String::new(),
@@ -316,6 +320,17 @@ impl ModelRouter {
         self.cooldowns.retain(|_, until| now_epoch_secs < *until);
     }
 
+    /// Merges newer cooldown deadlines from a completed worker snapshot without
+    /// overwriting concurrent policy or catalogue updates.
+    pub fn merge_cooldowns(&mut self, other: &ModelRouter) {
+        for (model, until) in &other.cooldowns {
+            let entry = self.cooldowns.entry(model.clone()).or_insert(0);
+            if *until > *entry {
+                *entry = *until;
+            }
+        }
+    }
+
     /// Returns eligible models in routing priority order:
     /// `preferred_model` first (if eligible & off cooldown), then remaining
     /// free/opted-in models off cooldown.
@@ -395,40 +410,35 @@ impl ModelRouter {
     }
 }
 
-/// Fetches the live OpenRouter catalogue over HTTPS using `curl`.
+/// Fetches the live OpenRouter catalogue over HTTPS using `reqwest` so credentials stay out of OS process args.
 pub fn fetch_openrouter_catalogue(api_key: Option<&str>) -> Result<Vec<ModelEntry>, RouterError> {
-    let mut cmd = std::process::Command::new("curl");
-    cmd.args([
-        "-fsSL",
-        "--max-time",
-        "10",
-        "-H",
-        "Accept: application/json",
-    ]);
-    let auth_header = api_key
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|k| Zeroizing::new(format!("Authorization: Bearer {k}")));
-    if let Some(ref h) = auth_header {
-        cmd.args(["-H", h.as_str()]);
-    }
-    cmd.arg(OPENROUTER_MODELS_URL);
-
-    let out = cmd
-        .output()
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
         .map_err(|e| RouterError::Transport(e.to_string()))?;
-    if !out.status.success() {
+    let mut req = client
+        .get(OPENROUTER_MODELS_URL)
+        .header("Accept", "application/json");
+    if let Some(k) = api_key.map(str::trim).filter(|s| !s.is_empty()) {
+        req = req.bearer_auth(k);
+    }
+    let resp = req
+        .send()
+        .map_err(|e| RouterError::Transport(e.to_string()))?;
+    if !resp.status().is_success() {
         return Err(RouterError::Transport(format!(
-            "catalogue request exited with {}",
-            out.status
+            "catalogue request returned HTTP {}",
+            resp.status().as_u16()
         )));
     }
-    let body = String::from_utf8_lossy(&out.stdout);
+    let body = resp
+        .text()
+        .map_err(|e| RouterError::InvalidResponse(e.to_string()))?;
     parse_openrouter_catalogue(&body)
 }
 
-/// Production OpenRouter HTTPS transport using `curl` so the workspace avoids
-/// extra TLS crate dependencies while keeping secrets out of error strings.
+/// Production OpenRouter HTTPS transport using `reqwest` (rustls) so API keys
+/// and user prompts are never placed into subprocess CLI arguments.
 pub struct OpenRouterHttpTransport;
 
 impl ChatTransport for OpenRouterHttpTransport {
@@ -442,42 +452,22 @@ impl ChatTransport for OpenRouterHttpTransport {
             "model": model_id,
             "messages": messages,
         });
-        let body_str = serde_json::to_string(&payload)
-            .map_err(|e| RouterError::InvalidResponse(e.to_string()))?;
-        let auth = Zeroizing::new(format!("Authorization: Bearer {api_key}"));
-
-        let out = std::process::Command::new("curl")
-            .args([
-                "-sS",
-                "--max-time",
-                "25",
-                "-w",
-                "\n%{http_code}",
-                "-H",
-                "Content-Type: application/json",
-                "-H",
-                "HTTP-Referer: https://nexonictechnologies.com",
-                "-H",
-                "X-Title: Nexonic AI",
-                "-H",
-                auth.as_str(),
-                "-d",
-                &body_str,
-                OPENROUTER_CHAT_URL,
-            ])
-            .output()
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(25))
+            .build()
             .map_err(|e| RouterError::Transport(e.to_string()))?;
-
-        if !out.status.success() {
-            return Err(RouterError::Transport(format!(
-                "request failed with exit status {}",
-                out.status
-            )));
-        }
-
-        let raw = String::from_utf8_lossy(&out.stdout);
-        let (json_part, status_str) = raw.rsplit_once('\n').unwrap_or((raw.as_ref(), "200"));
-        let status: u16 = status_str.trim().parse().unwrap_or(500);
+        let resp = client
+            .post(OPENROUTER_CHAT_URL)
+            .bearer_auth(api_key)
+            .header("HTTP-Referer", "https://nexonictechnologies.com")
+            .header("X-Title", "Nexonic AI")
+            .json(&payload)
+            .send()
+            .map_err(|e| RouterError::Transport(e.to_string()))?;
+        let status = resp.status().as_u16();
+        let json_part = resp
+            .text()
+            .map_err(|e| RouterError::InvalidResponse(e.to_string()))?;
 
         if status == 429 {
             return Err(RouterError::RateLimited {
@@ -498,7 +488,7 @@ impl ChatTransport for OpenRouterHttpTransport {
             )));
         }
 
-        parse_completion_response(json_part).map_err(|e| match e {
+        parse_completion_response(&json_part).map_err(|e| match e {
             RouterError::RateLimited { message, .. } => RouterError::RateLimited {
                 model: model_id.to_string(),
                 message,

@@ -232,14 +232,9 @@ pub async fn listen_status(app: AppHandle) -> ListenStatus {
                 "Install PipeWire / PulseAudio / ALSA tools for Linux microphone capture.",
             );
         }
-        ListenStatus {
-            available: true,
-            reason: None,
-            speech: "bridge".into(),
-            microphone: "authorized".into(),
-            locales: default_bridge_locales(),
-            preferred: vec!["en-US".into(), "ur-PK".into()],
-        }
+        unavailable(
+            "Linux microphone capture is detected, but offline speech-to-text requires a local STT backend (currently macOS/Android/Windows Web Speech).",
+        )
     }
     #[cfg(not(target_os = "linux"))]
     {

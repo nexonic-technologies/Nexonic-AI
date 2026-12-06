@@ -109,8 +109,10 @@ export function ConnectorsCard() {
   const disconnect = async (c: ConnectorConfig) => {
     setErr(null);
     if (inDesktop()) {
-      const next = await ipc.connectorsDisconnect(c.id);
-      if (next) setSt(next);
+      try {
+        const next = await ipc.connectorsDisconnect(c.id);
+        if (next) setSt(next);
+      } catch (e) { setErr(String(e)); }
     } else {
       setSt((cur) => ({
         ...cur,

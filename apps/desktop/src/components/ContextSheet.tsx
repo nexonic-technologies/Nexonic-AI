@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Icon, type IconName } from "./Icon";
 import type { FoundFile } from "../lib/ipc";
 import { ai } from "../lib/assistant";
-import { trapDialogTabKey } from "../lib/a11y";
+import { trapDialogTabKey, useDialogFocusTrap } from "../lib/a11y";
 
 /** Something the user is about to hand to Nexo. */
 export interface PendingContext {
@@ -48,12 +48,14 @@ export function ContextSheet({
   const [text, setText] = useState(ctx.text);
   const canSee = !!ctx.preview && !!pictures;
   const [withPicture, setWithPicture] = useState(canSee);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(true, dialogRef);
   const sendPicture = canSee && withPicture;
   const fallbackQ = ctx.ask ?? "What do you make of this? Help me with it.";
   const ask = () => { if (text.trim() || sendPicture) onAsk(q.trim() || fallbackQ, text, sendPicture ? ctx.preview : undefined); };
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="about-dialog intel-dialog screen-dialog" role="dialog" aria-modal="true" aria-label={ctx.title} onClick={(e) => e.stopPropagation()}
+      <div ref={dialogRef} className="about-dialog intel-dialog screen-dialog" role="dialog" aria-modal="true" aria-label={ctx.title} onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => { trapDialogTabKey(e.nativeEvent, e.currentTarget); if (e.key === "Escape") onClose(); }}>
         <header>
           <Icon name={ctx.icon} size={22} />
@@ -122,9 +124,11 @@ export function SearchSheet({
       setBusy(false);
     }
   };
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(true, dialogRef);
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="about-dialog intel-dialog search-dialog" role="dialog" aria-modal="true" aria-label="Search your files" onClick={(e) => e.stopPropagation()}
+      <div ref={dialogRef} className="about-dialog intel-dialog search-dialog" role="dialog" aria-modal="true" aria-label="Search your files" onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => { trapDialogTabKey(e.nativeEvent, e.currentTarget); if (e.key === "Escape") onClose(); }}>
         <header>
           <Icon name="search" size={22} />
@@ -177,9 +181,11 @@ export function WebsiteSheet({ onRead, onClose }: { onRead: (url: string) => Pro
       setBusy(false);
     }
   };
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(true, dialogRef);
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="about-dialog intel-dialog" role="dialog" aria-modal="true" aria-label="Read a website" onClick={(e) => e.stopPropagation()}
+      <div ref={dialogRef} className="about-dialog intel-dialog" role="dialog" aria-modal="true" aria-label="Read a website" onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => { trapDialogTabKey(e.nativeEvent, e.currentTarget); if (e.key === "Escape") onClose(); }}>
         <header>
           <Icon name="world" size={22} />

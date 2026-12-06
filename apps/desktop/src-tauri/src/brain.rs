@@ -345,9 +345,9 @@ pub(crate) fn status(app: &AppHandle, state: &AppState, brain: &BrainState) -> B
     let supported = true;
     let (loaded, ctx) = brain
         .engine
-        .lock()
+        .try_lock()
         .map(|e| (e.is_some(), e.as_ref().map(|e| e.context_tokens())))
-        .unwrap_or((false, None));
+        .unwrap_or((installed, None));
     let providers: Vec<ProviderView> = PROVIDERS
         .iter()
         .map(|p| {
@@ -1175,14 +1175,14 @@ fn consolidate_blocking(app: &AppHandle) -> Result<usize, String> {
     let Some((domain, batch)) = due else {
         return Ok(0);
     };
+    // Never delay a reply: skip immediately before checking engine status.
+    let Ok(_turn) = brain.busy.try_lock() else {
+        return Ok(0);
+    };
     let st = status(app, &state, &brain);
     if !(st.local.installed && st.local.supported) {
         return Ok(0);
     }
-    // Never delay a reply: skip if one is running.
-    let Ok(_turn) = brain.busy.try_lock() else {
-        return Ok(0);
-    };
     brain.stop.reset();
     let (system, user) = crate::recall::consolidation_request(&batch);
     let messages = vec![
@@ -1200,8 +1200,8 @@ fn consolidate_blocking(app: &AppHandle) -> Result<usize, String> {
     crate::recall::apply_consolidation(&mut m, domain, &batch, &notes)
 }
 
-/// A short request to the brain on this Mac in the background (nothing
-/// leaves the Mac). None when it is not available or a reply is running.
+/// A short request to the brain on this device in the background (nothing
+/// leaves the device). None when it is not available or a reply is running.
 pub(crate) fn local_quiet(
     app: &AppHandle,
     (system, user): (String, String),
@@ -1209,13 +1209,13 @@ pub(crate) fn local_quiet(
 ) -> Result<Option<String>, String> {
     let state = app.state::<AppState>();
     let brain = app.state::<BrainState>();
+    let Ok(_turn) = brain.busy.try_lock() else {
+        return Ok(None);
+    };
     let st = status(app, &state, &brain);
     if !(st.local.installed && st.local.supported) {
         return Ok(None);
     }
-    let Ok(_turn) = brain.busy.try_lock() else {
-        return Ok(None);
-    };
     brain.stop.reset();
     let messages = vec![
         Message::new(Role::System, system),
