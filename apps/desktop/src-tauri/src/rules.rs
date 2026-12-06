@@ -135,6 +135,15 @@ fn classify_action(kind: &str, target: &str) -> ActionCategory {
     ];
     const EXTERNAL_CUES: &[&str] = &["send email", "slack", "teams", "webhook", "post external"];
 
+    let setting_key = target
+        .split(['|', '='])
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if lower_k == "system_setting" && matches!(setting_key.as_str(), "access" | "permissions") {
+        return ActionCategory::HighImpact(HighImpactAction::SecuritySettingChange);
+    }
     if CREDENTIAL_CUES.iter().any(|c| combined.contains(c)) {
         return ActionCategory::HighImpact(HighImpactAction::SecuritySettingChange);
     }

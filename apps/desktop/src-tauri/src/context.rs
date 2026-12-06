@@ -1653,6 +1653,16 @@ pub(crate) fn web_find_sync(raw_url: &str, question: &str) -> Result<ContextText
     Ok(ctx)
 }
 
+/// Largest index `<= i` that is a char boundary of `s` (stable stand-in for
+/// `str::floor_char_boundary`, keeping the 1.80 MSRV).
+pub(crate) fn floor_char_boundary(s: &str, i: usize) -> usize {
+    let mut i = i.min(s.len());
+    while i > 0 && !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
 fn strip_inline_html(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut in_tag = false;
@@ -1684,7 +1694,18 @@ pub(crate) fn web_search_sync(raw_query: &str) -> Result<ContextText, String> {
     resolve_public_host(&parsed)?;
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(18))
-        .redirect(reqwest::redirect::Policy::limited(3))
+        // Only follow redirects that stay on DuckDuckGo (no SSRF via redirect).
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            let on_ddg = attempt
+                .url()
+                .host_str()
+                .is_some_and(|h| h == "duckduckgo.com" || h.ends_with(".duckduckgo.com"));
+            if attempt.previous().len() < 3 && attempt.url().scheme() == "https" && on_ddg {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        }))
         .user_agent("Mozilla/5.0 (NexonicAI) Desktop/0.3")
         .build()
         .map_err(|e| e.to_string())?;
@@ -1703,12 +1724,13 @@ pub(crate) fn web_search_sync(raw_query: &str) -> Result<ContextText, String> {
 
     let mut hits = Vec::new();
     for (pos, _) in html.match_indices("class=\"result__a\"").take(8) {
-        let win_start = pos.saturating_sub(220);
+        // Byte offsets must land on UTF-8 boundaries (non-English results would panic).
+        let win_start = floor_char_boundary(&html, pos.saturating_sub(220));
         let a_start = html[win_start..pos]
             .rfind("<a ")
             .map(|rel| win_start + rel)
             .unwrap_or(pos);
-        let a_end = (pos + 900).min(html.len());
+        let a_end = floor_char_boundary(&html, (pos + 900).min(html.len()));
         let chunk = &html[a_start..a_end];
         let tag_head = chunk.split('>').next().unwrap_or("");
         let link = tag_head

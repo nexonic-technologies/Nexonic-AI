@@ -195,22 +195,33 @@ pub fn extract_direct_lesson(raw: &str) -> Option<String> {
         return None;
     }
     let lower = clean.to_ascii_lowercase();
-    let is_lesson_cue = [
+    // Questions are not instructions ("do you always ...?").
+    if lower.trim_end().ends_with('?') {
+        return None;
+    }
+    // A cue only counts at the start of a sentence, so "I never got the email"
+    // or "it always crashes" are not stored as lessons about the user.
+    const CUES: [&str; 15] = [
         "i prefer ",
         "always ",
         "from now on",
-        "please always",
-        "don't ever",
+        "please always ",
+        "please never ",
+        "don't ever ",
+        "do not ever ",
         "never ",
         "call me ",
-        "my email is",
-        "my name is",
+        "my email is ",
+        "my name is ",
         "remember that ",
         "i usually ",
-        "my timezone is",
-    ]
-    .iter()
-    .any(|cue| lower.contains(cue));
+        "my timezone is ",
+        "my time zone is ",
+    ];
+    let is_lesson_cue = lower
+        .split(['.', '!', ';', '\n'])
+        .map(|sentence| sentence.trim_start_matches(|c: char| !c.is_alphanumeric()))
+        .any(|sentence| CUES.iter().any(|cue| sentence.starts_with(cue)));
     if !is_lesson_cue {
         return None;
     }
@@ -890,6 +901,21 @@ NONE";
         assert!(lesson.is_some());
         assert!(lesson.unwrap().contains("The user indicated:"));
         assert_eq!(extract_direct_lesson("hi"), None);
+        // Everyday sentences that merely contain a cue word are not lessons.
+        assert_eq!(
+            extract_direct_lesson("I never got the email you mentioned"),
+            None
+        );
+        assert_eq!(
+            extract_direct_lesson("The build always fails on Windows"),
+            None
+        );
+        assert_eq!(
+            extract_direct_lesson("Do you always answer in English?"),
+            None
+        );
+        assert!(extract_direct_lesson("Thanks. From now on reply in Urdu please").is_some());
+        assert!(extract_direct_lesson("My timezone is Asia/Karachi").is_some());
 
         let state = AppState::in_memory_for_tests().unwrap();
         let mut m = state.memory.lock().unwrap();

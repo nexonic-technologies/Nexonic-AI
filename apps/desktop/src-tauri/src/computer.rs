@@ -240,10 +240,14 @@ fn open_with_dirs(
 }
 
 /// Launches a safe whitelisted desktop URI scheme (`mailto:`, `x-apple.systempreferences:`, `ms-settings:`).
+/// Longest external URI we hand to the OS launcher (a 2,000-character email body
+/// percent-encodes to at most 24 KB even for 4-byte characters; Windows command lines allow 32 KB).
+pub(crate) const MAX_EXTERNAL_URI: usize = 28_000;
+
 pub(crate) fn open_external_scheme(uri: &str) -> Result<(), String> {
     let trimmed = uri.trim();
     if trimmed.is_empty()
-        || trimmed.len() > 2048
+        || trimmed.len() > MAX_EXTERNAL_URI
         || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
     {
         return Err("Invalid system URI format.".into());

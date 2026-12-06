@@ -76,6 +76,19 @@ export interface TurnAction {
   steps?: WorkflowStepItem[];
 }
 
+/** Pipe-separated tools (`send email`, `setting`, `web find`): models often copy the
+ * `<placeholder>` brackets or quotes from the prompt into each part, e.g.
+ * `<alex@x.com> | <Hi> | <Body>`. Strip them per part so the address stays valid. */
+const PIPED_TOOLS = new Set<TurnTool["kind"]>(["send_email", "system_setting", "web_find"]);
+
+export function cleanToolTarget(kind: TurnTool["kind"], raw: string): string {
+  const strip = (v: string) => v.trim().replace(/^["'<“]+|["'>”]+$/g, "").trim();
+  if (PIPED_TOOLS.has(kind)) {
+    return raw.split("|").map(strip).join(" | ");
+  }
+  return strip(raw.trim().replace(/\.$/, ""));
+}
+
 /** Splits `<think>...</think>` reasoning, `PLAN:` steps, `TOOL:` calls, and `ACTION:` lines off a reply.
  *  Ensures raw tags and directives stay out of visible reply prose and TTS speech. */
 export function splitReply(
@@ -149,14 +162,14 @@ export function splitReply(
                           ? { kind: "camera_detect" as const, target: "live frame" }
                           : /^TOOL:\s*send\s+email\s+(.+)$/i.exec(l)
                             ? { kind: "send_email" as const, target: l.replace(/^TOOL:\s*send\s+email\s+/i, "") }
-                            : /^TOOL:\s*setting\s+(.+)$/i.exec(l)
-                              ? { kind: "system_setting" as const, target: l.replace(/^TOOL:\s*setting\s+/i, "") }
+                            : /^TOOL:\s*(?:system\s+)?settings?\s+(.+)$/i.exec(l)
+                              ? { kind: "system_setting" as const, target: l.replace(/^TOOL:\s*(?:system\s+)?settings?\s+/i, "") }
                               : null;
     if (tl) {
       if (done && !tool) {
         tool = {
           kind: tl.kind,
-          target: tl.target.trim().replace(/^["'<“]|["'>.”]$/g, ""),
+          target: cleanToolTarget(tl.kind, tl.target),
           state: "ask",
         };
       }

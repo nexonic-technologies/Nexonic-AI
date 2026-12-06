@@ -205,11 +205,35 @@ fn validate_email_recipient(raw: &str) -> Result<String, String> {
     let Some((local, dom)) = to.split_once('@') else {
         return Err("Email recipient must contain '@' and a domain.".into());
     };
-    if local.is_empty() || dom.is_empty() || !dom.contains('.') {
-        return Err("Enter a complete email recipient domain (e.g. alex@example.com).".into());
+    // One plain address only: characters such as `?`, `&`, `,` or `;` would let a
+    // crafted target add hidden recipients (`?bcc=`) or headers to the mailto link.
+    let local_ok = !local.is_empty()
+        && local.len() <= 64
+        && !local.starts_with('.')
+        && !local.ends_with('.')
+        && !local.contains("..")
+        && local
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '%' | '+' | '-' | '\''));
+    let labels: Vec<&str> = dom.split('.').collect();
+    let dom_ok = labels.len() >= 2
+        && labels.iter().all(|l| {
+            !l.is_empty()
+                && l.len() <= 63
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+                && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        })
+        && labels.last().is_some_and(|tld| tld.len() >= 2);
+    if !local_ok || !dom_ok {
+        return Err("Enter one complete email address (e.g. alex@example.com).".into());
     }
     Ok(to.to_string())
 }
+
+/// Body cap for `send_email`; percent-encoding can triple the size, so the
+/// mailto link stays inside `MAX_EXTERNAL_URI` (see `computer.rs`).
+const MAX_EMAIL_BODY_CHARS: usize = 2000;
 
 pub fn parse_email_spec(target: &str) -> Result<(String, String, String), String> {
     let mut parts = target.splitn(3, '|');
@@ -228,7 +252,7 @@ pub fn parse_email_spec(target: &str) -> Result<(String, String, String), String
         .unwrap_or("")
         .trim()
         .chars()
-        .take(2000)
+        .take(MAX_EMAIL_BODY_CHARS)
         .collect::<String>();
     Ok((
         to,
@@ -326,10 +350,14 @@ fn apply_os_setting(key: &str, value: &str) -> Result<String, String> {
                 } else {
                     "prefer-light"
                 };
-                let _ = std::process::Command::new("gsettings")
+                let ok = std::process::Command::new("gsettings")
                     .args(["set", "org.gnome.desktop.interface", "color-scheme", scheme])
-                    .status();
-                Ok(format!("Requested desktop color-scheme {scheme}."))
+                    .status()
+                    .is_ok_and(|st| st.success());
+                if !ok {
+                    return Err("Could not change the desktop color scheme (gsettings is unavailable).".into());
+                }
+                Ok(format!("Desktop color scheme set to {scheme}."))
             }
         }
         "volume" | "sound" => {
@@ -369,7 +397,13 @@ fn apply_os_setting(key: &str, value: &str) -> Result<String, String> {
                     }
                 };
                 let parts: Vec<&str> = arg.split_whitespace().collect();
-                let _ = std::process::Command::new("pactl").args(parts).status();
+                let ok = std::process::Command::new("pactl")
+                    .args(parts)
+                    .status()
+                    .is_ok_and(|st| st.success());
+                if !ok {
+                    return Err("Could not change the volume (PulseAudio/PipeWire `pactl` is unavailable).".into());
+                }
                 Ok(format!("System audio updated ({val_lower})."))
             }
             #[cfg(all(not(target_os = "macos"), not(target_os = "linux")))]
@@ -642,7 +676,13 @@ pub async fn tool_run(
                     format!("Updated Nexonic AI motion level to {clean}.")
                 }
                 "access" | "permissions" => {
-                    let clean = val.to_ascii_lowercase();
+                    let clean = val.trim().to_ascii_lowercase().replace([' ', '-'], "_");
+                    // The assistant may only lower its own access. Granting more
+                    // (Full RW / Read-Only) stays a human action in the header pill or
+                    // Privacy & Permissions, so a tool call can never escalate itself.
+                    if !matches!(clean.as_str(), "off" | "revoke_all") {
+                        return Err("For safety, Nexo can only turn access Off. Use the Full RW / Read-Only buttons in the header to grant more access.".into());
+                    }
                     {
                         let mut p = state.permissions.lock().map_err(|e| e.to_string())?;
                         crate::apply_permission_profile(&mut p, &clean)?;
@@ -952,6 +992,20 @@ mod tests {
         assert_eq!(subj, "Project Update");
         assert!(body.contains("All tests passed."));
         assert!(parse_email_spec("bad email address | hi | body").is_err());
+        // Hidden recipients / headers can't be smuggled into the mailto link.
+        assert!(parse_email_spec("ali@example.com?bcc=x@evil.com | hi | body").is_err());
+        assert!(parse_email_spec("a@example.com,b@example.com | hi | body").is_err());
+        assert!(parse_email_spec("ali@localhost | hi | body").is_err());
+        assert!(parse_email_spec("first.last+tag@sub.example.co.uk | hi | body").is_ok());
+        // Long bodies still fit the launcher limit once encoded.
+        let long = format!("ali@example.com | s | {}", "😀".repeat(5000));
+        let (to, subject, body) = parse_email_spec(&long).unwrap();
+        let link = format!(
+            "mailto:{to}?subject={}&body={}",
+            crate::context::encode_uri_component(&subject),
+            crate::context::encode_uri_component(&body)
+        );
+        assert!(link.len() <= crate::computer::MAX_EXTERNAL_URI);
 
         assert_eq!(
             parse_setting_spec("theme | light").unwrap(),
