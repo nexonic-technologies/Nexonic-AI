@@ -71,6 +71,23 @@ button:disabled { cursor: default; }
   color: var(--core); background: rgb(var(--core-rgb) / 0.08); border: 1px solid rgb(var(--core-rgb) / 0.25);
   white-space: nowrap;
 }
+.access-bar {
+  display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px;
+  border: 1px solid var(--line); background: rgb(255 255 255 / 0.04); flex: none;
+}
+[data-theme="light"] .access-bar { background: var(--surface); box-shadow: 0 2px 6px -2px rgb(15 23 42 / 0.06); }
+.access-pill {
+  height: 28px; padding: 0 10px; border-radius: 999px; border: none; background: transparent;
+  color: var(--text-muted); font: 500 11.5px/1 var(--font-sans); white-space: nowrap; cursor: pointer;
+  transition: background .16s ease, color .16s ease;
+}
+.access-pill:hover:not(:disabled) { color: var(--text); }
+.access-pill:disabled { opacity: 0.45; cursor: not-allowed; }
+.access-pill.on.rw { background: rgb(var(--core-rgb) / 0.22); color: var(--core); font-weight: 600; }
+.access-pill.on.ro { background: rgb(56 189 248 / 0.2); color: #38bdf8; font-weight: 600; }
+[data-theme="light"] .access-pill.on.ro { color: #0284c7; background: rgb(2 132 199 / 0.14); }
+.access-pill.on.off { background: rgb(148 163 184 / 0.18); color: var(--text); font-weight: 600; }
+@media (max-width: 1120px) { .access-bar { display: none; } }
 .icon-btn { position: relative; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; color: var(--text); }
 .icon-btn.plain:hover { background: rgb(148 163 184 / 0.10); }
 .upd-dot { position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--core-glow); box-shadow: 0 0 8px var(--core-glow); }

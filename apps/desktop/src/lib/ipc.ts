@@ -747,11 +747,85 @@ export interface AutoReviewVerdict {
   reason: string;
 }
 
+export type AccessProfile = "read_write" | "read_only" | "off" | "custom";
+
+export const ALL_CAPABILITIES: Capability[] = [
+  "Camera",
+  "Microphone",
+  "Screen",
+  "Applications",
+  "WebsiteContext",
+  "FilesAndFolders",
+  "ComputerAutomation",
+  "BackgroundReasoning",
+  "ProactiveVoice",
+  "AutomaticMemoryLearning",
+  "AutomaticSkillAcquisition",
+  "CloudContextSharing",
+  "RawRecordingRetention",
+];
+
+export const READ_ONLY_CAPABILITIES: Capability[] = [
+  "Camera",
+  "Microphone",
+  "Screen",
+  "Applications",
+  "WebsiteContext",
+  "FilesAndFolders",
+  "BackgroundReasoning",
+];
+
+export function createPreviewPerms(profile: "read_write" | "read_only" | "off"): PermissionsView {
+  return {
+    stopped: false,
+    items: ALL_CAPABILITIES.map((capability) => ({
+      capability,
+      granted:
+        profile === "read_write"
+          ? true
+          : profile === "read_only"
+            ? READ_ONLY_CAPABILITIES.includes(capability)
+            : false,
+    })),
+  };
+}
+
+export function applyPreviewCapability(
+  perms: PermissionsView | null,
+  capability: Capability,
+  granted: boolean,
+): PermissionsView {
+  const base = perms ?? createPreviewPerms("off");
+  return {
+    stopped: base.stopped,
+    items: ALL_CAPABILITIES.map((c) => {
+      if (c === capability) return { capability: c, granted };
+      const existing = base.items.find((i) => i.capability === c);
+      return { capability: c, granted: existing?.granted ?? false };
+    }),
+  };
+}
+
+export function detectAccessProfile(perms: PermissionsView | null): AccessProfile {
+  if (!perms || perms.stopped) return "off";
+  const map = new Map(perms.items.map((i) => [i.capability, i.granted]));
+  const allGranted = ALL_CAPABILITIES.every((c) => map.get(c) === true);
+  if (allGranted) return "read_write";
+  const noneGranted = ALL_CAPABILITIES.every((c) => map.get(c) !== true);
+  if (noneGranted) return "off";
+  const readOnlyExact =
+    READ_ONLY_CAPABILITIES.every((c) => map.get(c) === true) &&
+    ALL_CAPABILITIES.filter((c) => !READ_ONLY_CAPABILITIES.includes(c)).every((c) => map.get(c) !== true);
+  return readOnlyExact ? "read_only" : "custom";
+}
+
 export const ipc = {
   systemInfo: () => call<SystemInfo>("system_info"),
   permissions: () => call<PermissionsView>("permissions"),
   setPermission: (capability: Capability, granted: boolean) =>
     call<PermissionsView>("set_permission", { capability, granted }),
+  setPermissionProfile: (profile: "read_write" | "read_only" | "off") =>
+    call<PermissionsView>("set_permission_profile", { profile }),
   emergencyStop: () => call<PermissionsView>("emergency_stop"),
   resume: () => call<PermissionsView>("resume"),
   memorySummary: () => call<MemorySummary>("memory_summary"),

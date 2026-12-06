@@ -1,5 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {
+  ALL_CAPABILITIES,
+  READ_ONLY_CAPABILITIES,
+  applyPreviewCapability,
+  createPreviewPerms,
+  detectAccessProfile,
+} from "../src/lib/ipc.ts";
 import { splitReply } from "../src/lib/conversation.ts";
 import {
   analyzeFacialExpression,
@@ -129,4 +136,26 @@ test("estimateForegroundPresenceRatio, classifyDeviceAcceleration, mergeCameraDe
   assert.equal(merged.length, 2);
   assert.equal(splitReply("Inspecting.\nTOOL: see screen", true).tool?.kind, "see_screen");
   assert.equal(splitReply("Inspecting.\nTOOL: screen ui", true).tool?.kind, "screen_ui");
+});
+
+test("one-click permission profiles switch between read_write, read_only, custom, and off", () => {
+  const rw = createPreviewPerms("read_write");
+  assert.equal(detectAccessProfile(rw), "read_write");
+  assert.equal(rw.items.length, ALL_CAPABILITIES.length);
+  assert.ok(rw.items.every((i) => i.granted));
+
+  const ro = createPreviewPerms("read_only");
+  assert.equal(detectAccessProfile(ro), "read_only");
+  assert.equal(
+    ro.items.filter((i) => i.granted).length,
+    READ_ONLY_CAPABILITIES.length,
+  );
+  assert.equal(ro.items.find((i) => i.capability === "ComputerAutomation")?.granted, false);
+
+  const custom = applyPreviewCapability(ro, "ComputerAutomation", true);
+  assert.equal(detectAccessProfile(custom), "custom");
+
+  const off = createPreviewPerms("off");
+  assert.equal(detectAccessProfile(off), "off");
+  assert.ok(off.items.every((i) => !i.granted));
 });

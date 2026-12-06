@@ -259,6 +259,65 @@ fn set_permission(
     Ok(view(&p))
 }
 
+pub const READ_ONLY_CAPABILITIES: [Capability; 7] = [
+    Capability::Camera,
+    Capability::Microphone,
+    Capability::Screen,
+    Capability::Applications,
+    Capability::WebsiteContext,
+    Capability::FilesAndFolders,
+    Capability::BackgroundReasoning,
+];
+
+pub fn apply_permission_profile(p: &mut Permissions, profile: &str) -> Result<(), String> {
+    let mode = profile.trim().to_ascii_lowercase();
+    if mode != "off" && p.is_stopped() {
+        return Err("Emergency stop is on. Resume in Privacy & Permissions first.".into());
+    }
+    match mode.as_str() {
+        "read_write" | "full" | "full_rw" => {
+            for cap in Capability::ALL {
+                p.grant(&Actor::User, cap, Scope::Any)
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        "read_only" | "full_ro" => {
+            for cap in Capability::ALL {
+                if READ_ONLY_CAPABILITIES.contains(&cap) {
+                    p.grant(&Actor::User, cap, Scope::Any)
+                        .map_err(|e| e.to_string())?;
+                } else {
+                    p.revoke(&Actor::User, cap).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        "off" | "revoke_all" => {
+            for cap in Capability::ALL {
+                p.revoke(&Actor::User, cap).map_err(|e| e.to_string())?;
+            }
+        }
+        _ => {
+            return Err("Unsupported access profile (choose read_write, read_only, or off).".into())
+        }
+    }
+    Ok(())
+}
+
+/// Grants or revokes all capabilities in one click (`read_write`, `read_only`, `off`).
+#[tauri::command]
+fn set_permission_profile(
+    state: State<'_, AppState>,
+    listen: State<'_, listen::ListenState>,
+    profile: String,
+) -> Result<PermissionsView, String> {
+    let mut p = state.permissions.lock().map_err(|e| e.to_string())?;
+    apply_permission_profile(&mut p, &profile)?;
+    if !p.is_granted(Capability::Microphone) {
+        listen.cancel();
+    }
+    Ok(view(&p))
+}
+
 #[tauri::command]
 fn emergency_stop(
     state: State<'_, AppState>,
@@ -903,6 +962,7 @@ pub fn run() {
             system_info,
             permissions,
             set_permission,
+            set_permission_profile,
             emergency_stop,
             resume,
             memory_summary,
@@ -1273,5 +1333,26 @@ mod tests {
             Some("google/gemma-3-27b-it:free")
         );
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn permission_profiles_apply_read_write_read_only_and_off() {
+        let mut p = Permissions::new();
+        apply_permission_profile(&mut p, "read_only").unwrap();
+        assert!(p.is_granted(Capability::Camera));
+        assert!(p.is_granted(Capability::Screen));
+        assert!(p.is_granted(Capability::FilesAndFolders));
+        assert!(!p.is_granted(Capability::ComputerAutomation));
+        assert!(!p.is_granted(Capability::AutomaticMemoryLearning));
+
+        apply_permission_profile(&mut p, "read_write").unwrap();
+        for cap in Capability::ALL {
+            assert!(p.is_granted(cap), "{cap:?} should be granted in read_write");
+        }
+
+        apply_permission_profile(&mut p, "off").unwrap();
+        for cap in Capability::ALL {
+            assert!(!p.is_granted(cap), "{cap:?} should be revoked in off");
+        }
     }
 }

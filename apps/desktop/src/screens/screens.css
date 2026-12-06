@@ -317,6 +317,35 @@ kbd { min-width: 30px; height: 28px; padding: 0 8px; display: inline-grid; place
 @media (max-width: 720px) { .trigger-list li { grid-template-columns: auto 1fr auto; } }
 [data-theme="light"] .trace-box { background: var(--surface); }
 
+/* One-click Full Read-Write / Full Read-Only / Off Access Bar */
+.access-preset-card {
+  display: grid; gap: 10px; padding: 14px 16px; border-radius: 14px; margin-bottom: 14px;
+  border: 1px solid var(--line); background: var(--surface-card);
+}
+[data-theme="light"] .access-preset-card { box-shadow: 0 4px 14px -4px rgb(15 23 42 / 0.06); }
+.access-preset-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.access-preset-head > div { display: grid; gap: 2px; }
+.access-preset-head b { font: 600 14px/1.3 var(--font-sans); color: var(--text); }
+.access-preset-head small { font: 400 12px/1.4 var(--font-sans); color: var(--text-muted); }
+.access-preset-btns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.access-opt {
+  display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 11px; text-align: left;
+  border: 1px solid var(--line); background: rgb(0 0 0 / 0.14); color: var(--text-muted); cursor: pointer;
+  transition: border-color .16s ease, background .16s ease, color .16s ease;
+}
+[data-theme="light"] .access-opt { background: var(--bg); }
+.access-opt:hover:not(:disabled) { border-color: var(--line-strong); color: var(--text); }
+.access-opt:disabled { opacity: 0.48; cursor: not-allowed; }
+.access-opt svg { flex: none; margin-top: 2px; }
+.access-opt span { display: grid; gap: 2px; min-width: 0; }
+.access-opt span b { font: 600 12.5px/1.3 var(--font-sans); color: var(--text); }
+.access-opt span small { font: 400 11.5px/1.35 var(--font-sans); color: var(--text-muted); }
+.access-opt.on.rw { border-color: rgb(var(--core-rgb) / 0.7); background: rgb(var(--core-rgb) / 0.14); color: var(--core); }
+.access-opt.on.ro { border-color: rgb(2 132 199 / 0.65); background: rgb(2 132 199 / 0.12); color: #38bdf8; }
+[data-theme="light"] .access-opt.on.ro { color: #0284c7; }
+.access-opt.on.off { border-color: var(--line-strong); background: rgb(148 163 184 / 0.12); color: var(--text); }
+@media (max-width: 860px) { .access-preset-btns { grid-template-columns: minmax(0, 1fr); } }
+
 /* Perception Lab: Motion Detection, Camera Detection & Structured Screen Reader */
 .perception-grid { display: grid; gap: 12px; margin-top: 14px; }
 .perception-card { display: grid; gap: 10px; }
