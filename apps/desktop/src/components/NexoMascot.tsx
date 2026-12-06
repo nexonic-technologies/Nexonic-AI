@@ -1,5 +1,5 @@
 /** Persistent Interactive 3D Nexo Desktop Mascot (M69+).
- *  Renders the glossy 3D Three.js Nexo robot matching nexonictechnologies.com,
+ *  Renders Nexo as a living 3D glass orb (NexoOrb3D),
  *  supports free dragging & throwing anywhere on screen, rich right-click context menu,
  *  full brain/voice/Custom Rules drawer, optional local camera gaze, and fun mini-activities. */
 
@@ -8,7 +8,7 @@ import { Icon } from "./Icon";
 import { ActionChip } from "./ActionChip";
 import { ToolBatch } from "./ToolChip";
 import { useAgentChain } from "../lib/useAgentChain";
-import { NexoRobot3D } from "./NexoRobot3D";
+import { NexoOrb3D } from "./NexoOrb3D";
 import { ai } from "../lib/assistant";
 import { useConversation, type TurnAction, type TurnTool } from "../lib/conversation";
 import { inDesktop, ipc, type BrainStatus, type MascotPrefs, type PermissionsView } from "../lib/ipc";
@@ -504,7 +504,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
       setActivity("ride");
       playTone(420, prefs.soundFx);
       flashFace("wink", 2600);
-      setSay({ kind: "Jetpack", text: "Thrusters engaged — flying across your workspace!" });
+      setSay({ kind: "Float", text: "Floating across your workspace!" });
       actTimer.current = window.setTimeout(() => setActivity("idle"), 2800);
     } else {
       const tip = MASCOT_TIPS[tipIdx.current % MASCOT_TIPS.length]!;
@@ -753,7 +753,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
                 ),
               )}
             </div>
-            <NexoRobot3D
+            <NexoOrb3D
               face={face}
               activity={activity}
               gaze={gaze}
@@ -774,7 +774,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
             <button type="button" className="nexo-dock-btn" onClick={() => runActivity("cookie")}>Cookie</button>
             <button type="button" className="nexo-dock-btn" onClick={() => runActivity("bubbles")}>Bubbles</button>
             <button type="button" className={`nexo-dock-btn ${activity === "ride" ? "on" : ""}`} onClick={() => runActivity(activity === "ride" ? "dance" : "ride")}>
-              {activity === "ride" ? "Dance" : "Jetpack"}
+              {activity === "ride" ? "Dance" : "Float"}
             </button>
             <button type="button" className="nexo-dock-btn" title="Tip or joke" aria-label="Tell a tip or joke" onClick={() => runActivity("tip")}>
               <Icon name="spark" size={12} />
@@ -826,7 +826,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
             <span>Blow soap bubbles</span><small>Fun</small>
           </button>
           <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => runActivity("ride")}>
-            <span>Jetpack thruster ride</span><small>3D</small>
+            <span>Float across the screen</span><small>3D</small>
           </button>
           <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => runActivity("dance")}>
             <span>Dance groove</span><small>3D</small>
