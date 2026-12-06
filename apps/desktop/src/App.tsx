@@ -8,7 +8,30 @@ import { ContextDialogs, ContextTrigger, useContextCapture } from "./components/
 import { ActionChip } from "./components/ActionChip";
 import { useRoutineEvents, useRoutines, type Routine } from "./lib/routines";
 import { CountUp, RollText, SplitText, useCycle } from "./components/MotionText";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type Personalization, type ProactiveAdvice, type VoiceStatus, type BrainStatus, type Capability, type CompletionResult, type MemorySummary, type MemoryView, type PermissionsView, type ProviderStatus, type SystemInfo, type UpdateStatus, type UpdateOffer, type ModelProgress } from "./lib/ipc";
+import {
+  applyPreviewCapability,
+  capabilityLabel,
+  createPreviewPerms,
+  detectAccessProfile,
+  formatBytes,
+  inDesktop,
+  ipc,
+  type AccessProfile,
+  type BrainStatus,
+  type Capability,
+  type CompletionResult,
+  type MemorySummary,
+  type MemoryView,
+  type ModelProgress,
+  type PermissionsView,
+  type Personalization,
+  type ProactiveAdvice,
+  type ProviderStatus,
+  type SystemInfo,
+  type UpdateOffer,
+  type UpdateStatus,
+  type VoiceStatus,
+} from "./lib/ipc";
 import { contextBrainSummary, type ContextKind, type ContextMenuChoice, type ContextNotice } from "./lib/contextTools";
 import { useConversation, type Turn, type TurnAction, type TurnTool } from "./lib/conversation";
 import { usePersisted, useReducedMotion } from "./lib/store";
@@ -733,11 +756,33 @@ export function App() {
     });
   };
   const home = () => setSection("presence");
+  const accessProfile = useMemo(() => detectAccessProfile(perms), [perms]);
+  const setCapability = useCallback((cap: Capability, on: boolean) => {
+    if (inDesktop()) {
+      void ipc.setPermission(cap, on).then((p) => { if (p) setPerms(p); });
+    } else {
+      setPerms((cur) => applyPreviewCapability(cur, cap, on));
+    }
+  }, []);
+  const applyAccessProfile = useCallback((next: "read_write" | "read_only" | "off") => {
+    const label = next === "read_write" ? "Full Read & Write access" : next === "read_only" ? "Full Read-Only access" : "All access off";
+    if (inDesktop()) {
+      void ipc.setPermissionProfile(next)
+        .then((p) => { if (p) setPerms(p); log("shield", label); })
+        .catch((e) => setNotice({ text: String(e) }));
+    } else {
+      setPerms(createPreviewPerms(next));
+      log("shield", label);
+    }
+  }, []);
   const screenCtx: ScreenCtx = {
     go,
     sys,
     perms,
     setPerms: (p) => { setPerms(p); if (p) log("shield", p.stopped ? "Emergency stop" : "Permissions changed"); },
+    accessProfile,
+    applyProfile: applyAccessProfile,
+    setCapability,
     brain,
     brainName: activeBrain.name,
     memoryInfo,
@@ -795,6 +840,9 @@ export function App() {
         userName={profile.userName}
         sys={sys}
         activityCount={activity.length}
+        accessProfile={accessProfile}
+        stopped={Boolean(perms?.stopped)}
+        onAccessProfile={applyAccessProfile}
         onSearch={() => setPalette(true)}
         onAbout={() => setAboutOpen(true)}
         onMascot={() => {
@@ -1197,6 +1245,9 @@ function Header({
   userName,
   sys,
   activityCount,
+  accessProfile,
+  stopped,
+  onAccessProfile,
   onSearch,
   onAbout,
   onMascot,
@@ -1214,6 +1265,9 @@ function Header({
   userName: string;
   sys: SystemInfo | null;
   activityCount: number;
+  accessProfile: AccessProfile;
+  stopped: boolean;
+  onAccessProfile: (profile: "read_write" | "read_only" | "off") => void;
   onSearch: () => void;
   onAbout: () => void;
   onMascot: () => void;
@@ -1239,6 +1293,37 @@ function Header({
         <p>{["Autonomous Intelligence", "Encrypted Local Memory", "Built Around You"].map((w, i) => (
           <span key={w} className={`tag-word${i === 2 ? " tag-ext" : ""}`} style={{ animationDelay: `${520 + i * 140}ms` }}>{i > 0 && <i>·</i>}{w}</span>
         ))}</p>
+      </div>
+      <div className="access-bar" role="group" aria-label="One-click access permission mode">
+        <button
+          type="button"
+          className={`access-pill ${accessProfile === "read_write" ? "on rw" : ""}`}
+          disabled={stopped}
+          aria-pressed={accessProfile === "read_write"}
+          onClick={() => onAccessProfile("read_write")}
+          title="Full Read & Write access to everything"
+        >
+          Full Read/Write
+        </button>
+        <button
+          type="button"
+          className={`access-pill ${accessProfile === "read_only" ? "on ro" : ""}`}
+          disabled={stopped}
+          aria-pressed={accessProfile === "read_only"}
+          onClick={() => onAccessProfile("read_only")}
+          title="Full Read-Only perception of everything (no automation/writes)"
+        >
+          Full Read-Only
+        </button>
+        <button
+          type="button"
+          className={`access-pill ${accessProfile === "off" ? "on off" : ""}`}
+          aria-pressed={accessProfile === "off"}
+          onClick={() => onAccessProfile("off")}
+          title="Turn off all permissions"
+        >
+          Off
+        </button>
       </div>
       <button className={`session-btn ${live ? "on" : ""}`} onClick={live ? onStop : onStart}
         aria-label={live ? "Stop Nexonic AI: end this session" : "Start Nexonic AI"}

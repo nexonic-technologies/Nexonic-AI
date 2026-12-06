@@ -7,7 +7,7 @@ import type { PresenceState } from "@nexonic/design-system";
 import type { MotionLevel } from "@nexonic/design-system";
 import { Icon, type IconName } from "../components/Icon";
 import { describeStep } from "../components/ActionChip";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccountProfile, type AuthorityTier, type BackgroundSettings, type CustomRulesState, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MascotPrefs, type MemorySummary, type MemoryView, type PermissionsView, type Personalization, type ProactiveState, type RuleTargetKind, type SkillsState, type SystemInfo, type TimelineCategory, type TriggerKind, type TriggersState, type VoiceStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccessProfile, type AccountProfile, type AuthorityTier, type BackgroundSettings, type CustomRulesState, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MascotPrefs, type MemorySummary, type MemoryView, type PermissionsView, type Personalization, type ProactiveState, type RuleTargetKind, type SkillsState, type SystemInfo, type TimelineCategory, type TriggerKind, type TriggersState, type VoiceStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
 import { DEFAULT_MASCOT_PREFS, loadMascotPrefs, saveMascotPrefs } from "../lib/mascot";
 import { TRIGGER_KIND_LABEL, TRIGGER_PLACEHOLDER, WEB_EMPTY_TRIGGERS, createWebTrigger, filterTimelineEvents, validateWebTriggerInput } from "../lib/activityView";
 import type { Turn } from "../lib/conversation";
@@ -30,6 +30,9 @@ export interface ScreenCtx {
   sys: SystemInfo | null;
   perms: PermissionsView | null;
   setPerms: (p: PermissionsView | null) => void;
+  accessProfile: AccessProfile;
+  applyProfile: (p: "read_write" | "read_only" | "off") => void;
+  setCapability: (c: Capability, on: boolean) => void;
   brain: BrainStatus | null;
   brainName: string;
   memoryInfo: MemorySummary | null;
@@ -126,8 +129,66 @@ const ago = (secs: number) => {
 
 function usePerm(ctx: ScreenCtx) {
   const granted = (c: Capability) => !!ctx.perms && !ctx.perms.stopped && ctx.perms.items.some((i) => i.capability === c && i.granted);
-  const set = (c: Capability, on: boolean) => void ipc.setPermission(c, on).then(ctx.setPerms);
+  const set = (c: Capability, on: boolean) => ctx.setCapability(c, on);
   return { granted, set };
+}
+
+function AccessProfileBar({ ctx }: { ctx: ScreenCtx }) {
+  const stopped = Boolean(ctx.perms?.stopped);
+  const mode = ctx.accessProfile;
+  return (
+    <div className="access-preset-card" role="region" aria-label="One-click access presets">
+      <div className="access-preset-head">
+        <div>
+          <b>Quick Access Control</b>
+          <small>One-click switch to grant Full Read &amp; Write of everything, Full Read-Only of everything, or turn all access off.</small>
+        </div>
+        <Tag kind={mode === "off" ? "off" : "live"}>
+          {stopped ? "Stopped" : mode === "read_write" ? "Full Read & Write" : mode === "read_only" ? "Full Read-Only" : mode === "custom" ? "Custom" : "All Off"}
+        </Tag>
+      </div>
+      <div className="access-preset-btns">
+        <button
+          type="button"
+          className={`access-opt ${mode === "read_write" ? "on rw" : ""}`}
+          disabled={stopped}
+          aria-pressed={mode === "read_write"}
+          onClick={() => ctx.applyProfile("read_write")}
+        >
+          <Icon name="spark" size={15} />
+          <span>
+            <b>Full Read &amp; Write Access</b>
+            <small>Turn ON everything (camera, screen, mic, files, automation &amp; learning)</small>
+          </span>
+        </button>
+        <button
+          type="button"
+          className={`access-opt ${mode === "read_only" ? "on ro" : ""}`}
+          disabled={stopped}
+          aria-pressed={mode === "read_only"}
+          onClick={() => ctx.applyProfile("read_only")}
+        >
+          <Icon name="radar" size={15} />
+          <span>
+            <b>Full Read-Only Access</b>
+            <small>Read everything (camera, screen, mic, files, apps) · keep writing/automation OFF</small>
+          </span>
+        </button>
+        <button
+          type="button"
+          className={`access-opt ${mode === "off" ? "on off" : ""}`}
+          aria-pressed={mode === "off"}
+          onClick={() => ctx.applyProfile("off")}
+        >
+          <Icon name="stop" size={14} />
+          <span>
+            <b>Turn All Off</b>
+            <small>Revoke all access &amp; permissions in one click</small>
+          </span>
+        </button>
+      </div>
+    </div>
+  );
 }
 
 /** Every memory the user can see, for counts and lists (on the Mac; empty in the browser preview). */
@@ -1372,9 +1433,10 @@ const AWARE_ROWS: { cap: Capability; icon: IconName; text: string; action?: "loo
 
 function AwarenessScreen({ ctx }: { ctx: ScreenCtx }) {
   const { granted, set } = usePerm(ctx);
-  const locked = !ctx.perms || ctx.perms.stopped;
+  const locked = Boolean(ctx.perms?.stopped);
   return (
     <Page id="awareness" actions={<StopButton ctx={ctx} />}>
+      <AccessProfileBar ctx={ctx} />
       <div className="aware-rows">
         {AWARE_ROWS.map((r) => (
           <div key={r.cap} className="aware-row">
@@ -1518,7 +1580,7 @@ function CustomRulesCard({ ctx }: { ctx: ScreenCtx }) {
 
 function PrivacyScreen({ ctx }: { ctx: ScreenCtx }) {
   const { granted, set } = usePerm(ctx);
-  const locked = !ctx.perms || ctx.perms.stopped;
+  const locked = Boolean(ctx.perms?.stopped);
   const [hardening, setHardening] = useState<HardeningStatus | null>(null);
   useEffect(() => {
     if (!inDesktop()) return;
@@ -1543,6 +1605,7 @@ function PrivacyScreen({ ctx }: { ctx: ScreenCtx }) {
       ];
   return (
     <Page id="privacy" actions={<StopButton ctx={ctx} />}>
+      <AccessProfileBar ctx={ctx} />
       <div className="page-grid">
         {PRIVACY_GROUPS.map((g) => (
           <Card key={g.title} title={g.title} icon="shield">
