@@ -1027,3 +1027,9 @@ html[data-theme="light"] .stage .modes { margin-bottom: var(--sp-2); }
   .app[data-live="true"] .panels { grid-column: 1; grid-row: 2; }
   .app[data-live="true"] .dock { grid-column: 1; grid-row: 3; }
 }
+
+/* M87 agent loop: tool batches and compact internal steps */
+.tool-batch { display: grid; gap: 6px; margin-top: 4px; }
+.tool-batch > .secondary { justify-self: start; }
+.chat-turn.agent-step { padding: 2px 0; background: none; border: 0; box-shadow: none; }
+.chat-turn.agent-step small { color: var(--text-muted); font-size: 11.5px; display: inline-flex; gap: 6px; align-items: center; }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import type { TurnTool } from "../lib/conversation";
 import { inDesktop, ipc } from "../lib/ipc";
+import { batchAutoContinues, batchSettled } from "../lib/agent";
 
 export const TOOL_LABEL: Record<TurnTool["kind"], string> = {
   read_file: "Read file",
@@ -18,33 +19,19 @@ export const TOOL_LABEL: Record<TurnTool["kind"], string> = {
   system_setting: "Change setting",
 };
 
-const AUTO_CONTINUE_TOOLS = new Set<TurnTool["kind"]>([
-  "read_file",
-  "list_folder",
-  "find_file",
-  "fetch_web",
-  "web_search",
-  "web_find",
-  "calendar",
-  "see_screen",
-  "screen_ui",
-  "camera_detect",
-]);
+/** Tools that change something or reach a person; they always show "Confirm". */
+const CONFIRM_TOOLS = new Set<TurnTool["kind"]>(["send_email", "system_setting"]);
 
+/** One tool Nexo asked for: runs after Auto-review allows it or the user clicks. */
 export function ToolChip({
   tool,
-  busyReply,
   onSettle,
-  onUse,
 }: {
   tool: TurnTool;
-  busyReply: boolean;
   onSettle: (t: TurnTool) => void;
-  onUse: (t: TurnTool) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const autoChecked = useRef(false);
-  const continued = useRef(false);
 
   const run = useCallback(() => {
     if (busy) return;
@@ -53,16 +40,11 @@ export function ToolChip({
       .toolRun(tool.kind, tool.target, true)
       .then((output) => {
         if (!output) throw new Error("Tool execution requires the desktop app.");
-        const settled: TurnTool = { ...tool, state: "done", output };
-        onSettle(settled);
-        if (AUTO_CONTINUE_TOOLS.has(tool.kind) && !continued.current && !busyReply) {
-          continued.current = true;
-          onUse(settled);
-        }
+        onSettle({ ...tool, state: "done", output });
       })
       .catch((e) => onSettle({ ...tool, state: "failed", error: String(e) }))
       .finally(() => setBusy(false));
-  }, [busy, busyReply, onSettle, onUse, tool]);
+  }, [busy, onSettle, tool]);
 
   useEffect(() => {
     if (tool.state !== "ask" || autoChecked.current || !inDesktop()) return;
@@ -85,7 +67,7 @@ export function ToolChip({
           {TOOL_LABEL[tool.kind]}: <b>{tool.target}</b>?
         </span>
         <button type="button" className="primary-btn" disabled={busy} onClick={run}>
-          {busy ? "Running…" : tool.kind === "send_email" || tool.kind === "system_setting" ? "Confirm" : "Run tool"}
+          {busy ? "Running…" : CONFIRM_TOOLS.has(tool.kind) ? "Confirm" : "Run tool"}
         </button>
         <button type="button" className="secondary" disabled={busy} onClick={() => onSettle({ ...tool, state: "declined" })}>
           No
@@ -104,16 +86,62 @@ export function ToolChip({
           {tool.output.content.slice(0, 600)}
           {tool.output.content.length > 600 || tool.output.truncated ? "…" : ""}
         </pre>
-        <button type="button" className="secondary" disabled={busyReply} onClick={() => onUse(tool)}>
-          Continue with result
-        </button>
       </div>
     );
   }
   return (
     <small className={`action-chip settled ${tool.state}`}>
       <Icon name="x" size={11} />
-      {tool.state === "declined" ? "Tool skipped." : tool.error ?? "Tool failed"}
+      {tool.state === "declined" ? (tool.error ?? "Tool skipped.") : tool.error ?? "Tool failed"}
     </small>
+  );
+}
+
+/**
+ * All tools from one reply. Once every tool has settled, read-only batches hand
+ * their results back to Nexo automatically (the agent loop decides whether a step
+ * is left); otherwise "Continue with results" does it on a click.
+ */
+export function ToolBatch({
+  tools,
+  busyReply,
+  onSettle,
+  onContinue,
+}: {
+  tools: TurnTool[];
+  busyReply: boolean;
+  onSettle: (index: number, t: TurnTool) => void;
+  onContinue: (tools: TurnTool[], manual: boolean) => void;
+}) {
+  const continued = useRef(false);
+  const settled = batchSettled(tools);
+  const auto = batchAutoContinues(tools);
+
+  useEffect(() => {
+    if (!settled || continued.current || busyReply || !auto) return;
+    continued.current = true;
+    onContinue(tools, false);
+  }, [auto, busyReply, onContinue, settled, tools]);
+
+  const anyDone = tools.some((t) => t.state === "done");
+  return (
+    <div className="tool-batch" role="group" aria-label={`${tools.length} tool${tools.length === 1 ? "" : "s"}`}>
+      {tools.map((t, i) => (
+        <ToolChip key={`${t.kind}-${i}`} tool={t} onSettle={(next) => onSettle(i, next)} />
+      ))}
+      {settled && anyDone && !auto && !continued.current && (
+        <button
+          type="button"
+          className="secondary"
+          disabled={busyReply}
+          onClick={() => {
+            continued.current = true;
+            onContinue(tools, true);
+          }}
+        >
+          Continue with result{tools.length === 1 ? "" : "s"}
+        </button>
+      )}
+    </div>
   );
 }

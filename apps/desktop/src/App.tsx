@@ -6,7 +6,7 @@ import { NeuralCore, NODE_COLORS } from "./components/NeuralCore";
 import { DataLinks } from "./components/DataLinks";
 import { ContextDialogs, ContextTrigger, useContextCapture } from "./components/ContextDialogs";
 import { ActionChip } from "./components/ActionChip";
-import { ToolChip } from "./components/ToolChip";
+import { ToolBatch } from "./components/ToolChip";
 import { useRoutineEvents, useRoutines, type Routine } from "./lib/routines";
 import { CountUp, RollText, SplitText, useCycle } from "./components/MotionText";
 import {
@@ -35,6 +35,7 @@ import {
 } from "./lib/ipc";
 import { contextBrainSummary, type ContextKind, type ContextMenuChoice, type ContextNotice } from "./lib/contextTools";
 import { useConversation, type Turn, type TurnAction, type TurnTool } from "./lib/conversation";
+import { useAgentChain } from "./lib/useAgentChain";
 import { usePersisted, useReducedMotion } from "./lib/store";
 import { DEFAULT_VOICE_PREFS, useSpeaker, withDefaults, type VoicePrefs } from "./lib/voice";
 import { useListening, type ListenPhase } from "./lib/listen";
@@ -264,6 +265,8 @@ export function App() {
   permsRef.current = perms;
   const granted = (c: Capability, p = perms) => !!p && !p.stopped && p.items.some((i) => i.capability === c && i.granted);
   const convo = useConversation(refreshMemory, speaker.feed);
+  // M87: multi-step agent loop (fresh step budget per user request).
+  const agent = useAgentChain(convo.send);
   const [heard, setHeard] = useState<{ text: string; at: number }>({ text: "", at: 0 });
   const listening = useListening({
     locale: voicePrefs.listenLocale,
@@ -273,7 +276,7 @@ export function App() {
       if (voicePrefs.autoSend && brain?.ready && !convo.busy) {
         setHeard({ text: "", at: performance.now() });
         setSentAt(performance.now());
-        void convo.send(text);
+        void agent.ask(text);
       } else {
         setHeard({ text, at: performance.now() });
       }
@@ -296,7 +299,7 @@ export function App() {
               setNotice(null);
               go("group");
               setSentAt(performance.now());
-              void convo.send(r.text);
+              void agent.ask(r.text);
               void ipc.outcomeRecord("routine", r.text, "done", "approved");
             },
           },
@@ -305,7 +308,7 @@ export function App() {
       }
       log("bell", `Routine: asked ${ai()} "${r.text}"`);
       setSentAt(performance.now());
-      void convo.send(r.text);
+      void agent.ask(r.text);
     } else {
       log("bell", `Reminder: ${r.text}`);
       setNotice({ text: `Reminder: ${r.text}`, action: { label: "Done", run: () => setNotice(null) } });
@@ -389,8 +392,8 @@ export function App() {
       void ipc.outcomeRecord(a.kind, a.target, a.state, a.result ?? "").catch(() => undefined);
     }
   };
-  const settleTool = (id: number, tool: TurnTool) => {
-    convo.settleTool(id, tool);
+  const settleTool = (id: number, index: number, tool: TurnTool) => {
+    convo.settleTool(id, index, tool);
     if (tool.state === "done" && tool.output) {
       log("crosshair", `${tool.output.title} read`);
     }
@@ -398,20 +401,6 @@ export function App() {
       void ipc.outcomeRecord(tool.kind, tool.target, tool.state, tool.output?.title ?? tool.error ?? "").catch(() => undefined);
     }
   };
-  const autoChainCount = useRef(0);
-  const sendToolResult = useCallback((tool: TurnTool) => {
-    if (!tool.output || convo.busy || autoChainCount.current >= 2) return;
-    autoChainCount.current += 1;
-    void convo.send(
-      `Here is the ${tool.output.title} result. Use it to directly answer the user's request (or run any remaining step).`,
-      {
-        label: tool.output.title,
-        text: tool.output.content,
-      },
-    ).finally(() => {
-      window.setTimeout(() => { autoChainCount.current = 0; }, 1200);
-    });
-  }, [convo]);
   const hearing = listening.phase === "listening" || listening.phase === "finishing";
   const micGranted = granted("Microphone");
   const talk = useCallback(async () => {
@@ -692,7 +681,7 @@ export function App() {
     : "idle";
   const coreState = stateOf("Nexo");
   // An action or tool waiting for your approval folds the orb into a cube.
-  const awaitingApproval = convo.turns.some((t) => t.action?.state === "ask" || t.tool?.state === "ask");
+  const awaitingApproval = convo.turns.some((t) => t.action?.state === "ask" || t.tools?.some((x) => x.state === "ask"));
   const orbState: PresenceState = awaitingApproval && coreState !== "speaking" ? "attention" : coreState;
   const activeMode = MODES.find((m) => m.id === mode) ?? MODES[0]!;
   const coreFocus = hoverNode ?? node ?? liveTelemetryFocus;
@@ -714,6 +703,7 @@ export function App() {
   }, [convo.turns.length, live, goLive]);
   const endSession = () => {
     log("stop", "Session ended");
+    agent.halt();
     convo.stop();
     speaker.stop();
     listening.cancel();
@@ -727,12 +717,13 @@ export function App() {
         <CollabPanel
           onAction={settleAction}
           onTool={settleTool}
-          onUseTool={sendToolResult}
+          onUseTool={agent.continueWith}
+          agentNote={agent.note}
           onRunAction={beginAction}
           turns={convo.turns}
           busy={convo.busy || !!speaker.talking}
           ready={!!brain?.ready}
-          onStop={() => { convo.stop(); speaker.stop(); }}
+          onStop={() => { agent.halt(); convo.stop(); speaker.stop(); }}
           onClear={convo.clear}
           onIntel={() => setIntelOpen(true)}
         />
@@ -1051,7 +1042,7 @@ export function App() {
           ready={!!brain?.ready}
           busy={convo.busy}
           onIntel={() => setIntelOpen(true)}
-          onSend={(text) => { speaker.stop(); setSentAt(performance.now()); void convo.send(text); }}
+          onSend={(text) => { speaker.stop(); setSentAt(performance.now()); void agent.ask(text); }}
           heard={heard}
           mic={listening.phase}
           onMic={() => void talk()}
@@ -1116,7 +1107,7 @@ export function App() {
           speaker.stop();
           setHeard({ text: "", at: performance.now() });
           setSentAt(performance.now());
-          void convo.send(question, { label, text, image });
+          void agent.ask(question, { label, text, image });
         }}
       />
       {voiceOpen && (
@@ -1510,6 +1501,7 @@ function CollabPanel({
   onAction,
   onTool,
   onUseTool,
+  agentNote,
   onRunAction,
   turns,
   busy,
@@ -1519,8 +1511,9 @@ function CollabPanel({
   onIntel,
 }: {
   onAction: (id: number, a: TurnAction) => void;
-  onTool: (id: number, t: TurnTool) => void;
-  onUseTool: (t: TurnTool) => void;
+  onTool: (id: number, index: number, t: TurnTool) => void;
+  onUseTool: (tools: TurnTool[], manual: boolean) => void;
+  agentNote: string | null;
   onRunAction: () => (succeeded?: boolean) => void;
   turns: Turn[];
   busy: boolean;
@@ -1556,7 +1549,11 @@ function CollabPanel({
         </div>
       ) : (
         <ul className="chat" aria-live="polite">
-          {turns.map((t) => (
+          {turns.map((t) => t.internal ? (
+            <li key={t.id} className="chat-turn agent-step" aria-label="Agent step">
+              <small className="chat-attach" title={t.context?.text.slice(0, 400)}><Icon name="crosshair" size={11} />{t.context?.label ?? "Tool results"} → {t.text.split(":")[0]}</small>
+            </li>
+          ) : (
             <li key={t.id} className={`chat-turn ${t.who.toLowerCase()}`}>
               <b>{t.who}</b>
               {t.context && <small className="chat-attach" title={t.context.text.slice(0, 400)}><Icon name="crosshair" size={11} />{t.context.label}</small>}
@@ -1578,13 +1575,16 @@ function CollabPanel({
                 </ol>
               )}
               {t.text ? <p>{t.text}{t.streaming && <span className="caret" aria-hidden="true" />}</p> : t.streaming ? <p className="muted">{t.reasoning ? "Drafting answer…" : "Thinking…"}</p> : null}
-              {t.tool && t.who !== "You" && <ToolChip tool={t.tool} busyReply={busy} onSettle={(next) => onTool(t.id, next)} onUse={onUseTool} />}
+              {t.tools && t.tools.length > 0 && t.who !== "You" && (
+                <ToolBatch tools={t.tools} busyReply={busy} onSettle={(i, next) => onTool(t.id, i, next)} onContinue={onUseTool} />
+              )}
               {t.action && t.who !== "You" && <ActionChip who={t.who} action={t.action} onSettle={(a) => onAction(t.id, a)} onRunAction={onRunAction} />}
               {t.error && <p className="chat-error">{t.error}</p>}
               {t.note && !t.streaming && <small className="chat-note" title={t.note}>The chosen brain was unavailable; this one answered instead.</small>}
               {t.brain && !t.streaming && <small>{t.brain}{t.remembered ? ` · remembered ${t.remembered} ${t.remembered === 1 ? "thing" : "things"}` : ""}</small>}
             </li>
           ))}
+          {agentNote && <li className="chat-turn agent-step" role="status"><small>{agentNote}</small></li>}
           <li ref={end} aria-hidden="true" />
         </ul>
       )}
