@@ -4,6 +4,10 @@ import { App } from "./App";
 import { Ambient } from "./Ambient";
 import "./styles/app.css";
 import "./styles/motion.css";
+import "./styles/skin.css";
+
+// M92: glassmorphism skin. Attribute scope lets it outrank lazy screen CSS.
+document.documentElement.dataset.skin = "glass";
 
 const MascotWindow = lazy(() => import("./components/NexoMascot").then((m) => ({ default: m.NexoMascot })));
 
