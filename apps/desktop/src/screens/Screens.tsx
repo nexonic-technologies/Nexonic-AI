@@ -251,25 +251,40 @@ function CollectiveScreen({ ctx }: { ctx: ScreenCtx }) {
   const nodes: { name: string; icon: IconName; state: "live" | "partial" | "planned" | "off"; text: string }[] = [
     { name: "Reasoning", icon: "spark", state: ctx.brain?.ready ? "live" : "off", text: ctx.brain?.ready ? `Thinks with ${ctx.brainName}.` : "No brain chosen yet." },
     { name: "Perception", icon: "camera", state: senses.length ? "live" : "off", text: senses.length ? `Can use: ${senses.map((c) => capabilityLabel[c]).join(", ")} (only when you ask).` : "Every sense is off." },
-    { name: "Memory", icon: "memory", state: ctx.memoryInfo?.encrypted ? "live" : "partial", text: `${ctx.memoryInfo?.userVisible ?? 0} notes, encrypted on this Mac; recall by meaning.` },
+    { name: "Memory", icon: "memory", state: ctx.memoryInfo?.encrypted ? "live" : "partial", text: `${ctx.memoryInfo?.userVisible ?? 0} notes, sealed encrypted on this device; recall by meaning.` },
     { name: "Planning", icon: "target", state: "partial", text: "Today's Focus and scheduled routines guide proactive check-ins when allowed." },
     { name: "Learning", icon: "evolution", state: granted("AutomaticMemoryLearning") || granted("AutomaticSkillAcquisition") ? "live" : "partial", text: "Notes lasting facts, proposes skills & styles, and folds older memories locally." },
     { name: "Action", icon: "play", state: granted("ComputerAutomation") ? "live" : "off", text: granted("ComputerAutomation") ? `Opens apps, websites, files and folders, types text, presses keys and clicks when asked; ${ai()} confirms every step first.` : `Computer automation is off. Turn it on in Computer Control to let ${ai()} act with your confirmation.` },
   ];
+  const nodeTargets: Record<string, Screen> = {
+    Reasoning: "intelligence",
+    Perception: "awareness",
+    Memory: "memory",
+    Planning: "activity",
+    Learning: "evolution",
+    Action: "computer",
+  };
   return (
     <Page id="collective">
       <div className="page-grid">
         <Card title={`How ${ai()} operates`} icon="spark" wide>
           <ol className="steps">
             <li><b>Unified autonomous reasoning.</b> Every message, context snapshot, and routine runs through {ai()} directly.</li>
-            <li><b>Encrypted private &amp; shared memory.</b> Shared facts and {ai()}'s private working notes stay stored cleanly on your Mac.</li>
+            <li><b>Encrypted private &amp; shared memory.</b> Shared facts and {ai()}'s private working notes stay sealed cleanly on this device.</li>
             <li><b>Semantic recall &amp; skills.</b> {ai()} retrieves relevant context by meaning and follows any custom skills you approve.</li>
             <li><b>Confirmed desktop actions.</b> Computer Control workflows pause for your explicit confirmation on every step.</li>
           </ol>
+          <div className="card-foot">
+            <button type="button" className="secondary" onClick={() => ctx.go("intelligence")}>Configure Brain</button>
+            <button type="button" className="secondary" onClick={() => ctx.go("privacy")}>Review Permissions</button>
+          </div>
         </Card>
         {nodes.map((n) => (
           <Card key={n.name} title={n.name} icon={n.icon} meta={<Tag kind={n.state}>{n.state === "live" ? "Active" : n.state === "partial" ? "Partly" : n.state === "planned" ? "Planned" : "Off"}</Tag>}>
             <p className="muted">{n.text}</p>
+            <div className="card-foot">
+              <button type="button" className="secondary" onClick={() => ctx.go(nodeTargets[n.name] ?? "hub")}>Open {n.name}</button>
+            </div>
           </Card>
         ))}
       </div>

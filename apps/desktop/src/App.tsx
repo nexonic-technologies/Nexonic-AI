@@ -745,14 +745,14 @@ export function App() {
     focusPanel: <FocusPanel />,
     voicePage: (
       <Suspense fallback={null}>
-        <VoiceSettings prefs={voicePrefs} onPrefs={setVoicePrefs} listen={listening.status} onRefreshListen={listening.refresh} micGranted={micGranted}
+        <VoiceSettings embedded prefs={voicePrefs} onPrefs={setVoicePrefs} listen={listening.status} onRefreshListen={listening.refresh} micGranted={micGranted}
           onPreview={speaker.preview} status={voiceStatus} onStatus={setVoiceStatus} onClose={home} />
       </Suspense>
     ),
-    intelPage: <IntelligenceModal status={brain} providerInfo={providerInfo} sys={sys} onStatus={setBrain} onProviderStatus={setProviderInfo} onOpenRouter={() => setProvidersOpen(true)} onClose={home} />,
+    intelPage: <IntelligenceModal embedded status={brain} providerInfo={providerInfo} sys={sys} onStatus={setBrain} onProviderStatus={setProviderInfo} onOpenRouter={() => setProvidersOpen(true)} onClose={home} />,
     memoryReview: (
       <Suspense fallback={null}>
-        <MemoryReview onChanged={refreshMemory} onClose={home} />
+        <MemoryReview embedded onChanged={refreshMemory} onClose={home} />
       </Suspense>
     ),
     aboutPage: <AboutModal embedded sys={sys} autoUpdate={autoUpdate} onAutoUpdate={setAutoUpdate} updateInfo={updateInfo} onCheckUpdates={checkUpdates} onClose={home} />,
@@ -1513,6 +1513,7 @@ function IntelligenceModal({
   onProviderStatus,
   onOpenRouter,
   onClose,
+  embedded = false,
 }: {
   status: BrainStatus | null;
   providerInfo: ProviderStatus | null;
@@ -1521,7 +1522,10 @@ function IntelligenceModal({
   onProviderStatus: (s: ProviderStatus) => void;
   onOpenRouter: () => void;
   onClose: () => void;
+  embedded?: boolean;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(!embedded, dialogRef);
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [models, setModels] = useState<Record<string, string>>({});
   const [scope, setScope] = useState<"all" | "local" | "cloud">("all");
@@ -1568,10 +1572,9 @@ function IntelligenceModal({
           : "Installed · loads on the first message (about a second)";
   const summary = describeActiveBrain(status);
   const chain = buildFallbackChain(status);
-  return (
-    <div className="scrim" onClick={onClose}>
-      <div className="about-dialog intel-dialog" role="dialog" aria-modal="true" aria-label="Intelligence" onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => { trapDialogTabKey(e.nativeEvent, e.currentTarget); if (e.key === "Escape") onClose(); }}>
+  const body = (
+    <>
+      {!embedded && (
         <header>
           <Icon name="intelligence" size={22} />
           <div>
@@ -1580,6 +1583,7 @@ function IntelligenceModal({
           </div>
           <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
         </header>
+      )}
 
         <div className={`intel-summary ${summary.ready ? "" : "warn"}`}>
           <div>
@@ -1738,6 +1742,29 @@ function IntelligenceModal({
         </label>
         {error && <p className="chat-error" role="alert">{error}</p>}
         <p className="muted intel-foot">Keys are stored in your system credential vault and sent only to the provider you choose. Cloud replies send your conversation to that provider.</p>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <section className="about-dialog intel-dialog" aria-label="Intelligence">
+        {body}
+      </section>
+    );
+  }
+
+  return (
+    <div className="scrim" onClick={onClose}>
+      <div
+        ref={dialogRef}
+        className="about-dialog intel-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Intelligence"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => { trapDialogTabKey(e.nativeEvent, e.currentTarget); if (e.key === "Escape") onClose(); }}
+      >
+        {body}
       </div>
     </div>
   );
@@ -2091,6 +2118,8 @@ function CommandPalette({
   onVoice: () => void;
 }) {
   const [q, setQ] = useState("");
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(true, dialogRef);
   const items = [
     ...SCREENS.map((n) => ({ key: `s-${n.id}`, label: `Go to ${n.title}`, run: () => onSection(n.id) })),
     ...MODES.map((m) => ({ key: `m-${m.id}`, label: `Switch to ${m.label}`, run: () => onMode(m.id) })),
@@ -2099,7 +2128,7 @@ function CommandPalette({
   ].filter((i) => i.label.toLowerCase().includes(q.toLowerCase()));
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="palette" role="dialog" aria-modal="true" aria-label="Command palette" onClick={(e) => e.stopPropagation()}
+      <div ref={dialogRef} className="palette" role="dialog" aria-modal="true" aria-label="Command palette" onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => { trapDialogTabKey(e.nativeEvent, e.currentTarget); if (e.key === "Escape") onClose(); }}>
         <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a command…" aria-label="Command"
           onKeyDown={(e) => { if (e.key === "Enter" && items[0]) items[0].run(); }} />
@@ -2123,6 +2152,8 @@ function ProvidersModal({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [testReply, setTestReply] = useState<CompletionResult | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(true, dialogRef);
 
   const run = async (fn: () => Promise<ProviderStatus | null>) => {
     setBusy(true);
@@ -2139,7 +2170,7 @@ function ProvidersModal({
 
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="about-dialog providers-dialog" role="dialog" aria-modal="true" aria-label="Intelligence providers and model router" onClick={(e) => e.stopPropagation()}
+      <div ref={dialogRef} className="about-dialog providers-dialog" role="dialog" aria-modal="true" aria-label="Intelligence providers and model router" onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => { trapDialogTabKey(e.nativeEvent, e.currentTarget); if (e.key === "Escape") onClose(); }}>
         <header>
           <Icon name="intelligence" size={22} />

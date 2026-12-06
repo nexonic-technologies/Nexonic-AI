@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { engineVoiceFor, type Agent, type VoiceEngine, type VoicePrefs } from "../lib/voice";
 import { pickLocale } from "../lib/listen";
 import { ipc, type ListenStatus, type LocalVoiceProgress, type VoiceOption, type VoiceStatus } from "../lib/ipc";
 import { ai } from "../lib/assistant";
-import { trapDialogTabKey } from "../lib/a11y";
+import { trapDialogTabKey, useDialogFocusTrap } from "../lib/a11y";
 
 const LOCAL_FALLBACK_VOICES: VoiceOption[] = [
   { id: "M4", label: "Default · young, calm & gentle (M4)" },
@@ -47,6 +47,7 @@ export function VoiceSettings({
   status,
   onStatus,
   onClose,
+  embedded = false,
 }: {
   prefs: VoicePrefs;
   onPrefs: (p: VoicePrefs) => void;
@@ -57,7 +58,10 @@ export function VoiceSettings({
   status: VoiceStatus | null;
   onStatus: (s: VoiceStatus) => void;
   onClose: () => void;
+  embedded?: boolean;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(!embedded, dialogRef);
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [elevenVoices, setElevenVoices] = useState<VoiceOption[]>([]);
@@ -85,10 +89,9 @@ export function VoiceSettings({
   const onDevice = (listen?.locales ?? []).filter((l) => l.onDevice);
   const elsewhere = (listen?.locales ?? []).filter((l) => !l.onDevice);
 
-  return (
-    <div className="scrim" onClick={onClose}>
-      <div className="about-dialog intel-dialog voice-dialog" role="dialog" aria-modal="true" aria-label="Voice" onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => { trapDialogTabKey(e.nativeEvent, e.currentTarget); if (e.key === "Escape") onClose(); }}>
+  const body = (
+    <>
+      {!embedded && (
         <header>
           <Icon name="wave" size={22} />
           <div>
@@ -97,6 +100,7 @@ export function VoiceSettings({
           </div>
           <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
         </header>
+      )}
 
         <h4 className="intel-h">Speaking</h4>
         <label className="brain-card fallback">
@@ -256,6 +260,29 @@ export function VoiceSettings({
           </>
         )}
         <p className="muted intel-foot">While {ai()} speaks, the orb and stage waveform pulse in real time with each word.</p>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <section className="about-dialog intel-dialog voice-dialog" aria-label="Voice">
+        {body}
+      </section>
+    );
+  }
+
+  return (
+    <div className="scrim" onClick={onClose}>
+      <div
+        ref={dialogRef}
+        className="about-dialog intel-dialog voice-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Voice"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => { trapDialogTabKey(e.nativeEvent, e.currentTarget); if (e.key === "Escape") onClose(); }}
+      >
+        {body}
       </div>
     </div>
   );

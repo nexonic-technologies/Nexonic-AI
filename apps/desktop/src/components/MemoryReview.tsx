@@ -4,7 +4,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { inDesktop, ipc, type MemoryView, type SpacesState } from "../lib/ipc";
 import { validateSpaceInput, WEB_EMPTY_SPACES } from "../lib/spacesAndParallel";
-import { trapDialogTabKey } from "../lib/a11y";
+import { trapDialogTabKey, useDialogFocusTrap } from "../lib/a11y";
 import { Icon } from "./Icon";
 import { ai } from "../lib/assistant";
 
@@ -31,7 +31,17 @@ function when(secs: number): string {
   return new Date(secs * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
-export function MemoryReview({ onClose, onChanged }: { onClose: () => void; onChanged: () => void }) {
+export function MemoryReview({
+  onClose,
+  onChanged,
+  embedded = false,
+}: {
+  onClose: () => void;
+  onChanged: () => void;
+  embedded?: boolean;
+}) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(!embedded, dialogRef);
   const [query, setQuery] = useState("");
   const [area, setArea] = useState<Area>("all");
   const [items, setItems] = useState<MemoryView[] | null>(null);
@@ -237,10 +247,9 @@ export function MemoryReview({ onClose, onChanged }: { onClose: () => void; onCh
       onChanged();
     } catch (e) { setError(String(e)); }
   };
-  return (
-    <div className="scrim" onClick={onClose}>
-      <div className="about-dialog intel-dialog memrev" role="dialog" aria-modal="true" aria-label="Memory" onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => { trapDialogTabKey(e.nativeEvent, e.currentTarget); if (e.key === "Escape") onClose(); }}>
+  const body = (
+    <>
+      {!embedded && (
         <header>
           <Icon name="memory" size={22} />
           <div>
@@ -249,6 +258,7 @@ export function MemoryReview({ onClose, onChanged }: { onClose: () => void; onCh
           </div>
           <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
         </header>
+      )}
 
         <div className="memrev-bar">
           <label className="memrev-search">
@@ -403,6 +413,29 @@ export function MemoryReview({ onClose, onChanged }: { onClose: () => void; onCh
           </ul>
         )}
         <p className="muted intel-foot">{area === "spaces" ? `${filteredSpaces.length} spaces shown. Resetting a space never clears ${ai()}'s core memory.` : area === "stream" ? `${filteredStream.length} stream notes shown.` : `${desktop ? `${items.length} shown. ` : ""}Shared memories stay separate from ${ai()}'s private domain. Edits replace the text; deleting removes it and everything derived from it.`}</p>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <section className="about-dialog intel-dialog memrev" aria-label="Memory">
+        {body}
+      </section>
+    );
+  }
+
+  return (
+    <div className="scrim" onClick={onClose}>
+      <div
+        ref={dialogRef}
+        className="about-dialog intel-dialog memrev"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Memory"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => { trapDialogTabKey(e.nativeEvent, e.currentTarget); if (e.key === "Escape") onClose(); }}
+      >
+        {body}
       </div>
     </div>
   );
