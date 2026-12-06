@@ -73,50 +73,22 @@ impl Drop for TempFileGuard {
     }
 }
 
-struct TempDirGuard(std::path::PathBuf);
-
-impl TempDirGuard {
-    fn create(base: &Path, tag: &str) -> Result<Self, MemoryError> {
-        let dir = unique_sibling_path(base, tag);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            std::fs::DirBuilder::new()
-                .mode(0o700)
-                .create(&dir)
-                .map_err(err)?;
-        }
-        #[cfg(not(unix))]
-        std::fs::create_dir(&dir).map_err(err)?;
-        Ok(Self(dir))
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempDirGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
+#[cfg(unix)]
 fn write_private_bytes(path: &Path, bytes: &[u8]) -> Result<(), MemoryError> {
     use std::io::Write;
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut f = opts.open(path).map_err(err)?;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(err)?;
     f.write_all(bytes).map_err(err)?;
     f.flush().map_err(err)?;
     Ok(())
 }
 
+#[cfg(unix)]
 fn unique_sibling_path(base: &Path, tag: &str) -> std::path::PathBuf {
     let parent = base
         .parent()
@@ -236,7 +208,7 @@ impl PersistentMemory {
         if path.exists() {
             let raw = std::fs::read(path).map_err(err)?;
             if raw.is_empty() {
-                let me = Self::init_with_path(
+                let mut me = Self::init_with_path(
                     Connection::open_in_memory().map_err(err)?,
                     key,
                     Some(path.to_path_buf()),
@@ -266,19 +238,22 @@ impl PersistentMemory {
                     .map_err(|_| {
                         MemoryError::Storage("wrong encryption key or corrupt database".into())
                     })?;
-                let stage_dir = TempDirGuard::create(path, "nxstage")?;
-                let stage_file = stage_dir.path().join("vault.sqlite");
-                write_private_bytes(&stage_file, &plain_db)?;
-                let mem_db = Connection::open_in_memory().map_err(err)?;
-                copy_sqlite_file_into_memory(&stage_file, &mem_db)?;
-                drop(stage_dir);
+                let mut mem_db = Connection::open_in_memory().map_err(err)?;
+                mem_db
+                    .deserialize_read_exact(
+                        rusqlite::MAIN_DB,
+                        plain_db.as_slice(),
+                        plain_db.len(),
+                        false,
+                    )
+                    .map_err(err)?;
                 restrict_private_file(path);
                 return Self::init_with_path(mem_db, key, Some(path.to_path_buf()));
             }
             if raw.starts_with(SQLITE_HEADER) {
                 let mem_db = Connection::open_in_memory().map_err(err)?;
                 copy_sqlite_file_into_memory(path, &mem_db)?;
-                let me = Self::init_with_path(mem_db, key, Some(path.to_path_buf()))?;
+                let mut me = Self::init_with_path(mem_db, key, Some(path.to_path_buf()))?;
                 me.verify_legacy_kv_if_unmarked()?;
                 me.sync_sealed()?;
                 restrict_private_file(path);
@@ -291,7 +266,7 @@ impl PersistentMemory {
             return Err(MemoryError::Storage("unrecognized database format".into()));
         }
 
-        let me = Self::init_with_path(
+        let mut me = Self::init_with_path(
             Connection::open_in_memory().map_err(err)?,
             key,
             Some(path.to_path_buf()),
@@ -346,37 +321,34 @@ impl PersistentMemory {
         Ok(me)
     }
 
-    fn sync_sealed(&self) -> Result<(), MemoryError> {
-        let Some(ref seal_path) = self.seal_path else {
+    fn sync_sealed(&mut self) -> Result<(), MemoryError> {
+        if self.seal_path.is_none() {
             return Ok(());
+        }
+        let out = {
+            let plain_db = self.db.serialize(rusqlite::MAIN_DB).map_err(err)?;
+            let mut nonce_bytes = [0u8; 24];
+            rand::rng().fill_bytes(&mut nonce_bytes);
+            let ct = self
+                .cipher
+                .encrypt(
+                    &XNonce::from(nonce_bytes),
+                    Payload {
+                        msg: &plain_db,
+                        aad: SEALED_DB_AAD,
+                    },
+                )
+                .map_err(|_| MemoryError::Storage("failed to seal database".into()))?;
+            let mut out = Vec::with_capacity(SEALED_DB_MAGIC.len() + 24 + ct.len());
+            out.extend_from_slice(SEALED_DB_MAGIC);
+            out.extend_from_slice(&nonce_bytes);
+            out.extend_from_slice(&ct);
+            out
         };
-        let stage_dir = TempDirGuard::create(seal_path, "nxstage")?;
-        let stage_file = stage_dir.path().join("vault.sqlite");
-        let stage_str = stage_file
-            .to_str()
-            .ok_or_else(|| MemoryError::Storage("non-utf8 database path".into()))?;
-        self.db
-            .execute("VACUUM INTO ?1", params![stage_str])
-            .map_err(err)?;
-        let plain_db = std::fs::read(&stage_file).map_err(err)?;
-        drop(stage_dir);
-
-        let mut nonce_bytes = [0u8; 24];
-        rand::rng().fill_bytes(&mut nonce_bytes);
-        let ct = self
-            .cipher
-            .encrypt(
-                &XNonce::from(nonce_bytes),
-                Payload {
-                    msg: &plain_db,
-                    aad: SEALED_DB_AAD,
-                },
-            )
-            .map_err(|_| MemoryError::Storage("failed to seal database".into()))?;
-        let mut out = Vec::with_capacity(SEALED_DB_MAGIC.len() + 24 + ct.len());
-        out.extend_from_slice(SEALED_DB_MAGIC);
-        out.extend_from_slice(&nonce_bytes);
-        out.extend_from_slice(&ct);
+        let seal_path = self
+            .seal_path
+            .as_deref()
+            .ok_or_else(|| MemoryError::Storage("missing sealed database path".into()))?;
 
         #[cfg(unix)]
         {
@@ -716,7 +688,7 @@ impl PersistentMemory {
         self.put_kv_blob(&key, &blob)
     }
 
-    fn put_kv_blob(&self, key: &str, blob: &[u8]) -> Result<(), MemoryError> {
+    fn put_kv_blob(&mut self, key: &str, blob: &[u8]) -> Result<(), MemoryError> {
         let prev: Option<Vec<u8>> = self
             .db
             .query_row("SELECT v FROM kv WHERE k = ?1", params![key], |r| r.get(0))
