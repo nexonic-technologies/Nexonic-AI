@@ -1,0 +1,172 @@
+/* Glass skin (M92): one consistent glassmorphism language over the existing tokens.
+ * Rules that keep it from looking generated:
+ *   - one light source (top-left): every surface gets the same thin top highlight;
+ *   - hairline 1px borders, low-saturation tints, no glow on resting surfaces;
+ *   - a faint film grain so the frosted layers read as material, not flat fills;
+ *   - calm motion: short ease-out, no bounce.
+ * Scoped under :root[data-skin="glass"] so it outranks the lazily loaded screens.css.
+ * Card `transform` is left alone because the tilt effect in motion.css owns it. */
+
+:root[data-skin="glass"] {
+  --gl-fill: rgb(22 26 58 / 0.46);
+  --gl-fill-strong: rgb(26 30 66 / 0.62);
+  --gl-fill-sunk: rgb(8 10 28 / 0.42);
+  --gl-hair: rgb(255 255 255 / 0.09);
+  --gl-hair-strong: rgb(255 255 255 / 0.16);
+  --gl-highlight: rgb(255 255 255 / 0.07);
+  --gl-shadow: 0 1px 2px rgb(0 0 0 / 0.25), 0 12px 32px -16px rgb(0 0 0 / 0.55);
+  --gl-tint: var(--btn-from, #4f46e5);
+  --gl-blur: 22px;
+  --gl-radius: 14px;
+  --gl-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --gl-fast: 160ms;
+  --gl-med: 260ms;
+  --gl-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .5 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)' opacity='.07'/></svg>");
+}
+
+:root[data-skin="glass"][data-theme="light"] {
+  --gl-fill: rgb(255 255 255 / 0.55);
+  --gl-fill-strong: rgb(255 255 255 / 0.72);
+  --gl-fill-sunk: rgb(236 239 247 / 0.6);
+  --gl-hair: rgb(15 20 50 / 0.08);
+  --gl-hair-strong: rgb(15 20 50 / 0.14);
+  --gl-highlight: rgb(255 255 255 / 0.9);
+  --gl-shadow: 0 1px 2px rgb(20 30 70 / 0.06), 0 12px 30px -18px rgb(20 30 70 / 0.28);
+}
+
+/* ---------- Surfaces ---------- */
+:root[data-skin="glass"] :is(.panel, .card, .tile, .stat, .sys-card, .dock, .about-dialog) {
+  background-color: var(--gl-fill);
+  /* film grain: makes the frost read as a material */
+  background-image: var(--gl-grain);
+  background-size: 160px 160px;
+  border: 1px solid var(--gl-hair);
+  border-radius: var(--gl-radius);
+  -webkit-backdrop-filter: blur(var(--gl-blur)) saturate(140%);
+  backdrop-filter: blur(var(--gl-blur)) saturate(140%);
+  box-shadow: inset 0 1px 0 var(--gl-highlight), var(--gl-shadow);
+  transition: border-color var(--gl-med) var(--gl-ease), background-color var(--gl-med) var(--gl-ease);
+}
+:root[data-skin="glass"] :is(.card, .tile, .sys-card):hover {
+  border-color: var(--gl-hair-strong);
+  background-color: var(--gl-fill-strong);
+}
+
+/* ---------- Fields: recessed glass ---------- */
+:root[data-skin="glass"] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea, .search) {
+  background-color: var(--gl-fill-sunk);
+  border: 1px solid var(--gl-hair);
+  border-radius: 10px;
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.18);
+  transition: border-color var(--gl-fast) var(--gl-ease), box-shadow var(--gl-fast) var(--gl-ease);
+}
+:root[data-skin="glass"][data-theme="light"] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea, .search) {
+  box-shadow: inset 0 1px 2px rgb(20 30 70 / 0.06);
+}
+:root[data-skin="glass"] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea):focus-visible {
+  outline: none;
+  border-color: color-mix(in srgb, var(--gl-tint) 70%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--gl-tint) 22%, transparent);
+}
+
+/* ---------- Buttons ---------- */
+:root[data-skin="glass"] :is(button.secondary, .secondary:is(a), .seg) {
+  background-color: var(--gl-fill);
+  border: 1px solid var(--gl-hair);
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 var(--gl-highlight);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  transition: background-color var(--gl-fast) var(--gl-ease), border-color var(--gl-fast) var(--gl-ease);
+}
+:root[data-skin="glass"] button.secondary:hover:not(:disabled) {
+  background-color: var(--gl-fill-strong);
+  border-color: var(--gl-hair-strong);
+}
+:root[data-skin="glass"] button.secondary:active:not(:disabled) { background-color: var(--gl-fill-sunk); }
+
+:root[data-skin="glass"] .seg { padding: 3px; }
+:root[data-skin="glass"] .seg :is(button[aria-pressed="true"], button[aria-selected="true"], .on) {
+  background: color-mix(in srgb, var(--gl-tint) 78%, transparent);
+  border: 1px solid var(--gl-hair-strong);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 1px 3px rgb(0 0 0 / 0.2);
+}
+
+/* Primary: tinted glass, not a glowing gradient */
+:root[data-skin="glass"] :is(.primary-btn, .session-btn) {
+  background: color-mix(in srgb, var(--gl-tint) 82%, transparent);
+  color: #fff;
+  border: 1px solid rgb(255 255 255 / 0.18);
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 1px 2px rgb(0 0 0 / 0.25), 0 6px 16px -8px color-mix(in srgb, var(--gl-tint) 70%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  font-weight: 600;
+  transition: background-color var(--gl-fast) var(--gl-ease), filter var(--gl-fast) var(--gl-ease), transform var(--gl-fast) var(--gl-ease);
+}
+:root[data-skin="glass"] :is(.primary-btn, .session-btn):hover:not(:disabled) { filter: brightness(1.08); }
+:root[data-skin="glass"] :is(.primary-btn, .session-btn):active:not(:disabled) { transform: translateY(1px); filter: brightness(0.96); }
+
+/* ---------- Chips, picks, icons ---------- */
+:root[data-skin="glass"] :is(.tag, .pill:not([role="switch"]), .preview-chip) {
+  background-color: var(--gl-fill);
+  border: 1px solid var(--gl-hair-strong);
+  box-shadow: inset 0 1px 0 var(--gl-highlight);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+:root[data-skin="glass"] :is(.access-pill.on, .palette-opt.on, .palette-opt[aria-pressed="true"]) {
+  background-color: var(--gl-fill-strong);
+  border: 1px solid color-mix(in srgb, var(--gl-tint) 65%, transparent);
+  box-shadow: inset 0 1px 0 var(--gl-highlight), 0 0 0 1px color-mix(in srgb, var(--gl-tint) 25%, transparent);
+}
+:root[data-skin="glass"] .page-icon {
+  background-color: var(--gl-fill-strong);
+  border: 1px solid var(--gl-hair-strong);
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 var(--gl-highlight), var(--gl-shadow);
+}
+:root[data-skin="glass"] :is(.primary-btn, .session-btn, .secondary, .tag, .palette-opt, .access-pill):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--gl-tint) 80%, white);
+  outline-offset: 2px;
+}
+
+/* Sidebar active marker and voice button: same glass, no neon */
+:root[data-skin="glass"] .nav-ink {
+  background: var(--gl-fill-strong);
+  border: 1px solid var(--gl-hair-strong);
+  box-shadow: inset 0 1px 0 var(--gl-highlight), var(--gl-shadow);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+:root[data-skin="glass"] .nav-ink::before { background: var(--gl-tint); box-shadow: none; }
+:root[data-skin="glass"] .nav-ink::after { display: none; }
+:root[data-skin="glass"] .sidebar .nav[aria-current="page"] svg { filter: none; }
+:root[data-skin="glass"] .voice-hero-btn[data-state="idle"] {
+  background: color-mix(in srgb, var(--gl-tint) 82%, transparent);
+  border: 1px solid rgb(255 255 255 / 0.18);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 6px 16px -8px color-mix(in srgb, var(--gl-tint) 70%, transparent);
+  color: #fff;
+}
+
+/* ---------- Motion ---------- */
+@keyframes gl-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+:root[data-skin="glass"] :is(.panel, .sys-card, .about-dialog) {
+  animation: gl-in var(--gl-med) var(--gl-ease) both;
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root[data-skin="glass"] :is(.panel, .card, .tile, .stat, .sys-card, .dock, .about-dialog) { background-color: var(--gl-fill-strong); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-skin="glass"] *, :root[data-skin="glass"] *::before, :root[data-skin="glass"] *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+:root[data-skin="glass"] [data-motion="off"] :is(*, *::before, *::after) {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}
