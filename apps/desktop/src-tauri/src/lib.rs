@@ -19,6 +19,7 @@ mod keychain;
 mod learn;
 mod licensing;
 mod listen;
+mod mail;
 mod mascot;
 mod parallel;
 mod personalize;
@@ -1076,6 +1077,11 @@ pub fn run() {
             proactive::proactive_mark_seen,
             proactive::proactive_clear,
             learn::learn_note,
+            mail::mail_account_get,
+            mail::mail_account_set,
+            mail::mail_account_clear,
+            mail::mail_account_test,
+            mail::mail_sent_list,
             learn::learned_list,
             learn::learned_forget,
             learn::learned_suggestions,

@@ -26,6 +26,7 @@ const paths: Record<string, string> = {
   screen: "M3 5h18v12H3zM9 21h6",
   apps: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   folder: "M3 6h6l2 2h10v11H3z",
+  mail: "M3 6h18v12H3zM3 6l9 7 9-7",
   chip: "M7 7h10v10H7zM10 2v3M14 2v3M10 19v3M14 19v3M2 10h3M2 14h3M19 10h3M19 14h3",
   plus: "M12 5v14M5 12h14",
   x: "M6 6l12 12M18 6 6 18",

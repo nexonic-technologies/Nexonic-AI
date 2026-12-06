@@ -10,7 +10,7 @@ use std::path::Path;
 use nexonic_memory_engine::persist::PersistentMemory;
 use nexonic_permissions::Capability;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::computer::{home_dir, home_path, open_external_scheme};
 use crate::context::{
@@ -593,6 +593,28 @@ pub async fn tool_run(
             .is_err()
             {
                 allowed(&state, Capability::Applications, "Applications")?;
+            }
+            // M88: send through the user's own account when they set one up and
+            // chose "Send directly"; otherwise open a draft in the mail app.
+            if let Some(account) = crate::mail::direct_account(&state) {
+                let (to, subject, body) = parse_email_spec(&target)?;
+                let app_state = app.clone();
+                let (to_c, subj_c, body_c) = (to.clone(), subject.clone(), body.clone());
+                tauri::async_runtime::spawn_blocking(move || {
+                    let st = app_state.state::<AppState>();
+                    crate::mail::send_now(&st, &account, &to_c, &subj_c, &body_c)
+                })
+                .await
+                .map_err(|e| e.to_string())??;
+                return Ok(ToolOutput {
+                    kind,
+                    target: to.clone(),
+                    title: format!("Email sent · {to}"),
+                    content: format!(
+                        "Sent from your email account:\nTo: {to}\nSubject: {subject}\n\n{body}"
+                    ),
+                    truncated: false,
+                });
             }
             tauri::async_runtime::spawn_blocking(move || send_email_draft(&target))
                 .await
