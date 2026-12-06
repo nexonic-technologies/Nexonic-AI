@@ -20,6 +20,7 @@ export type ToolKind =
   | "fetch_web"
   | "web_search"
   | "web_find"
+  | "browse_web"
   | "calendar"
   | "see_screen"
   | "screen_ui"
@@ -82,7 +83,7 @@ export interface TurnAction {
 /** Pipe-separated tools (`send email`, `setting`, `web find`): models often copy the
  * `<placeholder>` brackets or quotes from the prompt into each part, e.g.
  * `<alex@x.com> | <Hi> | <Body>`. Strip them per part so the address stays valid. */
-const PIPED_TOOLS = new Set<TurnTool["kind"]>(["send_email", "system_setting", "web_find"]);
+const PIPED_TOOLS = new Set<TurnTool["kind"]>(["send_email", "system_setting", "web_find", "browse_web"]);
 
 export function cleanToolTarget(kind: TurnTool["kind"], raw: string): string {
   const strip = (v: string) => v.trim().replace(/^["'<“]+|["'>”]+$/g, "").trim();
@@ -161,6 +162,8 @@ export function splitReply(
               ? { kind: "web_search" as const, target: l.replace(/^TOOL:\s*web\s+search\s+/i, "") }
               : /^TOOL:\s*web\s+find\s+(.+)$/i.exec(l)
                 ? { kind: "web_find" as const, target: l.replace(/^TOOL:\s*web\s+find\s+/i, "") }
+                : /^TOOL:\s*(?:browse(?:\s+web)?|open\s+browser)\s+(.+)$/i.exec(l)
+                ? { kind: "browse_web" as const, target: l.replace(/^TOOL:\s*(?:browse(?:\s+web)?|open\s+browser)\s+/i, "") }
                 : /^TOOL:\s*fetch\s+web\s+(.+)$/i.exec(l)
                   ? { kind: "fetch_web" as const, target: l.replace(/^TOOL:\s*fetch\s+web\s+/i, "") }
                   : /^TOOL:\s*calendar(?:\s+(today|upcoming))?$/i.exec(l)

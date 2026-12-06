@@ -41,3 +41,12 @@ test("tool targets copied with <placeholder> brackets stay valid per part", () =
   const file = splitReply("Reading it.\nTOOL: read file <~/Documents/notes.txt>.", true);
   assert.equal(file.tool?.target, "~/Documents/notes.txt");
 });
+
+test("browse tool parses with or without 'web' and keeps the question", () => {
+  const a = splitReply("Opening it in the browser.\nTOOL: browse https://example.com/pricing | monthly price", true);
+  assert.equal(a.tool?.kind, "browse_web");
+  assert.equal(a.tool?.target, "https://example.com/pricing | monthly price");
+  const b = splitReply("One moment.\nTOOL: browse web <https://shop.example.com>", true);
+  assert.equal(b.tool?.kind, "browse_web");
+  assert.equal(b.tool?.target, "https://shop.example.com");
+});

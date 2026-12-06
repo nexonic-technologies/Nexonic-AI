@@ -11,6 +11,7 @@ export const TOOL_LABEL: Record<TurnTool["kind"], string> = {
   fetch_web: "Fetch website",
   web_search: "Search web",
   web_find: "Extract web info",
+  browse_web: "Browse website",
   calendar: "Check Calendar",
   see_screen: "Look at screen",
   screen_ui: "Read screen UI",

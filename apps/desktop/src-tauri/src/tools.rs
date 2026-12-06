@@ -231,6 +231,10 @@ fn validate_email_recipient(raw: &str) -> Result<String, String> {
     Ok(to.to_string())
 }
 
+/// Below this many characters a directly fetched page is treated as a JavaScript
+/// shell and re-read in the in-app browser (`web_find`).
+const MIN_STATIC_PAGE_CHARS: usize = 400;
+
 /// Body cap for `send_email`; percent-encoding can triple the size, so the
 /// mailto link stays inside `MAX_EXTERNAL_URI` (see `computer.rs`).
 const MAX_EMAIL_BODY_CHARS: usize = 2000;
@@ -564,15 +568,31 @@ pub async fn tool_run(
                 truncated: ctx.truncated,
             })
         }
-        "web_find" => {
+        "web_find" | "browse_web" => {
             allowed(&state, Capability::WebsiteContext, "Website context")?;
             let (url, topic) = target
                 .split_once('|')
                 .map(|(u, q)| (u.trim().to_string(), q.trim().to_string()))
                 .unwrap_or_else(|| (target.trim().to_string(), String::new()));
-            let ctx = tauri::async_runtime::spawn_blocking(move || web_find_sync(&url, &topic))
-                .await
-                .map_err(|e| e.to_string())??;
+            // `browse_web` always renders the page; `web_find` reads it directly and
+            // falls back to the in-app browser when a JavaScript site comes back empty.
+            let quick = if kind == "web_find" {
+                let (u, t) = (url.clone(), topic.clone());
+                tauri::async_runtime::spawn_blocking(move || web_find_sync(&u, &t))
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .ok()
+                    .filter(|c| c.text.trim().chars().count() >= MIN_STATIC_PAGE_CHARS)
+            } else {
+                None
+            };
+            let ctx = match quick {
+                Some(c) => c,
+                None => crate::context::focus_on_question(
+                    crate::browse::browse_page(&app, &url).await?,
+                    &topic,
+                ),
+            };
             Ok(ToolOutput {
                 kind,
                 target,
