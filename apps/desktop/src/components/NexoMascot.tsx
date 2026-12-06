@@ -133,10 +133,11 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
 
   const settleAction = useCallback((id: number, a: TurnAction) => {
     convo.settle(id, a);
+    if (a.state !== "ask") agent.continueAfterAction(a);
     if (a.state !== "ask") {
       void ipc.outcomeRecord(a.kind, a.target, a.state, a.result ?? "").catch(() => undefined);
     }
-  }, [convo]);
+  }, [convo, agent]);
 
   const settleTool = useCallback((id: number, index: number, tool: TurnTool) => {
     convo.settleTool(id, index, tool);
@@ -659,7 +660,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
                     />
                   )}
                   {t.action && t.who !== "You" && (
-                    <ActionChip who={t.who} action={t.action} onSettle={(a) => settleAction(t.id, a)} />
+                    <ActionChip who={t.who} action={t.action} onSettle={(a) => settleAction(t.id, a)} watch={agent.watch} />
                   )}
                 </li>
               ))}
@@ -670,7 +671,23 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
               )}
             </ul>
             <div className="nexo-drawer-foot">
+              {agent.operating && (
+                <div className="nexo-watch-banner" role="status">
+                  <small>Operating · step {agent.step} of {agent.max}</small>
+                  <button type="button" className="nexo-qpill" onClick={() => { agent.halt(); convo.stop(); }}>Stop</button>
+                </div>
+              )}
               <div className="nexo-quick-pills">
+                <button
+                  type="button"
+                  className={`nexo-qpill ${agent.watch ? "on" : ""}`}
+                  role="switch"
+                  aria-checked={agent.watch}
+                  title="Let Nexo click, type and open apps step by step while you watch"
+                  onClick={() => agent.setWatch(!agent.watch)}
+                >
+                  Watch mode {agent.watch ? "on" : "off"}
+                </button>
                 <button type="button" className="nexo-qpill" disabled={prefs.screenAccess === "off"} onClick={() => void askAboutScreen()}>
                   Screen ({prefs.screenAccess})
                 </button>

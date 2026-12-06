@@ -1,9 +1,9 @@
 /** What Nexo offered to run on the Mac (single step or M32 workflow).
  *  Nothing runs until the user confirms; per-step outcomes stay in the conversation. */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
-import { ipc, type WorkflowStep } from "../lib/ipc";
+import { inDesktop, ipc, type WorkflowStep } from "../lib/ipc";
 import type { StepKind, TurnAction, WorkflowStepItem } from "../lib/conversation";
 
 const OPEN: Partial<Record<StepKind, string>> = { app: "the app", url: "the website", file: "the file", folder: "the folder" };
@@ -36,14 +36,34 @@ function runSingleStep(kind: StepKind, target: string): Promise<string | null> {
   return ipc.computerOpen(kind, target);
 }
 
-export function ActionChip({ who, action, onSettle, onOpened, onRunAction }: {
+export function ActionChip({ who, action, onSettle, onOpened, onRunAction, watch = false }: {
   who: string;
   action: TurnAction;
   onSettle: (a: TurnAction) => void;
   onOpened?: (what: string) => void;
   onRunAction?: () => (succeeded?: boolean) => void;
+  /** M91 Watch mode: run safe single steps without a click (high-impact ones still ask). */
+  watch?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
+  const [held, setHeld] = useState<string | null>(null);
+  const autoTried = useRef(false);
+  const runRef = useRef<(() => void) | null>(null);
+  // M91 Watch mode: safe single steps run on their own; high-impact ones wait.
+  useEffect(() => {
+    if (!watch || action.kind === "workflow" || action.state !== "ask" || autoTried.current || !inDesktop()) return;
+    autoTried.current = true;
+    void ipc
+      .rulesPreflight("interactive", action.kind, action.target, "")
+      .then((v) => {
+        if (!v) return;
+        if (v.verdict === "deny") onSettle({ ...action, state: "declined", result: v.reason });
+        else if (v.highImpact) setHeld("This step needs your OK.");
+        else runRef.current?.();
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watch, action.state]);
 
   if (action.kind === "workflow" && action.steps) {
     const steps = action.steps;
@@ -179,11 +199,12 @@ export function ActionChip({ who, action, onSettle, onOpened, onRunAction }: {
       .catch((e) => onSettle({ ...action, state: "failed", result: String(e) }))
       .finally(() => { setBusy(false); finish?.(ok); });
   };
+  runRef.current = run;
   if (action.state === "ask") {
     return (
       <div className="action-chip" role="group" aria-label={`${who} asks to ${single.kind === "press" ? "press" : single.kind === "type" ? "type" : single.kind === "click" ? "click" : "open"} ${single.target}`}>
         <Icon name="external" size={13} />
-        <span>{ask(single)}</span>
+        <span>{ask(single)}{held && <small className="muted"> · {held}</small>}</span>
         <button className="primary-btn" disabled={busy} onClick={run}>{single.kind === "type" ? "Type it" : single.kind === "press" ? "Press" : single.kind === "click" ? "Click" : single.kind === "wait" ? "Pause" : "Open"}</button>
         <button className="secondary" onClick={() => onSettle({ ...action, state: "declined" })}>No</button>
       </div>

@@ -435,3 +435,5 @@ html.mascot-mode, body.mascot-body {
 
 /* M87: several tools per reply inside the mascot drawer */
 .nexo-drawer-turn .tool-batch { display: grid; gap: 6px; margin-top: 4px; }
+.nexo-quick-pills .nexo-qpill.on { border-color: rgb(249 115 22 / 0.7); color: #f97316; background: rgb(249 115 22 / 0.12); }
+.nexo-watch-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; border-radius: 8px; background: rgb(249 115 22 / 0.12); }

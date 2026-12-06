@@ -366,6 +366,109 @@ pub fn check_act(kind: &str, value: &str) -> Result<String, String> {
     }
 }
 
+/// PowerShell prelude (M91): finds the frontmost visible app window that does not
+/// belong to Nexonic AI (z-order walk), as `$h` (HWND) and `$win` (UIA element).
+/// Values always come in through environment variables (`NEXO_PID`, …), never
+/// spliced into the script.
+#[cfg(any(test, target_os = "windows"))]
+pub const WIN_TARGET_PRELUDE: &str = r#"
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+if (-not ('NexoWin' -as [type])) {
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class NexoWin {
+  [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, UIntPtr e);
+  public static IntPtr Target(uint self) {
+    IntPtr h = GetTopWindow(IntPtr.Zero);
+    while (h != IntPtr.Zero) {
+      uint pid;
+      GetWindowThreadProcessId(h, out pid);
+      if (pid != self && IsWindowVisible(h) && !IsIconic(h) && GetWindowTextLength(h) > 0) { return h; }
+      h = GetWindow(h, 2);
+    }
+    return IntPtr.Zero;
+  }
+}
+"@
+}
+$h = [NexoWin]::Target([uint32]$env:NEXO_PID)
+if ($h -eq [IntPtr]::Zero) {
+  @{ type = "error"; message = "No other app window is open to work in." } | ConvertTo-Json -Compress
+  exit 0
+}
+$win = [System.Windows.Automation.AutomationElement]::FromHandle($h)
+"#;
+
+/// Types or presses keys in the target window (text comes from `NEXO_KEYS`).
+#[cfg(any(test, target_os = "windows"))]
+pub const WIN_SENDKEYS_SCRIPT: &str = r#"
+[NexoWin]::SetForegroundWindow($h) | Out-Null
+Start-Sleep -Milliseconds 150
+Add-Type -AssemblyName System.Windows.Forms
+[System.Windows.Forms.SendKeys]::SendWait($env:NEXO_KEYS)
+@{ type = "act"; did = ("Sent keys to " + $win.Current.Name) } | ConvertTo-Json -Compress
+"#;
+
+/// Clicks a control by its visible name (`NEXO_CLICK`): exact match first, then
+/// "contains"; uses Invoke/Select/Toggle/Expand, else a real mouse click at its centre.
+#[cfg(any(test, target_os = "windows"))]
+pub const WIN_CLICK_SCRIPT: &str = r#"
+$want = [string]$env:NEXO_CLICK
+$all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+$best = $null
+foreach ($el in $all) { if ([string]$el.Current.Name -ieq $want) { $best = $el; break } }
+if ($best -eq $null) {
+  foreach ($el in $all) {
+    $n = [string]$el.Current.Name
+    if ($n -and $n.ToLower().Contains($want.ToLower())) { $best = $el; break }
+  }
+}
+if ($best -eq $null) {
+  @{ type = "error"; message = ("No button or item named '" + $want + "' in " + $win.Current.Name + ".") } | ConvertTo-Json -Compress
+  exit 0
+}
+[NexoWin]::SetForegroundWindow($h) | Out-Null
+Start-Sleep -Milliseconds 120
+$p = $null
+if ($best.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { $p.Invoke() }
+elseif ($best.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p)) { $p.Select() }
+elseif ($best.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$p)) { $p.Toggle() }
+elseif ($best.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$p)) { $p.Expand() }
+else {
+  $r = $best.Current.BoundingRectangle
+  [NexoWin]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) | Out-Null
+  [NexoWin]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+  [NexoWin]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+}
+@{ type = "act"; did = ("Clicked '" + $best.Current.Name + "' in " + $win.Current.Name) } | ConvertTo-Json -Compress
+"#;
+
+/// Reads the `{type:"act"|"error"}` line our PowerShell scripts print.
+#[cfg(any(test, target_os = "windows"))]
+pub fn parse_win_act(out: &str) -> Result<String, String> {
+    let line: serde_json::Value = out
+        .lines()
+        .rev()
+        .find_map(|l| serde_json::from_str(l.trim()).ok())
+        .ok_or("Windows gave no answer.")?;
+    match line["type"].as_str() {
+        Some("act") => Ok(line["did"].as_str().unwrap_or("Done").to_string()),
+        _ => Err(line["message"]
+            .as_str()
+            .unwrap_or("It did not work.")
+            .to_string()),
+    }
+}
+
 #[cfg(any(test, target_os = "windows"))]
 pub fn format_windows_sendkeys(kind: &str, value: &str) -> Result<String, String> {
     match kind {
@@ -509,21 +612,24 @@ fn run_act_blocking(app: &AppHandle, kind: &str, value: &str) -> Result<String, 
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let _ = app;
-        let sk = format_windows_sendkeys(kind, value)?;
-        let escaped = sk.replace('\'', "''");
-        let ps = format!(
-            "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('{escaped}')"
-        );
-        let st = Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
-            .creation_flags(CREATE_NO_WINDOW)
-            .status()
-            .map_err(|e| format!("Windows UIA SendKeys failed: {e}"))?;
-        if st.success() {
-            Ok(format!("Sent {kind} to active Windows window"))
+        let (script, env_key, env_val) = if kind == "click" {
+            (WIN_CLICK_SCRIPT, "NEXO_CLICK", value.to_string())
         } else {
-            Err("Windows SendKeys did not succeed.".into())
-        }
+            (
+                WIN_SENDKEYS_SCRIPT,
+                "NEXO_KEYS",
+                format_windows_sendkeys(kind, value)?,
+            )
+        };
+        let full = format!("{WIN_TARGET_PRELUDE}{script}");
+        let out = Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &full])
+            .env("NEXO_PID", std::process::id().to_string())
+            .env(env_key, env_val)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("Windows automation could not start: {e}"))?;
+        parse_win_act(&String::from_utf8_lossy(&out.stdout))
     }
     #[cfg(target_os = "linux")]
     {
@@ -1012,5 +1118,26 @@ mod tests {
             format_xdotool_args("keys", "opt+tab+,").unwrap(),
             vec!["key", "--clearmodifiers", "Alt_L+Tab+comma"]
         );
+    }
+
+    #[test]
+    fn m91_windows_scripts_take_values_from_env_and_report_json() {
+        // No user text is ever spliced into the PowerShell code.
+        for script in [WIN_TARGET_PRELUDE, WIN_SENDKEYS_SCRIPT, WIN_CLICK_SCRIPT] {
+            assert!(!script.contains("{value}") && !script.contains("{kind}"));
+        }
+        assert!(WIN_TARGET_PRELUDE.contains("$env:NEXO_PID"));
+        assert!(WIN_SENDKEYS_SCRIPT.contains("$env:NEXO_KEYS"));
+        assert!(WIN_CLICK_SCRIPT.contains("$env:NEXO_CLICK"));
+        assert_eq!(
+            parse_win_act("noise\n{\"type\":\"act\",\"did\":\"Clicked 'Save' in Notepad\"}")
+                .unwrap(),
+            "Clicked 'Save' in Notepad"
+        );
+        assert_eq!(
+            parse_win_act("{\"type\":\"error\",\"message\":\"No button named 'X'\"}").unwrap_err(),
+            "No button named 'X'"
+        );
+        assert!(parse_win_act("").is_err());
     }
 }

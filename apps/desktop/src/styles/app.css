@@ -1037,3 +1037,12 @@ html[data-theme="light"] .stage .modes { margin-bottom: var(--sp-2); }
 .email-account-card .profile-check { display: flex; gap: 8px; align-items: center; font-size: 13px; }
 .email-account-card .profile-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .email-account-card select { width: 100%; }
+
+/* M91 Watch mode */
+.watch-toggle { margin-right: 8px; cursor: pointer; }
+.chat-turn.watch-banner { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 10px; border: 1px solid rgb(249 115 22 / 0.45); background: rgb(249 115 22 / 0.1); }
+.chat-turn.watch-banner .dot { width: 8px; height: 8px; border-radius: 50%; background: #f97316; animation: watch-pulse 1.2s ease-in-out infinite; }
+.chat-turn.watch-banner small { flex: 1; }
+@keyframes watch-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .chat-turn.watch-banner .dot { animation: none; } }
+[data-motion="off"] .chat-turn.watch-banner .dot { animation: none; }

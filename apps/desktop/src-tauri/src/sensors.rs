@@ -613,17 +613,6 @@ fn read_windows_screen_ui_blocking() -> Result<ScreenUiSnapshot, String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let ps = r#"
-Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-$root = [System.Windows.Automation.AutomationElement]::FocusedElement
-$win = $root
-while ($win -ne $null) {
-  if ($win.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window) { break }
-  $win = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($win)
-}
-if ($win -eq $null) {
-  @{ type = "error"; message = "No active window found for UI Automation." } | ConvertTo-Json -Compress
-  exit 0
-}
 $title = $win.Current.Name
 $q = New-Object System.Collections.Queue
 $q.Enqueue($win)
@@ -657,10 +646,13 @@ while ($q.Count -gt 0 -and $seen -lt 450 -and $items.Count -lt 100) {
 }
 $summary = ($lines -join "`n")
 if ($summary.Length -gt 12000) { $summary = $summary.Substring(0, 12000) }
-@{ type = "screenUi"; app = "Windows"; title = [string]$title; elementCount = $items.Count; elements = $items; summary = $summary; truncated = ($items.Count -ge 100) } | ConvertTo-Json -Depth 4 -Compress
+@{ type = "screenUi"; app = [string]$win.Current.Name; title = [string]$title; elementCount = $items.Count; elements = $items; summary = $summary; truncated = ($items.Count -ge 100) } | ConvertTo-Json -Depth 4 -Compress
 "#;
+    // M91: read the app the user was working in, not Nexonic AI's own window.
+    let full = format!("{}{ps}", crate::computer::WIN_TARGET_PRELUDE);
     let out = Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", ps])
+        .args(["-NoProfile", "-NonInteractive", "-Command", &full])
+        .env("NEXO_PID", std::process::id().to_string())
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|e| format!("Windows UI Automation failed: {e}"))?;

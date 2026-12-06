@@ -54,6 +54,10 @@ pub struct AutoReviewVerdict {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule_title: Option<String>,
     pub reason: String,
+    /// Payments, deletion, credentials, permission changes or outside messages:
+    /// always confirmed by the user, even in Watch mode (M91).
+    #[serde(default)]
+    pub high_impact: bool,
 }
 
 fn clean_inline(raw: &str) -> String {
@@ -169,6 +173,60 @@ fn classify_action(kind: &str, target: &str) -> ActionCategory {
         return ActionCategory::HighImpact(HighImpactAction::SensitiveExternalMessage);
     }
 
+    // Clicking or pressing buttons in another app (M91 Watch mode): the words on
+    // the control decide. Sending, buying, publishing or signing out always ask.
+    if matches!(lower_k.as_str(), "action" | "click" | "press" | "type") {
+        const OUTSIDE_WORDS: &[&str] = &[
+            "send", "post", "publish", "submit", "reply", "tweet", "share", "invite", "message",
+        ];
+        const MONEY_WORDS: &[&str] = &[
+            "buy",
+            "order",
+            "pay",
+            "subscribe",
+            "donate",
+            "checkout",
+            "upgrade",
+        ];
+        const RISKY_WORDS: &[&str] = &[
+            "delete",
+            "remove",
+            "uninstall",
+            "format",
+            "erase",
+            "reset",
+            "sign out",
+            "log out",
+            "logout",
+        ];
+        let words: Vec<&str> = lower_t
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .collect();
+        let has = |list: &[&str]| {
+            list.iter().any(|w| {
+                if w.contains(' ') {
+                    lower_t.contains(w)
+                } else {
+                    words.contains(w)
+                }
+            })
+        };
+        if lower_k != "type" && has(MONEY_WORDS) {
+            return ActionCategory::HighImpact(HighImpactAction::FinancialTransaction);
+        }
+        if lower_k != "type" && has(OUTSIDE_WORDS) {
+            return ActionCategory::HighImpact(HighImpactAction::SensitiveExternalMessage);
+        }
+        if lower_k != "type" && has(RISKY_WORDS) {
+            return ActionCategory::HighImpact(HighImpactAction::PermanentDeletion);
+        }
+        // Pressing Return/Enter can send a message or submit a form.
+        if lower_k == "press" && words.iter().any(|w| matches!(*w, "return" | "enter")) {
+            return ActionCategory::HighImpact(HighImpactAction::SensitiveExternalMessage);
+        }
+    }
+
     match lower_k.as_str() {
         "read_file" | "list_folder" | "find_file" | "fetch_web" | "web_search" | "web_find"
         | "browse_web" | "calendar" | "see_screen" | "screen_ui" | "camera_detect"
@@ -254,6 +312,7 @@ pub fn evaluate_preflight(
             rule_title: None,
             reason: "Emergency Stop is active. Resume permissions before Nexo can run tools."
                 .into(),
+            high_impact: false,
         };
     }
 
@@ -269,6 +328,7 @@ pub fn evaluate_preflight(
             rule_title: None,
             reason: "Blocked: background scans are strictly read-only and cannot modify state."
                 .into(),
+            high_impact: matches!(category, ActionCategory::HighImpact(_)),
         };
     }
 
@@ -289,6 +349,7 @@ pub fn evaluate_preflight(
                 rule_id: None,
                 rule_title: None,
                 reason: format!("Permission {cap:?} is not granted for this action."),
+                high_impact: matches!(category, ActionCategory::HighImpact(_)),
             };
         }
     }
@@ -352,6 +413,7 @@ pub fn evaluate_preflight(
         rule_id: matched.map(|r| r.id.clone()),
         rule_title: matched.map(|r| r.title.clone()),
         reason,
+        high_impact: matches!(category, ActionCategory::HighImpact(_)),
     }
 }
 
@@ -735,5 +797,23 @@ mod tests {
             classify_action("browse_web", "https://example.com"),
             ActionCategory::ReadOnly
         ));
+    }
+
+    #[test]
+    fn m91_watch_mode_buttons_that_send_buy_or_delete_always_ask() {
+        let hi = |k: &str, t: &str| matches!(classify_action(k, t), ActionCategory::HighImpact(_));
+        assert!(hi("click", "Send"));
+        assert!(hi("click", "Buy now"));
+        assert!(hi("click", "Place order"));
+        assert!(hi("click", "Sign out"));
+        assert!(hi("press", "return"));
+        assert!(hi("action", "click Delete"));
+        assert!(!hi("click", "Sender details"), "whole words only");
+        assert!(!hi("click", "Downloads"));
+        assert!(
+            !hi("type", "please send me the report"),
+            "typing text is not sending"
+        );
+        assert!(!hi("press", "cmd+t"));
     }
 }
