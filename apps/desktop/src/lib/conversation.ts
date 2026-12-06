@@ -3,6 +3,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import { ipc, type ChatTurn, type ToolOutput } from "./ipc";
+import { MAX_TOOLS_PER_REPLY } from "./agent";
 
 export type Speaker = "You" | "Nexo";
 export type Agent = "Nexo";
@@ -42,8 +43,10 @@ export interface Turn {
   reasoning?: string;
   /** Multi-step plan & verification steps captured from `PLAN:` lines. */
   plan?: PlanStep[];
-  /** Permission-gated read tool (`read_file`, `list_folder`, `fetch_web`, `calendar`). */
-  tool?: TurnTool;
+  /** Permission-gated tools Nexo asked for in this reply (up to `MAX_TOOLS_PER_REPLY`). */
+  tools?: TurnTool[];
+  /** An agent step written by Nexonic AI itself (tool results handed back), not typed by the user. */
+  internal?: boolean;
   /** Which model answered, e.g. "Qwen3.5 2B · on this computer". */
   brain?: string;
   /** How many remembered items Nexo was given for this reply. */
@@ -94,7 +97,15 @@ export function cleanToolTarget(kind: TurnTool["kind"], raw: string): string {
 export function splitReply(
   raw: string,
   done: boolean,
-): { text: string; reasoning?: string; plan?: PlanStep[]; tool?: TurnTool; action?: TurnAction } {
+): {
+  text: string;
+  reasoning?: string;
+  plan?: PlanStep[];
+  /** First tool (kept for callers that handle one tool). */
+  tool?: TurnTool;
+  tools?: TurnTool[];
+  action?: TurnAction;
+} {
   const thinkParts: string[] = [];
   let body = raw.replace(/<think>([\s\S]*?)<\/think>/gi, (_m, inner: string) => {
     const trimmed = inner.trim();
@@ -118,7 +129,7 @@ export function splitReply(
 
   const lines = body.split("\n");
   const plan: PlanStep[] = [];
-  let tool: TurnTool | undefined;
+  const tools: TurnTool[] = [];
   const steps: WorkflowStepItem[] = [];
   const kept: string[] = [];
   lines.forEach((line, i) => {
@@ -166,12 +177,13 @@ export function splitReply(
                               ? { kind: "system_setting" as const, target: l.replace(/^TOOL:\s*(?:system\s+)?settings?\s+/i, "") }
                               : null;
     if (tl) {
-      if (done && !tool) {
-        tool = {
+      if (done && tools.length < MAX_TOOLS_PER_REPLY) {
+        const next: TurnTool = {
           kind: tl.kind,
           target: cleanToolTarget(tl.kind, tl.target),
           state: "ask",
         };
+        if (!tools.some((t) => t.kind === next.kind && t.target === next.target)) tools.push(next);
       }
       return;
     }
@@ -219,7 +231,7 @@ export function splitReply(
     text: kept.join("\n").trim(),
     ...(reasoning ? { reasoning } : {}),
     ...(plan.length ? { plan } : {}),
-    ...(tool ? { tool } : {}),
+    ...(tools.length ? { tool: tools[0], tools } : {}),
     ...(action ? { action } : {}),
   };
 }
@@ -281,11 +293,15 @@ export function useConversation(
   const patch = (id: number, p: Partial<Turn>) =>
     commit(log.current.map((t) => (t.id === id ? { ...t, ...p } : t)));
 
-  const send = useCallback(async (text: string, context?: Turn["context"]) => {
+  const send = useCallback(async (text: string, context?: Turn["context"], opts?: { internal?: boolean }) => {
     const msg = text.trim();
     if (!msg || busy.current) return;
     busy.current = true;
-    commit([...log.current, { id: nextId.current++, who: "You", text: msg, context }]);
+    const internal = opts?.internal === true;
+    commit([
+      ...log.current,
+      { id: nextId.current++, who: "You", text: msg, context, ...(internal ? { internal: true } : {}) },
+    ]);
     const replies: { agent: Agent; text: string }[] = [];
     const agent: Agent = "Nexo";
     try {
@@ -317,7 +333,7 @@ export function useConversation(
               text: parsed.text,
               reasoning: parsed.reasoning,
               plan: parsed.plan,
-              tool: parsed.tool,
+              tools: parsed.tools,
               streaming: false,
               action: parsed.action,
             });
@@ -333,6 +349,9 @@ export function useConversation(
           setActiveBrain(null);
         }
       }
+      // Agent steps (tool results handed back) are not the user's words: never
+      // remember or learn from them.
+      if (internal) return;
       // Explicit "remember that …" facts are kept always; the exchange only
       // when the user turned on "Remember our conversations".
       const written = await ipc.rememberExchange(msg, replies).catch(() => 0);
@@ -358,7 +377,15 @@ export function useConversation(
 
   /** Records what happened to an offered action (shown in the conversation). */
   const settle = useCallback((id: number, action: TurnAction) => patch(id, { action }), []);
-  const settleTool = useCallback((id: number, tool: TurnTool) => patch(id, { tool }), []);
+  const settleTool = useCallback(
+    (id: number, index: number, tool: TurnTool) =>
+      commit(
+        log.current.map((t) =>
+          t.id === id && t.tools ? { ...t, tools: t.tools.map((x, i) => (i === index ? tool : x)) } : t,
+        ),
+      ),
+    [],
+  );
 
   return { turns, send, stop, clear, settle, settleTool, speaking, waiting, activeBrain, busy: speaking !== null || waiting !== null };
 }

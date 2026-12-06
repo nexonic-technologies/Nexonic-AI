@@ -432,3 +432,6 @@ html.mascot-mode, body.mascot-body {
 [data-theme="light"] .nexo-think-details summary { color: var(--core); }
 [data-theme="light"] .nexo-think-details small,
 [data-theme="light"] .nexo-plan-mini { color: var(--text-muted); }
+
+/* M87: several tools per reply inside the mascot drawer */
+.nexo-drawer-turn .tool-batch { display: grid; gap: 6px; margin-top: 4px; }

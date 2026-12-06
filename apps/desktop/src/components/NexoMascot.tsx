@@ -6,7 +6,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { ActionChip } from "./ActionChip";
-import { ToolChip } from "./ToolChip";
+import { ToolBatch } from "./ToolChip";
+import { useAgentChain } from "../lib/useAgentChain";
 import { NexoRobot3D } from "./NexoRobot3D";
 import { ai } from "../lib/assistant";
 import { useConversation, type TurnAction, type TurnTool } from "../lib/conversation";
@@ -128,7 +129,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
   const prefsVoice = withDefaults(storedVoice);
   const speaker = useSpeaker(prefsVoice, () => undefined, () => undefined, () => undefined, () => true);
   const convo = useConversation(undefined, speaker.feed);
-  const autoChainCount = useRef(0);
+  const agent = useAgentChain(convo.send);
 
   const settleAction = useCallback((id: number, a: TurnAction) => {
     convo.settle(id, a);
@@ -137,26 +138,13 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     }
   }, [convo]);
 
-  const settleTool = useCallback((id: number, tool: TurnTool) => {
-    convo.settleTool(id, tool);
+  const settleTool = useCallback((id: number, index: number, tool: TurnTool) => {
+    convo.settleTool(id, index, tool);
     if (tool.state !== "ask") {
       void ipc.outcomeRecord(tool.kind, tool.target, tool.state, tool.output?.title ?? tool.error ?? "").catch(() => undefined);
     }
   }, [convo]);
 
-  const sendToolResult = useCallback((tool: TurnTool) => {
-    if (!tool.output || convo.busy || autoChainCount.current >= 2) return;
-    autoChainCount.current += 1;
-    void convo.send(
-      `Here is the ${tool.output.title} result. Directly answer the user or run any remaining step.`,
-      {
-        label: tool.output.title,
-        text: tool.output.content,
-      },
-    ).finally(() => {
-      window.setTimeout(() => { autoChainCount.current = 0; }, 1200);
-    });
-  }, [convo]);
 
   const quickPrompt = (template: string) => {
     setCtxMenu(null);
@@ -539,7 +527,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     }
     setDraft("");
     setDrawerOpen(true);
-    await convo.send(q);
+    await agent.ask(q);
   };
 
   const askAboutScreen = async () => {
@@ -568,7 +556,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
       return;
     }
     setDrawerOpen(true);
-    await convo.send("Explain what is on my active screen and suggest the best next step.", {
+    await agent.ask("Explain what is on my active screen and suggest the best next step.", {
       label: seen.app || "Active window",
       text: seen.text,
       image: seen.preview ?? undefined,
@@ -645,7 +633,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
                   <p>Drag me anywhere on your screen, right-click for quick actions, or ask me anything!</p>
                 </li>
               )}
-              {convo.turns.slice(-6).map((t) => (
+              {convo.turns.filter((t) => !t.internal).slice(-6).map((t) => (
                 <li key={t.id} className={`nexo-drawer-turn ${t.who === "You" ? "you" : ""}`}>
                   <b>{t.who}</b>
                   {t.reasoning && t.who !== "You" && (
@@ -662,12 +650,12 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
                     </div>
                   )}
                   <p>{t.text || (t.streaming ? "Thinking…" : t.error || "")}</p>
-                  {t.tool && t.who !== "You" && (
-                    <ToolChip
-                      tool={t.tool}
+                  {t.tools && t.tools.length > 0 && t.who !== "You" && (
+                    <ToolBatch
+                      tools={t.tools}
                       busyReply={convo.busy}
-                      onSettle={(next) => settleTool(t.id, next)}
-                      onUse={sendToolResult}
+                      onSettle={(i, next) => settleTool(t.id, i, next)}
+                      onContinue={agent.continueWith}
                     />
                   )}
                   {t.action && t.who !== "You" && (
@@ -675,6 +663,11 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
                   )}
                 </li>
               ))}
+              {agent.note && (
+                <li className="nexo-drawer-turn" role="status">
+                  <small>{agent.note}</small>
+                </li>
+              )}
             </ul>
             <div className="nexo-drawer-foot">
               <div className="nexo-quick-pills">
