@@ -91,3 +91,25 @@ test("continuation prompt carries the goal and the remaining budget", () => {
   assert.match(p, /5 steps left/);
   assert.match(continuationPrompt(AGENT_MAX_STEPS, "", false), /last automatic step/);
 });
+
+test("watch mode: bigger step budget, operating guide and per-step prompts", async () => {
+  const { WATCH_MAX_STEPS, OPERATE_GUIDE, watchPrompt, actionOutcome } = await import("../src/lib/agent.ts");
+  const chain = new AgentChain();
+  chain.start("rename the file in Finder", WATCH_MAX_STEPS);
+  assert.equal(chain.max, 20);
+  assert.ok(chain.active);
+  for (let i = 0; i < 20; i++) assert.ok(chain.next().ok);
+  assert.equal(chain.next().ok, false);
+  assert.equal(chain.active, false);
+  chain.start("x", 999);
+  assert.equal(chain.max, WATCH_MAX_STEPS, "budget is capped");
+
+  assert.match(OPERATE_GUIDE, /exactly ONE action/);
+  assert.match(OPERATE_GUIDE, /sends, buys, deletes/);
+  assert.equal(actionOutcome({ kind: "click", target: "Save", state: "done", result: "Clicked 'Save'" }), "Action done: click Save → Clicked 'Save'.");
+  assert.match(actionOutcome({ kind: "type", target: "hi", state: "failed", result: "No window" }), /^Action failed/);
+  const p = watchPrompt(3, 20, "rename it", { kind: "click", target: "Rename", state: "done" }, true);
+  assert.match(p, /step 3 of 20/);
+  assert.match(p, /attached/);
+  assert.match(watchPrompt(20, 20, "", { kind: "press", target: "cmd+s", state: "done" }, false), /last step/);
+});

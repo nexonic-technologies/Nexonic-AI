@@ -267,6 +267,13 @@ export function App() {
   const convo = useConversation(refreshMemory, speaker.feed);
   // M87: multi-step agent loop (fresh step budget per user request).
   const agent = useAgentChain(convo.send);
+  // M91: the operation ends when Nexo replies without another tool or action.
+  const lastTurn = convo.turns[convo.turns.length - 1];
+  useEffect(() => {
+    if (!agent.operating || !lastTurn || lastTurn.who === "You" || lastTurn.streaming) return;
+    const pendingTool = lastTurn.tools?.some((t) => t.state === "ask" || t.state === "done");
+    if (!lastTurn.action && !pendingTool) agent.finish();
+  }, [agent, lastTurn]);
   const [heard, setHeard] = useState<{ text: string; at: number }>({ text: "", at: 0 });
   const listening = useListening({
     locale: voicePrefs.listenLocale,
@@ -385,6 +392,7 @@ export function App() {
   }, [go, log]);
   const settleAction = (id: number, a: TurnAction) => {
     convo.settle(id, a);
+    if (a.state !== "ask") agent.continueAfterAction(a);
     if (a.state === "done") {
       log("computer", a.kind === "workflow" || ["type", "press", "click", "wait"].includes(a.kind) ? (a.result ?? "Done") : `Opened ${a.result ?? a.target}`);
     }
@@ -719,6 +727,12 @@ export function App() {
           onTool={settleTool}
           onUseTool={agent.continueWith}
           agentNote={agent.note}
+          watch={agent.watch}
+          onWatch={agent.setWatch}
+          operating={agent.operating}
+          step={agent.step}
+          maxSteps={agent.max}
+          onHalt={agent.halt}
           onRunAction={beginAction}
           turns={convo.turns}
           busy={convo.busy || !!speaker.talking}
@@ -1502,6 +1516,12 @@ function CollabPanel({
   onTool,
   onUseTool,
   agentNote,
+  watch,
+  onWatch,
+  operating,
+  step,
+  maxSteps,
+  onHalt,
   onRunAction,
   turns,
   busy,
@@ -1514,6 +1534,12 @@ function CollabPanel({
   onTool: (id: number, index: number, t: TurnTool) => void;
   onUseTool: (tools: TurnTool[], manual: boolean) => void;
   agentNote: string | null;
+  watch: boolean;
+  onWatch: (on: boolean) => void;
+  operating: boolean;
+  step: number;
+  maxSteps: number;
+  onHalt: () => void;
   onRunAction: () => (succeeded?: boolean) => void;
   turns: Turn[];
   busy: boolean;
@@ -1525,11 +1551,28 @@ function CollabPanel({
   const end = useRef<HTMLLIElement>(null);
   const last = turns[turns.length - 1];
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [turns.length, last?.text]);
-  const meta = busy
-    ? <button className="panel-stop" onClick={onStop} title="Stop the reply" aria-label="Stop the reply"><Icon name="stop" size={12} /></button>
-    : turns.length > 0
-      ? <button className="ghost chat-clear" onClick={onClear}>Clear</button>
-      : <><span className={`dot ${ready ? "" : "off"}`} />{ready ? "Ready" : "No model"}</>;
+  const watchToggle = (
+    <button
+      type="button"
+      className={`pill watch-toggle ${watch ? "on" : ""}`}
+      role="switch"
+      aria-checked={watch}
+      title="Watch mode: let Nexo click, type and open apps step by step while you watch. Sending, buying, deleting and passwords still ask."
+      onClick={() => onWatch(!watch)}
+    >
+      Watch mode {watch ? "on" : "off"}
+    </button>
+  );
+  const meta = (
+    <>
+      {watchToggle}
+      {busy
+        ? <button className="panel-stop" onClick={onStop} title="Stop the reply" aria-label="Stop the reply"><Icon name="stop" size={12} /></button>
+        : turns.length > 0
+          ? <button className="ghost chat-clear" onClick={onClear}>Clear</button>
+          : <><span className={`dot ${ready ? "" : "off"}`} />{ready ? "Ready" : "No model"}</>}
+    </>
+  );
   return (
     <Panel icon="chat" title="Conversation" meta={meta}>
       {turns.length === 0 ? (
@@ -1578,12 +1621,19 @@ function CollabPanel({
               {t.tools && t.tools.length > 0 && t.who !== "You" && (
                 <ToolBatch tools={t.tools} busyReply={busy} onSettle={(i, next) => onTool(t.id, i, next)} onContinue={onUseTool} />
               )}
-              {t.action && t.who !== "You" && <ActionChip who={t.who} action={t.action} onSettle={(a) => onAction(t.id, a)} onRunAction={onRunAction} />}
+              {t.action && t.who !== "You" && <ActionChip who={t.who} action={t.action} onSettle={(a) => onAction(t.id, a)} onRunAction={onRunAction} watch={watch} />}
               {t.error && <p className="chat-error">{t.error}</p>}
               {t.note && !t.streaming && <small className="chat-note" title={t.note}>The chosen brain was unavailable; this one answered instead.</small>}
               {t.brain && !t.streaming && <small>{t.brain}{t.remembered ? ` · remembered ${t.remembered} ${t.remembered === 1 ? "thing" : "things"}` : ""}</small>}
             </li>
           ))}
+          {operating && (
+            <li className="chat-turn watch-banner" role="status">
+              <span className="dot" />
+              <small>{ai()} is operating your computer · step {step} of {maxSteps}</small>
+              <button type="button" className="secondary" onClick={() => { onHalt(); onStop(); }}>Stop</button>
+            </li>
+          )}
           {agentNote && <li className="chat-turn agent-step" role="status"><small>{agentNote}</small></li>}
           <li ref={end} aria-hidden="true" />
         </ul>

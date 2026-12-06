@@ -2,7 +2,7 @@
 // going step by step until the user's request is done. Read-only tools continue on
 // their own within a per-request step budget; anything that changes the computer or
 // sends something (email, settings) still waits for the user's click every time.
-import type { TurnTool } from "./conversation";
+import type { TurnAction, TurnTool } from "./conversation";
 
 /** Most automatic tool steps Nexo may take for one user request. */
 export const AGENT_MAX_STEPS = 8;
@@ -65,17 +65,27 @@ export type StepVerdict =
   | { ok: true; step: number }
   | { ok: false; reason: string };
 
+/** Steps allowed when the user lets Nexo operate apps while they watch (M91). */
+export const WATCH_MAX_STEPS = 20;
+
 /** Per-request step budget and loop guard. Pure, so it is unit-testable. */
 export class AgentChain {
   private steps = 0;
   private seen = new Set<string>();
   goal = "";
+  max = AGENT_MAX_STEPS;
 
   /** A new user message starts a fresh request. */
-  start(goal: string): void {
+  start(goal: string, max = AGENT_MAX_STEPS): void {
     this.steps = 0;
     this.seen.clear();
     this.goal = goal.trim().slice(0, 400);
+    this.max = Math.max(1, Math.min(max, WATCH_MAX_STEPS));
+  }
+
+  /** Whether a request is in progress (started and not halted). */
+  get active(): boolean {
+    return this.goal !== "" && this.steps < this.max;
   }
 
   get used(): number {
@@ -97,8 +107,8 @@ export class AgentChain {
 
   /** Whether another automatic step may run, consuming one from the budget. */
   next(): StepVerdict {
-    if (this.steps >= AGENT_MAX_STEPS) {
-      return { ok: false, reason: `Stopped after ${AGENT_MAX_STEPS} automatic steps.` };
+    if (this.steps >= this.max) {
+      return { ok: false, reason: `Stopped after ${this.max} automatic steps.` };
     }
     this.steps += 1;
     return { ok: true, step: this.steps };
@@ -106,17 +116,51 @@ export class AgentChain {
 
   /** Emergency or manual stop: no more automatic steps for this request. */
   halt(): void {
-    this.steps = AGENT_MAX_STEPS;
+    this.steps = this.max;
   }
 }
 
 /** The message that hands tool results back to Nexo for the next step. */
-export function continuationPrompt(step: number, goal: string, manual: boolean): string {
-  const remaining = Math.max(0, AGENT_MAX_STEPS - step);
+export function continuationPrompt(step: number, goal: string, manual: boolean, max = AGENT_MAX_STEPS): string {
+  const remaining = Math.max(0, max - step);
   const goalLine = goal ? ` The user's request was: "${goal}".` : "";
   const next =
     remaining > 0
       ? ` If you still need information, ask for it with TOOL: lines (up to ${MAX_TOOLS_PER_REPLY} at once, ${remaining} step${remaining === 1 ? "" : "s"} left); otherwise give the final answer.`
       : " This was the last automatic step: give your best final answer now, without TOOL: lines.";
-  return `${manual ? "Here are the tool results." : `Step ${step} of ${AGENT_MAX_STEPS}: here are the tool results.`}${goalLine}${next}`;
+  return `${manual ? "Here are the tool results." : `Step ${step} of ${max}: here are the tool results.`}${goalLine}${next}`;
+}
+
+/** How Nexo works when the user lets it operate apps while they watch. */
+export const OPERATE_GUIDE = [
+  "Watch mode is on: the user lets you operate their computer while they watch.",
+  "Work one step at a time. Look first (TOOL: screen ui, or TOOL: see screen when you need the picture),",
+  "then do exactly ONE action and nothing else: ACTION: open app <name> | ACTION: open url <https://…> |",
+  "ACTION: click <exact visible label> | ACTION: type <text> | ACTION: press <keys, e.g. cmd+l> | ACTION: wait <ms>.",
+  "After each action you are shown the app again. Use labels exactly as they appear on screen.",
+  "Stop and ask the user before anything that sends, buys, deletes, signs in or needs a password;",
+  "when the task is done, say so briefly without an ACTION line.",
+].join(" ");
+
+/** One line describing what an action did, for the next step. */
+export function actionOutcome(a: TurnAction): string {
+  const what = a.kind === "workflow" ? `${a.steps?.length ?? 0}-step workflow` : `${a.kind} ${a.target}`;
+  if (a.state === "done") return `Action done: ${what}${a.result ? ` → ${a.result}` : ""}.`;
+  if (a.state === "declined") return `The user declined the action (${what}).`;
+  return `Action failed: ${what}${a.result ? ` → ${a.result}` : ""}.`;
+}
+
+/** The message that hands an action's outcome (and a fresh look at the app) back to Nexo. */
+export function watchPrompt(step: number, max: number, goal: string, a: TurnAction, sawScreen: boolean): string {
+  const remaining = Math.max(0, max - step);
+  return [
+    `Watch mode step ${step} of ${max}. ${actionOutcome(a)}`,
+    goal ? `The user's request was: "${goal}".` : "",
+    sawScreen ? "The app as it looks now is attached." : "Look again with TOOL: screen ui if you need to.",
+    remaining > 0
+      ? "Continue with the next single ACTION, or finish if the task is done."
+      : "This was the last step: tell the user where things stand.",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }

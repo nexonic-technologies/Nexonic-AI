@@ -785,6 +785,8 @@ export interface AutoReviewVerdict {
   ruleId?: string;
   ruleTitle?: string;
   reason: string;
+  /** Payments, deletion, credentials, permission changes or outside messages (M91). */
+  highImpact?: boolean;
 }
 
 export type AccessProfile = "read_write" | "read_only" | "off" | "custom";
