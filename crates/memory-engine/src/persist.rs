@@ -49,26 +49,30 @@ const SEALED_DB_AAD: &[u8] = b"nexonic-db-file-v1";
 const SQLITE_HEADER: &[u8] = b"SQLite format 3\0";
 
 #[cfg(unix)]
-struct TempFileGuard(std::path::PathBuf);
+struct TempFileGuard(Option<std::path::PathBuf>);
 
 #[cfg(unix)]
 impl TempFileGuard {
     fn new(path: std::path::PathBuf) -> Self {
-        Self(path)
+        Self(Some(path))
     }
 
     fn path(&self) -> &Path {
-        &self.0
+        self.0
+            .as_deref()
+            .expect("TempFileGuard accessed after disarm")
+    }
+
+    fn disarm(&mut self) {
+        self.0 = None;
     }
 }
 
 #[cfg(unix)]
 impl Drop for TempFileGuard {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-        if let Some(s) = self.0.to_str() {
-            let _ = std::fs::remove_file(format!("{s}-wal"));
-            let _ = std::fs::remove_file(format!("{s}-shm"));
+        if let Some(ref p) = self.0 {
+            let _ = std::fs::remove_file(p);
         }
     }
 }
@@ -352,9 +356,10 @@ impl PersistentMemory {
 
         #[cfg(unix)]
         {
-            let tmp = TempFileGuard::new(unique_sibling_path(seal_path, "nxtmp"));
+            let mut tmp = TempFileGuard::new(unique_sibling_path(seal_path, "nxtmp"));
             write_private_bytes(tmp.path(), &out)?;
             std::fs::rename(tmp.path(), seal_path).map_err(err)?;
+            tmp.disarm();
         }
         #[cfg(not(unix))]
         {
@@ -689,11 +694,15 @@ impl PersistentMemory {
     }
 
     fn put_kv_blob(&mut self, key: &str, blob: &[u8]) -> Result<(), MemoryError> {
-        let prev: Option<Vec<u8>> = self
-            .db
-            .query_row("SELECT v FROM kv WHERE k = ?1", params![key], |r| r.get(0))
-            .optional()
-            .map_err(err)?;
+        let prev: Option<Vec<u8>> = {
+            let mut q = self
+                .db
+                .prepare_cached("SELECT v FROM kv WHERE k = ?1")
+                .map_err(err)?;
+            q.query_row(params![key], |r| r.get(0))
+                .optional()
+                .map_err(err)?
+        };
         let mut stmt = self
             .db
             .prepare_cached(
