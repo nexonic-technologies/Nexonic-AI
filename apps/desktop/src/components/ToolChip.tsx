@@ -12,6 +12,8 @@ export const TOOL_LABEL: Record<TurnTool["kind"], string> = {
   web_search: "Search web",
   web_find: "Extract web info",
   browse_web: "Browse website",
+  file_op: "Change files",
+  clipboard: "Clipboard",
   calendar: "Check Calendar",
   see_screen: "Look at screen",
   screen_ui: "Read screen UI",
@@ -21,7 +23,7 @@ export const TOOL_LABEL: Record<TurnTool["kind"], string> = {
 };
 
 /** Tools that change something or reach a person; they always show "Confirm". */
-const CONFIRM_TOOLS = new Set<TurnTool["kind"]>(["send_email", "system_setting"]);
+const CONFIRM_TOOLS = new Set<TurnTool["kind"]>(["send_email", "system_setting", "file_op", "clipboard"]);
 
 /** One tool Nexo asked for: runs after Auto-review allows it or the user clicks. */
 export function ToolChip({

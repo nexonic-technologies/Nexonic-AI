@@ -50,3 +50,16 @@ test("browse tool parses with or without 'web' and keeps the question", () => {
   assert.equal(b.tool?.kind, "browse_web");
   assert.equal(b.tool?.target, "https://shop.example.com");
 });
+
+test("file and clipboard tools parse their piped targets", () => {
+  const mv = splitReply("Tidying up.\nTOOL: file move | ~/Downloads/a.pdf | ~/Documents", true);
+  assert.equal(mv.tool?.kind, "file_op");
+  assert.equal(mv.tool?.target, "move | ~/Downloads/a.pdf | ~/Documents");
+  const wr = splitReply('Saving it.\nTOOL: file write_file | <~/Documents/plan.md> | "# Plan\\nShip it"', true);
+  assert.equal(wr.tool?.target, "write_file | ~/Documents/plan.md | # Plan\\nShip it");
+  const rd = splitReply("Let me look.\nTOOL: clipboard", true);
+  assert.equal(rd.tool?.kind, "clipboard");
+  assert.equal(rd.tool?.target, "read");
+  const cp = splitReply("Copied.\nTOOL: clipboard write | Hello Ali", true);
+  assert.equal(cp.tool?.target, "write | Hello Ali");
+});

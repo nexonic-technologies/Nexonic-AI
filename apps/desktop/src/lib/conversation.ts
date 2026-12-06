@@ -21,6 +21,8 @@ export type ToolKind =
   | "web_search"
   | "web_find"
   | "browse_web"
+  | "file_op"
+  | "clipboard"
   | "calendar"
   | "see_screen"
   | "screen_ui"
@@ -83,7 +85,7 @@ export interface TurnAction {
 /** Pipe-separated tools (`send email`, `setting`, `web find`): models often copy the
  * `<placeholder>` brackets or quotes from the prompt into each part, e.g.
  * `<alex@x.com> | <Hi> | <Body>`. Strip them per part so the address stays valid. */
-const PIPED_TOOLS = new Set<TurnTool["kind"]>(["send_email", "system_setting", "web_find", "browse_web"]);
+const PIPED_TOOLS = new Set<TurnTool["kind"]>(["send_email", "system_setting", "web_find", "browse_web", "file_op", "clipboard"]);
 
 export function cleanToolTarget(kind: TurnTool["kind"], raw: string): string {
   const strip = (v: string) => v.trim().replace(/^["'<“]+|["'>”]+$/g, "").trim();
@@ -176,6 +178,10 @@ export function splitReply(
                           ? { kind: "camera_detect" as const, target: "live frame" }
                           : /^TOOL:\s*send\s+email\s+(.+)$/i.exec(l)
                             ? { kind: "send_email" as const, target: l.replace(/^TOOL:\s*send\s+email\s+/i, "") }
+                            : /^TOOL:\s*files?\s+(.+)$/i.exec(l)
+                            ? { kind: "file_op" as const, target: l.replace(/^TOOL:\s*files?\s+/i, "") }
+                            : /^TOOL:\s*clipboard(?:\s+(.+))?$/i.exec(l)
+                            ? { kind: "clipboard" as const, target: l.replace(/^TOOL:\s*clipboard\s*/i, "") || "read" }
                             : /^TOOL:\s*(?:system\s+)?settings?\s+(.+)$/i.exec(l)
                               ? { kind: "system_setting" as const, target: l.replace(/^TOOL:\s*(?:system\s+)?settings?\s+/i, "") }
                               : null;

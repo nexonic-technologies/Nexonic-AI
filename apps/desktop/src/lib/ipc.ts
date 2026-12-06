@@ -752,6 +752,8 @@ export type RuleTargetKind =
   | "web_search"
   | "web_find"
   | "browse_web"
+  | "file_op"
+  | "clipboard"
   | "calendar"
   | "see_screen"
   | "screen_ui"

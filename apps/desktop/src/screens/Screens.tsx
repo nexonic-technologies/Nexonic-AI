@@ -1491,6 +1491,8 @@ const TARGET_LABEL: Record<RuleTargetKind, string> = {
   web_search: "Web search",
   web_find: "Extract web info",
   browse_web: "Browse website",
+  file_op: "Change files",
+  clipboard: "Clipboard",
   calendar: "Calendar",
   see_screen: "Look at screen",
   screen_ui: "Read screen UI",

@@ -75,7 +75,7 @@ pub fn normalize_target_kind(raw: &str) -> Result<&'static str, String> {
         "all" | "*" | "" => Ok("all"),
         "read_file" | "list_folder" | "find_file" | "fetch_web" | "web_search" | "web_find"
         | "browse_web" | "calendar" | "see_screen" | "screen_ui" | "camera_detect"
-        | "send_email" | "system_setting" | "action" | "background" => {
+        | "send_email" | "system_setting" | "file_op" | "clipboard" | "action" | "background" => {
             Ok(match raw.trim().to_ascii_lowercase().as_str() {
                 "read_file" => "read_file",
                 "list_folder" => "list_folder",
@@ -90,6 +90,8 @@ pub fn normalize_target_kind(raw: &str) -> Result<&'static str, String> {
                 "camera_detect" => "camera_detect",
                 "send_email" => "send_email",
                 "system_setting" => "system_setting",
+                "file_op" => "file_op",
+                "clipboard" => "clipboard",
                 "action" => "action",
                 _ => "background",
             })
@@ -142,6 +144,15 @@ fn classify_action(kind: &str, target: &str) -> ActionCategory {
         .unwrap_or("")
         .trim()
         .to_ascii_lowercase();
+    if lower_k == "file_op"
+        && matches!(
+            setting_key.replace([' ', '-'], "_").as_str(),
+            "trash" | "delete" | "remove" | "recycle"
+        )
+    {
+        // Recoverable (Trash), but still always asked: never auto-run by a rule.
+        return ActionCategory::HighImpact(HighImpactAction::PermanentDeletion);
+    }
     if lower_k == "system_setting" && matches!(setting_key.as_str(), "access" | "permissions") {
         return ActionCategory::HighImpact(HighImpactAction::SecuritySettingChange);
     }
@@ -177,8 +188,9 @@ fn required_capability(kind: &str, mode: ExecutionMode) -> Option<nexonic_permis
         "calendar" => Some(Capability::Applications),
         "see_screen" | "screen_ui" => Some(Capability::Screen),
         "camera_detect" => Some(Capability::Camera),
-        "send_email" | "system_setting" | "action" | "type" | "press" | "click" | "app" | "url"
-        | "file" | "folder" => Some(Capability::ComputerAutomation),
+        "send_email" | "system_setting" | "file_op" | "action" | "type" | "press" | "click"
+        | "app" | "url" | "file" | "folder" => Some(Capability::ComputerAutomation),
+        "clipboard" => Some(Capability::Applications),
         "background" | "proactive" => Some(Capability::BackgroundReasoning),
         _ => None,
     }
@@ -699,5 +711,29 @@ mod tests {
         let section = rules_prompt_section(&mem).unwrap();
         assert!(section.contains("Preauth web research"));
         assert!(section.contains("Check official docs first."));
+    }
+
+    #[test]
+    fn m90_file_trash_and_permission_changes_always_ask() {
+        assert!(matches!(
+            classify_action("file_op", "trash | ~/Downloads/old.zip"),
+            ActionCategory::HighImpact(HighImpactAction::PermanentDeletion)
+        ));
+        assert!(matches!(
+            classify_action("file_op", "move | ~/Downloads/a.pdf | ~/Documents"),
+            ActionCategory::Mutating
+        ));
+        assert!(matches!(
+            classify_action("system_setting", "access | full_rw"),
+            ActionCategory::HighImpact(HighImpactAction::SecuritySettingChange)
+        ));
+        assert!(matches!(
+            classify_action("clipboard", "read"),
+            ActionCategory::Mutating
+        ));
+        assert!(matches!(
+            classify_action("browse_web", "https://example.com"),
+            ActionCategory::ReadOnly
+        ));
     }
 }

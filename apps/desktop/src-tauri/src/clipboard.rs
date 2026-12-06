@@ -1,0 +1,114 @@
+//! M90: read or write the clipboard with the system's own tools (no extra crates).
+//! macOS `pbpaste`/`pbcopy`, Windows PowerShell `Get-/Set-Clipboard`,
+//! Linux `wl-paste`/`wl-copy` (Wayland) or `xclip` (X11).
+
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+/// Most text Nexo reads from or puts on the clipboard.
+pub const MAX_CLIP_CHARS: usize = 20_000;
+
+fn run_out(cmd: &str, args: &[&str]) -> Option<String> {
+    let out = Command::new(cmd)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn run_in(cmd: &str, args: &[&str], text: &str) -> bool {
+    let Ok(mut child) = Command::new(cmd)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    let wrote = child
+        .stdin
+        .take()
+        .is_some_and(|mut s| s.write_all(text.as_bytes()).is_ok());
+    wrote && child.wait().is_ok_and(|st| st.success())
+}
+
+pub fn read() -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    let got = run_out("pbpaste", &[]);
+    #[cfg(target_os = "windows")]
+    let got = run_out(
+        "powershell",
+        &[
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Get-Clipboard -Raw",
+        ],
+    );
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let got = run_out("wl-paste", &["--no-newline"])
+        .or_else(|| run_out("xclip", &["-selection", "clipboard", "-o"]));
+    let text = got.ok_or("Could not read the clipboard on this computer.")?;
+    Ok(text.chars().take(MAX_CLIP_CHARS).collect())
+}
+
+pub fn write(text: &str) -> Result<(), String> {
+    let text: String = text.chars().take(MAX_CLIP_CHARS).collect();
+    #[cfg(target_os = "macos")]
+    let ok = run_in("pbcopy", &[], &text);
+    #[cfg(target_os = "windows")]
+    let ok = run_in(
+        "powershell",
+        &[
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "$t = [Console]::In.ReadToEnd(); Set-Clipboard -Value $t",
+        ],
+        &text,
+    );
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let ok = run_in("wl-copy", &[], &text) || run_in("xclip", &["-selection", "clipboard"], &text);
+    if ok {
+        Ok(())
+    } else {
+        Err("Could not write to the clipboard on this computer.".into())
+    }
+}
+
+/// `read` or `write | text`.
+pub fn parse(target: &str) -> Result<Option<String>, String> {
+    let (op, rest) = target
+        .split_once('|')
+        .map(|(a, b)| (a.trim(), Some(b.trim())))
+        .unwrap_or((target.trim(), None));
+    match op.to_ascii_lowercase().as_str() {
+        "read" | "get" | "paste" | "" => Ok(None),
+        "write" | "set" | "copy" => match rest {
+            Some(t) if !t.is_empty() => Ok(Some(t.to_string())),
+            _ => Err("Add the text to copy after `write |`.".into()),
+        },
+        _ => Err("Use `clipboard read` or `clipboard write | text`.".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_clipboard_targets() {
+        assert_eq!(parse("read").unwrap(), None);
+        assert_eq!(parse("").unwrap(), None);
+        assert_eq!(
+            parse("write | Hello Ali").unwrap(),
+            Some("Hello Ali".into())
+        );
+        assert!(parse("write |").is_err());
+        assert!(parse("wipe").is_err());
+    }
+}

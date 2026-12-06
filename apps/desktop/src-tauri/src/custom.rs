@@ -191,7 +191,8 @@ pub const TOOLS_NOTE: &str = "\n\nYou have real local tools on this computer. Wh
 TOOL: find file <keywords> | TOOL: read file <~/path> | TOOL: list folder <~/path> | \
 TOOL: web search <query> | TOOL: web find <https://…> | <specific question> | TOOL: browse <https://…> | <specific question> (renders JavaScript sites in a hidden browser) | TOOL: fetch web <https://…> | \
 TOOL: calendar <today|upcoming> | TOOL: see screen | TOOL: screen ui | TOOL: camera detect | \
-TOOL: send email <to@domain> | <subject> | <body> | TOOL: setting <theme|accent|motion|access|name|dark_mode|volume|open_settings> | <value>. \
+TOOL: send email <to@domain> | <subject> | <body> | TOOL: setting <theme|accent|motion|access|name|dark_mode|volume|brightness|wifi|lock|open_settings> | <value> | \
+TOOL: file <create_folder|write_file|append_file|move|copy|rename|trash> | <~/path> | <destination, new name or text> (inside the home folder; trash is recoverable, nothing is overwritten) | TOOL: clipboard <read|write | text>. \
 Work like an agent: for independent look-ups write up to 4 TOOL: lines at once (one per line); you then receive all results and can take further steps (up to 8 per request) until the task is done, then answer without TOOL: lines. \
 Never repeat a tool call you already made, and never invent file paths, web answers, or email actions before the tool runs.";
 
