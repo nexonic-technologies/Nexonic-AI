@@ -6,9 +6,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { ActionChip } from "./ActionChip";
+import { ToolChip } from "./ToolChip";
 import { NexoRobot3D } from "./NexoRobot3D";
 import { ai } from "../lib/assistant";
-import { useConversation } from "../lib/conversation";
+import { useConversation, type TurnAction, type TurnTool } from "../lib/conversation";
 import { inDesktop, ipc, type BrainStatus, type MascotPrefs, type PermissionsView } from "../lib/ipc";
 import {
   DEFAULT_MASCOT_PREFS,
@@ -127,6 +128,41 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
   const prefsVoice = withDefaults(storedVoice);
   const speaker = useSpeaker(prefsVoice, () => undefined, () => undefined, () => undefined, () => true);
   const convo = useConversation(undefined, speaker.feed);
+  const autoChainCount = useRef(0);
+
+  const settleAction = useCallback((id: number, a: TurnAction) => {
+    convo.settle(id, a);
+    if (a.state !== "ask") {
+      void ipc.outcomeRecord(a.kind, a.target, a.state, a.result ?? "").catch(() => undefined);
+    }
+  }, [convo]);
+
+  const settleTool = useCallback((id: number, tool: TurnTool) => {
+    convo.settleTool(id, tool);
+    if (tool.state !== "ask") {
+      void ipc.outcomeRecord(tool.kind, tool.target, tool.state, tool.output?.title ?? tool.error ?? "").catch(() => undefined);
+    }
+  }, [convo]);
+
+  const sendToolResult = useCallback((tool: TurnTool) => {
+    if (!tool.output || convo.busy || autoChainCount.current >= 2) return;
+    autoChainCount.current += 1;
+    void convo.send(
+      `Here is the ${tool.output.title} result. Directly answer the user or run any remaining step.`,
+      {
+        label: tool.output.title,
+        text: tool.output.content,
+      },
+    ).finally(() => {
+      window.setTimeout(() => { autoChainCount.current = 0; }, 1200);
+    });
+  }, [convo]);
+
+  const quickPrompt = (template: string) => {
+    setCtxMenu(null);
+    setDrawerOpen(true);
+    setDraft(template);
+  };
 
   const listening = useListening({
     locale: prefsVoice.listenLocale,
@@ -612,9 +648,30 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
               {convo.turns.slice(-6).map((t) => (
                 <li key={t.id} className={`nexo-drawer-turn ${t.who === "You" ? "you" : ""}`}>
                   <b>{t.who}</b>
+                  {t.reasoning && t.who !== "You" && (
+                    <details className="nexo-think-details">
+                      <summary>Thinking</summary>
+                      <small>{t.reasoning}</small>
+                    </details>
+                  )}
+                  {t.plan && t.plan.length > 0 && t.who !== "You" && (
+                    <div className="nexo-plan-mini">
+                      {t.plan.slice(0, 4).map((p, idx) => (
+                        <small key={idx}>{p.checked ? "✓" : "•"} {p.text}</small>
+                      ))}
+                    </div>
+                  )}
                   <p>{t.text || (t.streaming ? "Thinking…" : t.error || "")}</p>
+                  {t.tool && t.who !== "You" && (
+                    <ToolChip
+                      tool={t.tool}
+                      busyReply={convo.busy}
+                      onSettle={(next) => settleTool(t.id, next)}
+                      onUse={sendToolResult}
+                    />
+                  )}
                   {t.action && t.who !== "You" && (
-                    <ActionChip who={t.who} action={t.action} onSettle={(a) => convo.settle(t.id, a)} />
+                    <ActionChip who={t.who} action={t.action} onSettle={(a) => settleAction(t.id, a)} />
                   )}
                 </li>
               ))}
@@ -622,7 +679,19 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
             <div className="nexo-drawer-foot">
               <div className="nexo-quick-pills">
                 <button type="button" className="nexo-qpill" disabled={prefs.screenAccess === "off"} onClick={() => void askAboutScreen()}>
-                  Explain Screen ({prefs.screenAccess})
+                  Screen ({prefs.screenAccess})
+                </button>
+                <button type="button" className="nexo-qpill" onClick={() => quickPrompt("Find my file: ")}>
+                  Find File
+                </button>
+                <button type="button" className="nexo-qpill" onClick={() => quickPrompt("Search the web for ")}>
+                  Web Search
+                </button>
+                <button type="button" className="nexo-qpill" onClick={() => quickPrompt("Send an email to ")}>
+                  Send Email
+                </button>
+                <button type="button" className="nexo-qpill" onClick={() => quickPrompt("Change setting: ")}>
+                  Settings
                 </button>
                 <button type="button" className="nexo-qpill" onClick={() => void listening[listening.phase === "listening" ? "stop" : "start"]()}>
                   {listening.phase === "listening" ? "Stop Mic" : "Voice"}
@@ -723,6 +792,18 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
           </button>
           <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => void askAboutScreen()}>
             <span>Explain active screen</span><small>{prefs.screenAccess}</small>
+          </button>
+          <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => quickPrompt("Find my file: ")}>
+            <span>Find a file on computer</span><small>Search</small>
+          </button>
+          <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => quickPrompt("Open website and find out: ")}>
+            <span>Browse &amp; research web</span><small>Web</small>
+          </button>
+          <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => quickPrompt("Send an email to ")}>
+            <span>Compose &amp; send email</span><small>Mail</small>
+          </button>
+          <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => quickPrompt("Change setting: ")}>
+            <span>Change computer/app setting</span><small>System</small>
           </button>
           <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => { setCtxMenu(null); setDrawerOpen(true); void listening[listening.phase === "listening" ? "stop" : "start"](); }}>
             <span>{listening.phase === "listening" ? "Stop listening" : "Voice chat"}</span><small>Mic</small>

@@ -6,6 +6,7 @@ import { NeuralCore, NODE_COLORS } from "./components/NeuralCore";
 import { DataLinks } from "./components/DataLinks";
 import { ContextDialogs, ContextTrigger, useContextCapture } from "./components/ContextDialogs";
 import { ActionChip } from "./components/ActionChip";
+import { ToolChip } from "./components/ToolChip";
 import { useRoutineEvents, useRoutines, type Routine } from "./lib/routines";
 import { CountUp, RollText, SplitText, useCycle } from "./components/MotionText";
 import {
@@ -327,6 +328,29 @@ export function App() {
       if (succeeded) setBurst({ id: "Action", at: performance.now() });
     };
   }, []);
+  // Sync workspace setting changes applied by Nexo's `system_setting` tool (Chat or Mascot)
+  useEffect(() => {
+    if (!inDesktop()) return;
+    let gone = false;
+    let stop: (() => void) | undefined;
+    void import("@tauri-apps/api/event").then(({ listen }) =>
+      listen<{ key: string; value: string }>("workspace-setting-changed", (ev) => {
+        if (gone || !ev.payload) return;
+        const { key, value } = ev.payload;
+        if (key === "theme" && (value === "dark" || value === "light")) setTheme(value);
+        else if (key === "motion" && (value === "off" || value === "minimal" || value === "balanced" || value === "cinematic")) {
+          setMotion(value);
+        } else if (key === "accent") {
+          void ipc.personalizationGet().then((p) => { if (!gone && p) setProfile(p); });
+        } else if (key === "access") {
+          void ipc.permissions().then((p) => { if (!gone && p) setPerms(p); });
+        }
+        log("settings", `Applied setting: ${key} -> ${value}`);
+      }).then((u) => { if (gone) u(); else stop = u; }),
+    );
+    return () => { gone = true; stop?.(); };
+  }, [log, setMotion, setTheme]);
+
   // Proactive advice (M34): gentle on-device check-ins when BackgroundReasoning is allowed.
   useEffect(() => {
     if (!inDesktop()) return;
@@ -374,13 +398,20 @@ export function App() {
       void ipc.outcomeRecord(tool.kind, tool.target, tool.state, tool.output?.title ?? tool.error ?? "").catch(() => undefined);
     }
   };
-  const sendToolResult = (tool: TurnTool) => {
-    if (!tool.output || convo.busy) return;
-    void convo.send(`Continue with the ${tool.output.title} result.`, {
-      label: tool.output.title,
-      text: tool.output.content,
+  const autoChainCount = useRef(0);
+  const sendToolResult = useCallback((tool: TurnTool) => {
+    if (!tool.output || convo.busy || autoChainCount.current >= 2) return;
+    autoChainCount.current += 1;
+    void convo.send(
+      `Here is the ${tool.output.title} result. Use it to directly answer the user's request (or run any remaining step).`,
+      {
+        label: tool.output.title,
+        text: tool.output.content,
+      },
+    ).finally(() => {
+      window.setTimeout(() => { autoChainCount.current = 0; }, 1200);
     });
-  };
+  }, [convo]);
   const hearing = listening.phase === "listening" || listening.phase === "finishing";
   const micGranted = granted("Microphone");
   const talk = useCallback(async () => {
@@ -1472,71 +1503,6 @@ function FocusPanel() {
         <button type="submit" aria-label="Add"><Icon name="plus" size={16} /></button>
       </form>
     </Panel>
-  );
-}
-
-const TOOL_LABEL: Record<TurnTool["kind"], string> = {
-  read_file: "Read file",
-  list_folder: "List folder",
-  fetch_web: "Fetch website",
-  calendar: "Check Calendar",
-  see_screen: "Look at screen",
-  screen_ui: "Read screen UI",
-};
-
-function ToolChip({ tool, busyReply, onSettle, onUse }: {
-  tool: TurnTool;
-  busyReply: boolean;
-  onSettle: (t: TurnTool) => void;
-  onUse: (t: TurnTool) => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const autoChecked = useRef(false);
-  const run = useCallback(() => {
-    if (busy) return;
-    setBusy(true);
-    void ipc.toolRun(tool.kind, tool.target, true)
-      .then((output) => {
-        if (!output) throw new Error("Tool execution requires the desktop app.");
-        onSettle({ ...tool, state: "done", output });
-      })
-      .catch((e) => onSettle({ ...tool, state: "failed", error: String(e) }))
-      .finally(() => setBusy(false));
-  }, [busy, onSettle, tool]);
-
-  useEffect(() => {
-    if (tool.state !== "ask" || autoChecked.current || !inDesktop()) return;
-    autoChecked.current = true;
-    void ipc.rulesPreflight("interactive", tool.kind, tool.target, "").then((v) => {
-      if (!v) return;
-      if (v.verdict === "allow") run();
-      else if (v.verdict === "deny") onSettle({ ...tool, state: "declined", error: v.reason });
-    }).catch(() => undefined);
-  }, [onSettle, run, tool]);
-  if (tool.state === "ask") {
-    return (
-      <div className="action-chip" role="group" aria-label={`${TOOL_LABEL[tool.kind]} ${tool.target}`}>
-        <Icon name="crosshair" size={13} />
-        <span>{TOOL_LABEL[tool.kind]}: <b>{tool.target}</b>?</span>
-        <button type="button" className="primary-btn" disabled={busy} onClick={run}>{busy ? "Running…" : "Run tool"}</button>
-        <button type="button" className="secondary" disabled={busy} onClick={() => onSettle({ ...tool, state: "declined" })}>No</button>
-      </div>
-    );
-  }
-  if (tool.state === "done" && tool.output) {
-    return (
-      <div className="tool-out">
-        <small className="action-chip settled done"><Icon name="check" size={11} />{tool.output.title}</small>
-        <pre>{tool.output.content.slice(0, 600)}{tool.output.content.length > 600 || tool.output.truncated ? "…" : ""}</pre>
-        <button type="button" className="secondary" disabled={busyReply} onClick={() => onUse(tool)}>Continue with result</button>
-      </div>
-    );
-  }
-  return (
-    <small className={`action-chip settled ${tool.state}`}>
-      <Icon name="x" size={11} />
-      {tool.state === "declined" ? "Tool skipped." : tool.error ?? "Tool failed"}
-    </small>
   );
 }
 

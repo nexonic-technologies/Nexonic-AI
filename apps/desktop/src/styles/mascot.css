@@ -424,3 +424,11 @@ html.mascot-mode, body.mascot-body {
 [data-theme="light"] .nexo-ctx-item { color: var(--text); }
 [data-theme="light"] .nexo-ctx-item:hover { background: rgb(var(--core-rgb) / 0.12); color: var(--text); }
 [data-theme="light"] .nexo-ctx-item small { color: var(--text-muted); }
+
+.nexo-think-details { margin: 2px 0; font-size: 11px; color: #94a3b8; }
+.nexo-think-details summary { cursor: pointer; font-weight: 600; color: #a5b4fc; }
+.nexo-think-details small { display: block; margin-top: 2px; white-space: pre-wrap; color: #cbd5e1; }
+.nexo-plan-mini { display: grid; gap: 2px; margin: 3px 0; padding: 4px 6px; border-radius: 6px; background: rgb(148 163 184 / 0.08); font-size: 10.5px; color: #cbd5e1; }
+[data-theme="light"] .nexo-think-details summary { color: var(--core); }
+[data-theme="light"] .nexo-think-details small,
+[data-theme="light"] .nexo-plan-mini { color: var(--text-muted); }

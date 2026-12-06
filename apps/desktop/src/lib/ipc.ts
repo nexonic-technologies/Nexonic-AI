@@ -721,7 +721,22 @@ export interface OutcomeEntry {
 }
 
 export type AuthorityTier = "auto" | "preauthorized" | "ask" | "never";
-export type RuleTargetKind = "all" | "read_file" | "list_folder" | "fetch_web" | "calendar" | "see_screen" | "screen_ui" | "action" | "background";
+export type RuleTargetKind =
+  | "all"
+  | "read_file"
+  | "list_folder"
+  | "find_file"
+  | "fetch_web"
+  | "web_search"
+  | "web_find"
+  | "calendar"
+  | "see_screen"
+  | "screen_ui"
+  | "camera_detect"
+  | "send_email"
+  | "system_setting"
+  | "action"
+  | "background";
 
 export interface CustomRule {
   id: string;

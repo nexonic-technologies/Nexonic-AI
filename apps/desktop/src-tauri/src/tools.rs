@@ -10,10 +10,13 @@ use std::path::Path;
 use nexonic_memory_engine::persist::PersistentMemory;
 use nexonic_permissions::Capability;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, State};
 
-use crate::computer::{home_dir, home_path};
-use crate::context::fetch_website_text;
+use crate::computer::{home_dir, home_path, open_external_scheme};
+use crate::context::{
+    encode_uri_component, fetch_website_text, format_found_files_list, search_computer_paths,
+    web_find_sync, web_search_sync, Found,
+};
 use crate::see::allowed;
 use crate::AppState;
 
@@ -187,12 +190,260 @@ fn read_calendar(scope: &str) -> Result<ToolOutput, String> {
     }
 }
 
-/// Runs a permission-gated tool (`read_file`, `list_folder`, `fetch_web`, `calendar`)
-/// after checking Auto-review preflight against Custom Rules and capabilities.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkspaceSettingEvent {
+    key: String,
+    value: String,
+}
+
+fn validate_email_recipient(raw: &str) -> Result<String, String> {
+    let to = raw.trim();
+    if to.is_empty() || to.len() > 254 || to.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err("Enter a valid email recipient address (e.g. alex@example.com).".into());
+    }
+    let Some((local, dom)) = to.split_once('@') else {
+        return Err("Email recipient must contain '@' and a domain.".into());
+    };
+    if local.is_empty() || dom.is_empty() || !dom.contains('.') {
+        return Err("Enter a complete email recipient domain (e.g. alex@example.com).".into());
+    }
+    Ok(to.to_string())
+}
+
+pub fn parse_email_spec(target: &str) -> Result<(String, String, String), String> {
+    let mut parts = target.splitn(3, '|');
+    let to_raw = parts.next().unwrap_or("");
+    let to = validate_email_recipient(to_raw)?;
+    let subject = parts
+        .next()
+        .unwrap_or("Message from Nexonic AI")
+        .replace(['\r', '\n'], " ")
+        .trim()
+        .chars()
+        .take(180)
+        .collect::<String>();
+    let body = parts
+        .next()
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(2000)
+        .collect::<String>();
+    Ok((
+        to,
+        if subject.is_empty() {
+            "Message from Nexonic AI".into()
+        } else {
+            subject
+        },
+        body,
+    ))
+}
+
+fn send_email_draft(target: &str) -> Result<ToolOutput, String> {
+    let (to, subject, body) = parse_email_spec(target)?;
+    let mailto = format!(
+        "mailto:{}?subject={}&body={}",
+        to,
+        encode_uri_component(&subject),
+        encode_uri_component(&body)
+    );
+    open_external_scheme(&mailto)?;
+    Ok(ToolOutput {
+        kind: "send_email".into(),
+        target: to.clone(),
+        title: format!("Email Draft · {to}"),
+        content: format!("Opened mail compose draft:\nTo: {to}\nSubject: {subject}\n\n{body}"),
+        truncated: false,
+    })
+}
+
+pub fn parse_setting_spec(target: &str) -> Result<(String, String), String> {
+    let (k, v) = target
+        .split_once('|')
+        .or_else(|| target.split_once('='))
+        .or_else(|| target.trim().split_once(' '))
+        .ok_or("Specify setting as `<key> | <value>` (e.g. `theme | light` or `volume | 60`).")?;
+    let key = k.trim().to_ascii_lowercase().replace([' ', '-'], "_");
+    let val = v.trim().to_string();
+    if key.is_empty() || val.is_empty() {
+        return Err("Both setting key and value are required.".into());
+    }
+    Ok((key, val))
+}
+
+fn apply_os_setting(key: &str, value: &str) -> Result<String, String> {
+    let val_lower = value.trim().to_ascii_lowercase();
+    match key {
+        "dark_mode" | "os_theme" => {
+            #[cfg(target_os = "macos")]
+            {
+                let mode_expr = match val_lower.as_str() {
+                    "on" | "dark" | "true" => "true",
+                    "off" | "light" | "false" => "false",
+                    "toggle" => "not dark mode",
+                    _ => return Err("Use dark_mode with `on`, `off`, or `toggle`.".into()),
+                };
+                let script = format!(
+                    "tell application \"System Events\" to tell appearance preferences to set dark mode to {mode_expr}"
+                );
+                let out = std::process::Command::new("osascript")
+                    .args(["-e", &script])
+                    .output()
+                    .map_err(|e| format!("Could not update macOS appearance: {e}"))?;
+                if !out.status.success() {
+                    return Err("macOS did not allow changing appearance mode (check Automation permission).".into());
+                }
+                Ok(format!("macOS Dark Mode set to {val_lower}."))
+            }
+            #[cfg(target_os = "windows")]
+            {
+                let reg_val = match val_lower.as_str() {
+                    "on" | "dark" | "true" => "0",
+                    "off" | "light" | "false" => "1",
+                    _ => return Err("Use dark_mode with `on` or `off` on Windows.".into()),
+                };
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                let ps = format!(
+                    "Set-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize' -Name AppsUseLightTheme -Value {reg_val}"
+                );
+                let out = std::process::Command::new("powershell")
+                    .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .output()
+                    .map_err(|e| format!("Could not change Windows theme: {e}"))?;
+                if !out.status.success() {
+                    return Err("Windows rejected the theme registry update.".into());
+                }
+                Ok(format!("Windows app theme set to {val_lower}."))
+            }
+            #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+            {
+                let scheme = if matches!(val_lower.as_str(), "on" | "dark" | "true") {
+                    "prefer-dark"
+                } else {
+                    "prefer-light"
+                };
+                let _ = std::process::Command::new("gsettings")
+                    .args(["set", "org.gnome.desktop.interface", "color-scheme", scheme])
+                    .status();
+                Ok(format!("Requested desktop color-scheme {scheme}."))
+            }
+        }
+        "volume" | "sound" => {
+            #[cfg(target_os = "macos")]
+            {
+                let script = match val_lower.as_str() {
+                    "mute" => "set volume with output muted".to_string(),
+                    "unmute" => "set volume without output muted".to_string(),
+                    _ => {
+                        let lvl: u8 = val_lower
+                            .trim_end_matches('%')
+                            .parse()
+                            .map_err(|_| "Volume must be 0-100, `mute`, or `unmute`.".to_string())?;
+                        format!("set volume output volume {}", lvl.min(100))
+                    }
+                };
+                let out = std::process::Command::new("osascript")
+                    .args(["-e", &script])
+                    .output()
+                    .map_err(|e| format!("Could not adjust volume: {e}"))?;
+                if !out.status.success() {
+                    return Err("macOS volume adjustment failed.".into());
+                }
+                Ok(format!("System volume updated ({val_lower})."))
+            }
+            #[cfg(target_os = "linux")]
+            {
+                let arg = match val_lower.as_str() {
+                    "mute" => "set-sink-mute @DEFAULT_SINK@ 1".to_string(),
+                    "unmute" => "set-sink-mute @DEFAULT_SINK@ 0".to_string(),
+                    _ => {
+                        let lvl: u8 = val_lower
+                            .trim_end_matches('%')
+                            .parse()
+                            .map_err(|_| "Volume must be 0-100, `mute`, or `unmute`.".to_string())?;
+                        format!("set-sink-volume @DEFAULT_SINK@ {}%", lvl.min(100))
+                    }
+                };
+                let parts: Vec<&str> = arg.split_whitespace().collect();
+                let _ = std::process::Command::new("pactl").args(parts).status();
+                Ok(format!("System audio updated ({val_lower})."))
+            }
+            #[cfg(all(not(target_os = "macos"), not(target_os = "linux")))]
+            {
+                let _ = open_external_scheme("ms-settings:sound");
+                Ok("Opened Windows Sound settings.".into())
+            }
+        }
+        "open_settings" | "os_settings" | "system_preferences" => {
+            #[cfg(target_os = "macos")]
+            {
+                let uri = match val_lower.as_str() {
+                    "wifi" | "wi-fi" | "network" => "x-apple.systempreferences:com.apple.wifi-settings-extension",
+                    "bluetooth" => "x-apple.systempreferences:com.apple.BluetoothSettings",
+                    "display" | "screen" => "x-apple.systempreferences:com.apple.Displays-Settings.extension",
+                    "sound" | "audio" => "x-apple.systempreferences:com.apple.Sound-Settings.extension",
+                    "privacy" | "security" => "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension",
+                    "battery" | "power" => "x-apple.systempreferences:com.apple.Battery-Settings.extension",
+                    "notifications" => "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
+                    "keyboard" => "x-apple.systempreferences:com.apple.Keyboard-Settings.extension",
+                    _ => "x-apple.systempreferences:com.apple.systempreferences.GeneralSettings",
+                };
+                open_external_scheme(uri)?;
+                Ok(format!("Opened macOS Settings ({val_lower})."))
+            }
+            #[cfg(target_os = "windows")]
+            {
+                let uri = match val_lower.as_str() {
+                    "wifi" | "wi-fi" | "network" => "ms-settings:network-wifi",
+                    "bluetooth" => "ms-settings:bluetooth",
+                    "display" | "screen" => "ms-settings:display",
+                    "sound" | "audio" => "ms-settings:sound",
+                    "privacy" | "security" => "ms-settings:privacy",
+                    "battery" | "power" => "ms-settings:powersleep",
+                    "notifications" => "ms-settings:notifications",
+                    "keyboard" => "ms-settings:typing",
+                    _ => "ms-settings:about",
+                };
+                open_external_scheme(uri)?;
+                Ok(format!("Opened Windows Settings ({val_lower})."))
+            }
+            #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+            {
+                let panel = match val_lower.as_str() {
+                    "wifi" | "wi-fi" | "network" => "wifi",
+                    "bluetooth" => "bluetooth",
+                    "display" | "screen" => "display",
+                    "sound" | "audio" => "sound",
+                    "privacy" | "security" => "privacy",
+                    "battery" | "power" => "power",
+                    "notifications" => "notifications",
+                    "keyboard" => "keyboard",
+                    _ => "info-overview",
+                };
+                let _ = std::process::Command::new("gnome-control-center")
+                    .arg(panel)
+                    .spawn();
+                Ok(format!("Opened System Settings ({panel})."))
+            }
+        }
+        other => Err(format!(
+            "Unknown system setting `{other}` (use `theme`, `accent`, `motion`, `access`, `name`, `dark_mode`, `volume`, or `open_settings`)."
+        )),
+    }
+}
+
+/// Runs a permission-gated tool (`read_file`, `list_folder`, `find_file`, `fetch_web`,
+/// `web_search`, `web_find`, `calendar`, `see_screen`, `screen_ui`, `camera_detect`,
+/// `send_email`, `system_setting`) after checking Auto-review preflight & capabilities.
 #[tauri::command]
 pub async fn tool_run(
     app: AppHandle,
     state: State<'_, AppState>,
+    found: State<'_, Found>,
     kind: String,
     target: String,
     confirmed: Option<bool>,
@@ -232,6 +483,236 @@ pub async fn tool_run(
             tauri::async_runtime::spawn_blocking(move || list_home_folder(&target, &home))
                 .await
                 .map_err(|e| e.to_string())?
+        }
+        "find_file" => {
+            allowed(&state, Capability::FilesAndFolders, "Files & Folders")?;
+            let home = home_dir()?;
+            let q = target.clone();
+            let home_clone = home.clone();
+            let paths = tauri::async_runtime::spawn_blocking(move || {
+                search_computer_paths(&home_clone, &q)
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            let listed = format_found_files_list(&paths, &home);
+            *found.0.lock().map_err(|e| e.to_string())? = paths;
+            let content = if listed.is_empty() {
+                format!(
+                    "No matching readable files found for \"{}\".",
+                    target.trim()
+                )
+            } else {
+                listed
+                    .iter()
+                    .map(|f| format!("- {} ({})", f.name, f.folder))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
+            Ok(ToolOutput {
+                kind,
+                target: target.clone(),
+                title: format!("Find Files · {} ({})", target.trim(), listed.len()),
+                content,
+                truncated: false,
+            })
+        }
+        "web_search" => {
+            allowed(&state, Capability::WebsiteContext, "Website context")?;
+            let q = target.clone();
+            let ctx = tauri::async_runtime::spawn_blocking(move || web_search_sync(&q))
+                .await
+                .map_err(|e| e.to_string())??;
+            Ok(ToolOutput {
+                kind,
+                target,
+                title: ctx.label,
+                content: ctx.text,
+                truncated: ctx.truncated,
+            })
+        }
+        "web_find" => {
+            allowed(&state, Capability::WebsiteContext, "Website context")?;
+            let (url, topic) = target
+                .split_once('|')
+                .map(|(u, q)| (u.trim().to_string(), q.trim().to_string()))
+                .unwrap_or_else(|| (target.trim().to_string(), String::new()));
+            let ctx = tauri::async_runtime::spawn_blocking(move || web_find_sync(&url, &topic))
+                .await
+                .map_err(|e| e.to_string())??;
+            Ok(ToolOutput {
+                kind,
+                target,
+                title: ctx.label,
+                content: ctx.text,
+                truncated: ctx.truncated,
+            })
+        }
+        "send_email" => {
+            if !confirmed.unwrap_or(false) {
+                return Err("Sending email requires explicit user confirmation.".into());
+            }
+            if allowed(
+                &state,
+                Capability::ComputerAutomation,
+                "Computer automation",
+            )
+            .is_err()
+            {
+                allowed(&state, Capability::Applications, "Applications")?;
+            }
+            tauri::async_runtime::spawn_blocking(move || send_email_draft(&target))
+                .await
+                .map_err(|e| e.to_string())?
+        }
+        "system_setting" => {
+            if !confirmed.unwrap_or(false) {
+                return Err(
+                    "Changing a computer or workspace setting requires confirmation.".into(),
+                );
+            }
+            allowed(
+                &state,
+                Capability::ComputerAutomation,
+                "Computer automation",
+            )?;
+            let (key, val) = parse_setting_spec(&target)?;
+            let summary = match key.as_str() {
+                "theme" => {
+                    let clean = match val.to_ascii_lowercase().as_str() {
+                        "dark" | "light" => val.to_ascii_lowercase(),
+                        _ => return Err("Theme must be `dark` or `light`.".into()),
+                    };
+                    let _ = app.emit(
+                        "workspace-setting-changed",
+                        WorkspaceSettingEvent {
+                            key: "theme".into(),
+                            value: clean.clone(),
+                        },
+                    );
+                    format!("Switched Nexonic AI theme to {clean}.")
+                }
+                "accent" | "palette" => {
+                    let clean = match val.to_ascii_lowercase().as_str() {
+                        "classic" | "cyan" | "aurora" | "cobalt" | "violet" => {
+                            val.to_ascii_lowercase()
+                        }
+                        _ => return Err(
+                            "Accent must be `classic`, `cyan`, `aurora`, `cobalt`, or `violet`."
+                                .into(),
+                        ),
+                    };
+                    {
+                        let mut mem = state.memory.lock().map_err(|e| e.to_string())?;
+                        let mut cur: crate::personalize::Personalization =
+                            crate::learn::load_kv(&mem, crate::personalize::PERSONALIZATION_KEY);
+                        cur.accent = clean.clone();
+                        let saved = crate::personalize::validate(cur)?;
+                        crate::learn::store_kv(
+                            &mut mem,
+                            crate::personalize::PERSONALIZATION_KEY,
+                            &saved,
+                        )?;
+                    }
+                    let _ = app.emit(
+                        "workspace-setting-changed",
+                        WorkspaceSettingEvent {
+                            key: "accent".into(),
+                            value: clean.clone(),
+                        },
+                    );
+                    format!("Updated Nexonic AI accent palette to {clean}.")
+                }
+                "motion" => {
+                    let clean = match val.to_ascii_lowercase().as_str() {
+                        "off" | "minimal" | "balanced" | "cinematic" => val.to_ascii_lowercase(),
+                        _ => {
+                            return Err(
+                                "Motion must be `off`, `minimal`, `balanced`, or `cinematic`."
+                                    .into(),
+                            )
+                        }
+                    };
+                    let _ = app.emit(
+                        "workspace-setting-changed",
+                        WorkspaceSettingEvent {
+                            key: "motion".into(),
+                            value: clean.clone(),
+                        },
+                    );
+                    format!("Updated Nexonic AI motion level to {clean}.")
+                }
+                "access" | "permissions" => {
+                    let clean = val.to_ascii_lowercase();
+                    {
+                        let mut p = state.permissions.lock().map_err(|e| e.to_string())?;
+                        crate::apply_permission_profile(&mut p, &clean)?;
+                    }
+                    let _ = app.emit(
+                        "workspace-setting-changed",
+                        WorkspaceSettingEvent {
+                            key: "access".into(),
+                            value: clean.clone(),
+                        },
+                    );
+                    format!("Applied Nexonic AI permission profile: {clean}.")
+                }
+                "name" | "assistant_name" => {
+                    let clean = val.trim().to_string();
+                    let saved = {
+                        let mut mem = state.memory.lock().map_err(|e| e.to_string())?;
+                        let mut cur: crate::personalize::Personalization =
+                            crate::learn::load_kv(&mem, crate::personalize::PERSONALIZATION_KEY);
+                        cur.assistant_name = clean;
+                        let valid = crate::personalize::validate(cur)?;
+                        crate::learn::store_kv(
+                            &mut mem,
+                            crate::personalize::PERSONALIZATION_KEY,
+                            &valid,
+                        )?;
+                        valid
+                    };
+                    let _ = app.emit("personalization-changed", &saved);
+                    format!("Renamed assistant to {}.", saved.assistant_name)
+                }
+                _ => {
+                    let k_clone = key.clone();
+                    let v_clone = val.clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        apply_os_setting(&k_clone, &v_clone)
+                    })
+                    .await
+                    .map_err(|e| e.to_string())??
+                }
+            };
+            Ok(ToolOutput {
+                kind,
+                target,
+                title: format!("Setting · {key}"),
+                content: summary,
+                truncated: false,
+            })
+        }
+        "camera_detect" => {
+            let det = crate::sensors::camera_detect(app, state, None).await?;
+            let hands_txt = if det.hands.is_empty() {
+                "None".into()
+            } else {
+                det.hands
+                    .iter()
+                    .map(|h| format!("{} {} ({}f)", h.side, h.gesture, h.fingers))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            Ok(ToolOutput {
+                kind,
+                target,
+                title: format!("Camera Vision · {} face(s), {} hand(s)", det.faces, det.hands.len()),
+                content: format!(
+                    "Faces: {} | Humans: {} | Expression: {} | Eyes: {}\nHands: {}\nLight: {}/255\nText:\n{}",
+                    det.faces, det.humans, det.expression, det.eyes, hands_txt, det.luma, det.text
+                ),
+                truncated: det.truncated,
+            })
         }
         "fetch_web" => {
             allowed(&state, Capability::WebsiteContext, "Website context")?;
@@ -399,6 +880,7 @@ pub fn outcome_record(
             st,
             None,
         );
+        crate::learn::record_outcome_lesson(&mut mem, &ev.kind, &ev.target, &ev.status, &ev.detail);
     }
     Ok(())
 }
@@ -459,5 +941,26 @@ mod tests {
         assert!(note.contains("[declined]"));
         assert!(!note.contains("https://example.com/1\n"));
         assert_eq!(format_outcomes_note(&[]), None);
+    }
+
+    #[test]
+    fn parses_email_and_setting_specs_safely() {
+        let (to, subj, body) =
+            parse_email_spec("ali@example.com | Project Update | All tests passed.\r\nBest")
+                .unwrap();
+        assert_eq!(to, "ali@example.com");
+        assert_eq!(subj, "Project Update");
+        assert!(body.contains("All tests passed."));
+        assert!(parse_email_spec("bad email address | hi | body").is_err());
+
+        assert_eq!(
+            parse_setting_spec("theme | light").unwrap(),
+            ("theme".into(), "light".into())
+        );
+        assert_eq!(
+            parse_setting_spec("dark_mode=toggle").unwrap(),
+            ("dark_mode".into(), "toggle".into())
+        );
+        assert!(parse_setting_spec("empty").is_err());
     }
 }

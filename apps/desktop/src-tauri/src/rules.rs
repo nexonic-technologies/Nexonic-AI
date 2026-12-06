@@ -73,16 +73,22 @@ pub fn normalize_tier(raw: &str) -> Result<&'static str, String> {
 pub fn normalize_target_kind(raw: &str) -> Result<&'static str, String> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "all" | "*" | "" => Ok("all"),
-        "read_file" | "list_folder" | "fetch_web" | "calendar" | "see_screen" | "screen_ui"
-        | "camera_detect" | "action" | "background" => {
+        "read_file" | "list_folder" | "find_file" | "fetch_web" | "web_search" | "web_find"
+        | "calendar" | "see_screen" | "screen_ui" | "camera_detect" | "send_email"
+        | "system_setting" | "action" | "background" => {
             Ok(match raw.trim().to_ascii_lowercase().as_str() {
                 "read_file" => "read_file",
                 "list_folder" => "list_folder",
+                "find_file" => "find_file",
                 "fetch_web" => "fetch_web",
+                "web_search" => "web_search",
+                "web_find" => "web_find",
                 "calendar" => "calendar",
                 "see_screen" => "see_screen",
                 "screen_ui" => "screen_ui",
                 "camera_detect" => "camera_detect",
+                "send_email" => "send_email",
+                "system_setting" => "system_setting",
                 "action" => "action",
                 _ => "background",
             })
@@ -138,13 +144,14 @@ fn classify_action(kind: &str, target: &str) -> ActionCategory {
     if FINANCE_CUES.iter().any(|c| combined.contains(c)) {
         return ActionCategory::HighImpact(HighImpactAction::FinancialTransaction);
     }
-    if EXTERNAL_CUES.iter().any(|c| combined.contains(c)) {
+    if lower_k == "send_email" || EXTERNAL_CUES.iter().any(|c| combined.contains(c)) {
         return ActionCategory::HighImpact(HighImpactAction::SensitiveExternalMessage);
     }
 
     match lower_k.as_str() {
-        "read_file" | "list_folder" | "fetch_web" | "calendar" | "see_screen" | "screen_ui"
-        | "camera_detect" | "background" | "proactive" => ActionCategory::ReadOnly,
+        "read_file" | "list_folder" | "find_file" | "fetch_web" | "web_search" | "web_find"
+        | "calendar" | "see_screen" | "screen_ui" | "camera_detect" | "background"
+        | "proactive" => ActionCategory::ReadOnly,
         _ => ActionCategory::Mutating,
     }
 }
@@ -155,14 +162,13 @@ fn required_capability(kind: &str, mode: ExecutionMode) -> Option<nexonic_permis
         return Some(Capability::BackgroundReasoning);
     }
     match kind.trim().to_ascii_lowercase().as_str() {
-        "read_file" | "list_folder" => Some(Capability::FilesAndFolders),
-        "fetch_web" => Some(Capability::WebsiteContext),
+        "read_file" | "list_folder" | "find_file" => Some(Capability::FilesAndFolders),
+        "fetch_web" | "web_search" | "web_find" => Some(Capability::WebsiteContext),
         "calendar" => Some(Capability::Applications),
         "see_screen" | "screen_ui" => Some(Capability::Screen),
         "camera_detect" => Some(Capability::Camera),
-        "action" | "type" | "press" | "click" | "app" | "url" | "file" | "folder" => {
-            Some(Capability::ComputerAutomation)
-        }
+        "send_email" | "system_setting" | "action" | "type" | "press" | "click" | "app" | "url"
+        | "file" | "folder" => Some(Capability::ComputerAutomation),
         "background" | "proactive" => Some(Capability::BackgroundReasoning),
         _ => None,
     }
