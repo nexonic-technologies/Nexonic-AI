@@ -200,16 +200,22 @@ func readFile(_ path: String) -> Never {
     exit(0)
 }
 
-/// One frame from the default camera, after a moment for exposure to settle.
+/// One frame from the default (or selected) camera, after a moment for exposure to settle.
 final class OneFrame: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     let session = AVCaptureSession()
     let queue = DispatchQueue(label: "camera")
     var frames = 0
     var done: ((CGImage) -> Void)?
 
-    func start(_ done: @escaping (CGImage) -> Void) {
+    func start(deviceId: String? = nil, _ done: @escaping (CGImage) -> Void) {
         self.done = done
-        guard let device = AVCaptureDevice.default(for: .video),
+        let device: AVCaptureDevice?
+        if let id = deviceId, !id.isEmpty, let byId = AVCaptureDevice(uniqueID: id) {
+            device = byId
+        } else {
+            device = AVCaptureDevice.default(for: .video)
+        }
+        guard let device,
               let input = try? AVCaptureDeviceInput(device: device), session.canAddInput(input)
         else { fail("No camera is available.", code: "noCamera") }
         session.sessionPreset = .high
@@ -238,6 +244,312 @@ final class OneFrame: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 }
 
 var cameraGrab: OneFrame?
+
+func authStatusLabel(_ status: AVAuthorizationStatus) -> String {
+    switch status {
+    case .authorized: return "granted"
+    case .denied: return "denied"
+    case .restricted: return "restricted"
+    case .notDetermined: return "notDetermined"
+    @unknown default: return "unknown"
+    }
+}
+
+func cameraPositionLabel(_ pos: AVCaptureDevice.Position) -> String {
+    switch pos {
+    case .front: return "front"
+    case .back: return "back"
+    default: return "external"
+    }
+}
+
+func listCameras() -> Never {
+    let status = AVCaptureDevice.authorizationStatus(for: .video)
+    var types: [AVCaptureDevice.DeviceType] = [.builtInWideAngleCamera]
+    if #available(macOS 14.0, *) {
+        types.append(contentsOf: [.external, .continuityCamera])
+    } else {
+        types.append(.externalUnknown)
+    }
+    let session = AVCaptureDevice.DiscoverySession(deviceTypes: types, mediaType: .video, position: .unspecified)
+    let devices: [[String: Any]] = session.devices.map { d in
+        [
+            "id": d.uniqueID,
+            "name": d.localizedName,
+            "position": cameraPositionLabel(d.position),
+            "connected": d.isConnected,
+        ]
+    }
+    emit([
+        "type": "cameras",
+        "authorized": status == .authorized,
+        "status": authStatusLabel(status),
+        "devices": devices,
+    ])
+    exit(0)
+}
+
+func meanLuma(_ image: CGImage) -> Int {
+    let w = 32, h = 24
+    guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                              space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
+    ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+    guard let ptr = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return 0 }
+    var sum = 0.0
+    let count = w * h
+    for i in 0..<count {
+        let off = i * 4
+        sum += Double(ptr[off]) * 0.299 + Double(ptr[off + 1]) * 0.587 + Double(ptr[off + 2]) * 0.114
+    }
+    return Int((sum / Double(count)).rounded())
+}
+
+func pointSpread(_ region: VNFaceLandmarkRegion2D?) -> (minX: CGFloat, maxX: CGFloat, minY: CGFloat, maxY: CGFloat, midY: CGFloat)? {
+    guard let pts = region?.normalizedPoints, !pts.isEmpty else { return nil }
+    var minX = CGFloat.greatestFiniteMagnitude
+    var maxX = -CGFloat.greatestFiniteMagnitude
+    var minY = CGFloat.greatestFiniteMagnitude
+    var maxY = -CGFloat.greatestFiniteMagnitude
+    var sumY: CGFloat = 0
+    for p in pts {
+        if p.x < minX { minX = p.x }
+        if p.x > maxX { maxX = p.x }
+        if p.y < minY { minY = p.y }
+        if p.y > maxY { maxY = p.y }
+        sumY += p.y
+    }
+    return (minX, maxX, minY, maxY, sumY / CGFloat(pts.count))
+}
+
+func analyzeFace(_ face: VNFaceObservation) -> (expression: String, eyes: String, yaw: Int, pitch: Int, roll: Int) {
+    let yawRad = face.yaw?.doubleValue ?? 0
+    let rollRad = face.roll?.doubleValue ?? 0
+    var pitchRad = 0.0
+    if #available(macOS 12.0, *) {
+        pitchRad = face.pitch?.doubleValue ?? 0
+    }
+    let yaw = Int((yawRad * 180.0 / .pi).rounded())
+    let pitch = Int((pitchRad * 180.0 / .pi).rounded())
+    let roll = Int((rollRad * 180.0 / .pi).rounded())
+
+    guard let lm = face.landmarks else {
+        let dir = yaw > 16 ? "Looking right" : yaw < -16 ? "Looking left" : "Neutral"
+        return (dir, "open", yaw, pitch, roll)
+    }
+
+    let leftEye = pointSpread(lm.leftEye)
+    let rightEye = pointSpread(lm.rightEye)
+    let lips = pointSpread(lm.outerLips)
+    let leftBrow = pointSpread(lm.leftEyebrow)
+    let rightBrow = pointSpread(lm.rightEyebrow)
+
+    var eyeRatios: [CGFloat] = []
+    if let le = leftEye, (le.maxX - le.minX) > 0.01 {
+        eyeRatios.append((le.maxY - le.minY) / (le.maxX - le.minX))
+    }
+    if let re = rightEye, (re.maxX - re.minX) > 0.01 {
+        eyeRatios.append((re.maxY - re.minY) / (re.maxX - re.minX))
+    }
+    let avgEye = eyeRatios.isEmpty ? 0.24 : eyeRatios.reduce(0, +) / CGFloat(eyeRatios.count)
+    let eyes = avgEye < 0.14 ? "blinking" : avgEye > 0.34 ? "wide" : "open"
+
+    var interOcular: CGFloat = 0.36
+    if let le = leftEye, let re = rightEye {
+        let lx = (le.minX + le.maxX) * 0.5
+        let rx = (re.minX + re.maxX) * 0.5
+        interOcular = max(0.15, abs(rx - lx))
+    }
+
+    var mouthAspect: CGFloat = 0.2
+    var mouthSpanRatio: CGFloat = 0.68
+    if let m = lips, (m.maxX - m.minX) > 0.01 {
+        let mw = m.maxX - m.minX
+        let mh = m.maxY - m.minY
+        mouthAspect = mh / mw
+        mouthSpanRatio = mw / interOcular
+    }
+
+    var browLift: CGFloat = 0.11
+    if let le = leftEye, let lb = leftBrow {
+        browLift = lb.midY - le.midY
+    } else if let re = rightEye, let rb = rightBrow {
+        browLift = rb.midY - re.midY
+    }
+
+    let expression: String
+    if mouthAspect > 0.45 && browLift > 0.15 {
+        expression = "Surprised"
+    } else if mouthAspect > 0.38 {
+        expression = "Speaking / Open"
+    } else if mouthSpanRatio > 0.84 {
+        expression = "Happy / Smiling"
+    } else if browLift < 0.08 {
+        expression = "Focused / Serious"
+    } else if eyes == "blinking" {
+        expression = "Blinking / Relaxed"
+    } else if abs(yaw) > 18 {
+        expression = yaw > 0 ? "Turned Right" : "Turned Left"
+    } else {
+        expression = "Calm / Neutral"
+    }
+
+    return (expression, eyes, yaw, pitch, roll)
+}
+
+func dist2D(_ a: VNRecognizedPoint, _ b: VNRecognizedPoint) -> Double {
+    hypot(a.location.x - b.location.x, a.location.y - b.location.y)
+}
+
+func classifyHand(_ obs: VNHumanHandPoseObservation) -> [String: Any]? {
+    guard let pts = try? obs.recognizedPoints(.all),
+          let wrist = pts[.wrist], wrist.confidence > 0.25 else { return nil }
+
+    func isExtended(_ tipKey: VNHumanHandPoseObservation.JointName, _ pipKey: VNHumanHandPoseObservation.JointName) -> Bool {
+        guard let tip = pts[tipKey], let pip = pts[pipKey],
+              tip.confidence > 0.22, pip.confidence > 0.22 else { return false }
+        return dist2D(tip, wrist) > dist2D(pip, wrist) * 1.12
+    }
+
+    let thumbExt: Bool = {
+        guard let tip = pts[.thumbTip], let ip = pts[.thumbIP], let pinkMcp = pts[.littleMCP],
+              tip.confidence > 0.2, ip.confidence > 0.2 else { return false }
+        return dist2D(tip, pinkMcp) > dist2D(ip, pinkMcp) * 1.14
+    }()
+    let indexExt = isExtended(.indexTip, .indexPIP)
+    let middleExt = isExtended(.middleTip, .middlePIP)
+    let ringExt = isExtended(.ringTip, .ringPIP)
+    let littleExt = isExtended(.littleTip, .littlePIP)
+    let extendedCount = [thumbExt, indexExt, middleExt, ringExt, littleExt].filter { $0 }.count
+
+    let pinch = (pts[.thumbTip].flatMap { t in pts[.indexTip].map { i in (t, i) } })
+        .map { $0.0.confidence > 0.25 && $0.1.confidence > 0.25 && dist2D($0.0, $0.1) < 0.065 } ?? false
+
+    let gesture: String
+    if pinch && !middleExt && !ringExt {
+        gesture = "Pinch"
+    } else if thumbExt && !indexExt && !middleExt && !ringExt && !littleExt,
+              let t = pts[.thumbTip], t.location.y > wrist.location.y + 0.06 {
+        gesture = "Thumbs Up"
+    } else if extendedCount == 0 {
+        gesture = "Closed Fist"
+    } else if indexExt && !middleExt && !ringExt && !littleExt {
+        gesture = "Pointing"
+    } else if indexExt && middleExt && !ringExt && !littleExt {
+        gesture = "Peace / Two"
+    } else if pinch {
+        gesture = "OK / Pinch"
+    } else if extendedCount >= 4 {
+        gesture = "Open Palm"
+    } else {
+        gesture = "\(extendedCount) Fingers"
+    }
+
+    var side = "hand"
+    if #available(macOS 12.0, *) {
+        switch obs.chirality {
+        case .left: side = "left"
+        case .right: side = "right"
+        default: side = "hand"
+        }
+    }
+    let anchor = pts[.middleMCP] ?? wrist
+    return [
+        "side": side,
+        "gesture": gesture,
+        "fingers": extendedCount,
+        "x": Double((anchor.location.x * 100).rounded() / 100),
+        "y": Double(((1.0 - anchor.location.y) * 100).rounded() / 100),
+        "confidence": Int((Double(wrist.confidence) * 100).rounded()),
+    ]
+}
+
+func cameraDetect(deviceId: String?) {
+    AVCaptureDevice.requestAccess(for: .video) { granted in
+        guard granted else {
+            fail("Camera access is off for Nexonic AI. Allow it in System Settings → Privacy & Security → Camera.", code: "cameraDenied")
+        }
+        DispatchQueue.main.async {
+            let grab = OneFrame()
+            grab.start(deviceId: deviceId) { image in
+                do {
+                    let textReq = VNRecognizeTextRequest()
+                    textReq.recognitionLevel = .accurate
+                    textReq.usesLanguageCorrection = true
+                    textReq.automaticallyDetectsLanguage = true
+                    let faceReq = VNDetectFaceLandmarksRequest()
+                    let humanReq = VNDetectHumanRectanglesRequest()
+                    if #available(macOS 12.0, *) {
+                        humanReq.upperBodyOnly = false
+                    }
+                    let handReq = VNDetectHumanHandPoseRequest()
+                    handReq.maximumHandCount = 2
+                    let barcodeReq = VNDetectBarcodesRequest()
+
+                    try VNImageRequestHandler(cgImage: image, options: [:]).perform([textReq, faceReq, humanReq, handReq, barcodeReq])
+
+                    let observations = textReq.results ?? []
+                    let sorted = observations.sorted {
+                        let a = $0.boundingBox, b = $1.boundingBox
+                        if abs(a.midY - b.midY) > 0.01 { return a.midY > b.midY }
+                        return a.minX < b.minX
+                    }
+                    let lines = sorted.compactMap { $0.topCandidates(1).first?.string }
+                    var text = lines.joined(separator: "\n")
+                    let truncated = text.count > maxChars
+                    if truncated { text = String(text.prefix(maxChars)) }
+
+                    let faceObs = faceReq.results ?? []
+                    let faceCount = faceObs.count
+                    var expression = faceCount > 0 ? "Calm / Neutral" : "No face in frame"
+                    var eyes = faceCount > 0 ? "open" : "unknown"
+                    var headPose: [String: Int]?
+                    if let primary = faceObs.first {
+                        let analysed = analyzeFace(primary)
+                        expression = analysed.expression
+                        eyes = analysed.eyes
+                        headPose = ["yaw": analysed.yaw, "pitch": analysed.pitch, "roll": analysed.roll]
+                    }
+
+                    let hands = (handReq.results ?? []).compactMap(classifyHand)
+                    let humanCount = humanReq.results?.count ?? 0
+                    let barcodes: [[String: String]] = (barcodeReq.results ?? []).compactMap { b in
+                        guard let payload = b.payloadStringValue, !payload.isEmpty else { return nil }
+                        return [
+                            "symbology": b.symbology.rawValue,
+                            "payload": String(payload.prefix(512)),
+                        ]
+                    }
+
+                    var out: [String: Any] = [
+                        "type": "cameraDetect",
+                        "text": text,
+                        "lines": lines.count,
+                        "truncated": truncated,
+                        "faces": faceCount,
+                        "humans": humanCount,
+                        "expression": expression,
+                        "eyes": eyes,
+                        "hands": hands,
+                        "barcodes": barcodes,
+                        "luma": meanLuma(image),
+                        "preview": preview(image) ?? "",
+                    ]
+                    if let headPose { out["headPose"] = headPose }
+                    emit(out)
+                    exit(0)
+                } catch {
+                    fail("Camera detection failed: \(error.localizedDescription)", code: "camera")
+                }
+            }
+            cameraGrab = grab
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
+                fail("The camera did not deliver a picture.", code: "camera")
+            }
+        }
+    }
+    dispatchMain()
+}
 
 /// The user asked to show something to the camera: one photo, its text read on the Mac.
 func camera() {
@@ -405,16 +717,97 @@ func act(excludePid: pid_t, kind: String, value: String) -> Never {
     exit(0)
 }
 
+func screenUi(excludePid: pid_t) -> Never {
+    let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+    guard AXIsProcessTrustedWithOptions(prompt) else {
+        fail("Allow Nexonic AI in System Settings → Privacy & Security → Accessibility, then try again.", code: "axDenied")
+    }
+    guard let target = frontWindow(excluding: excludePid) else {
+        fail("There is no other window on screen to read UI elements from.", code: "noWindow")
+    }
+    let app = AXUIElementCreateApplication(target.pid)
+    var queue: [AXUIElement] = []
+    for attr in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
+        var v: CFTypeRef?
+        if AXUIElementCopyAttributeValue(app, attr as CFString, &v) == .success, let v, CFGetTypeID(v) == AXUIElementGetTypeID() {
+            queue.append(v as! AXUIElement)
+            break
+        }
+    }
+    let readableRoles: Set<String> = [
+        "AXStaticText", "AXHeading", "AXButton", "AXLink", "AXMenuItem",
+        "AXTextField", "AXTextArea", "AXCheckBox", "AXRadioButton", "AXTab",
+        "AXPopUpButton", "AXCell"
+    ]
+    var items: [[String: String]] = []
+    var lines: [String] = []
+    var totalChars = 0
+    var seen = 0
+    var idx = 0
+    while idx < queue.count && seen < 1500 && items.count < 160 && totalChars < maxChars {
+        let el = queue[idx]
+        idx += 1
+        seen += 1
+        let role = axString(el, kAXRoleAttribute) ?? ""
+        if readableRoles.contains(role) {
+            let label = (axString(el, kAXTitleAttribute) ?? axString(el, kAXDescriptionAttribute) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let value: String
+            var v: CFTypeRef?
+            if AXUIElementCopyAttributeValue(el, kAXValueAttribute as CFString, &v) == .success, let str = v as? String {
+                value = str.trimmingCharacters(in: .whitespacesAndNewlines)
+            } else {
+                value = ""
+            }
+            if !label.isEmpty || !value.isEmpty {
+                let shortRole = role.hasPrefix("AX") ? String(role.dropFirst(2)) : role
+                let clippedLabel = String(label.prefix(160))
+                let clippedValue = String(value.prefix(240))
+                let textLine = [clippedLabel, clippedValue].filter { !$0.isEmpty }.joined(separator: ": ")
+                items.append(["role": shortRole, "label": clippedLabel, "value": clippedValue])
+                if !textLine.isEmpty && lines.last != textLine {
+                    lines.append("\(shortRole): \(textLine)")
+                    totalChars += textLine.count + shortRole.count + 3
+                }
+            }
+        }
+        var kids: CFTypeRef?
+        if AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &kids) == .success,
+           let arr = kids as? [AXUIElement] {
+            queue.append(contentsOf: arr.prefix(64))
+        }
+    }
+    var summary = lines.joined(separator: "\n")
+    let truncated = summary.count > maxChars || seen >= 1500 || items.count >= 160
+    if summary.count > maxChars { summary = String(summary.prefix(maxChars)) }
+    emit([
+        "type": "screenUi",
+        "app": target.app,
+        "title": target.title,
+        "elementCount": items.count,
+        "elements": items,
+        "summary": summary,
+        "truncated": truncated,
+    ])
+    exit(0)
+}
+
 let args = CommandLine.arguments
 switch args.count > 1 ? args[1] : "" {
 case "look":
     let pid = pid_t(args.count > 2 ? args[2] : "") ?? -1
     Task { await look(excludePid: pid) }
     dispatchMain()
+case "screen_ui":
+    screenUi(excludePid: pid_t(args.count > 2 ? args[2] : "") ?? -1)
 case "selection":
     selection(excludePid: pid_t(args.count > 2 ? args[2] : "") ?? -1)
 case "camera":
     camera()
+case "cameras":
+    listCameras()
+case "camera_detect":
+    let deviceId = args.count > 2 ? args[2] : nil
+    cameraDetect(deviceId: deviceId)
 case "read" where args.count > 2:
     readFile(args[2])
 case "act" where args.count > 4:
@@ -423,6 +816,6 @@ case "check":
     // Used by CI: the frameworks load and permission state can be read.
     emit(["type": "check", "screen": CGPreflightScreenCaptureAccess()])
 default:
-    FileHandle.standardError.write("usage: nexonic-see look|selection <exclude-pid> | act <exclude-pid> type|keys|click <value> | read <file> | camera | check\n".data(using: .utf8)!)
+    FileHandle.standardError.write("usage: nexonic-see look|screen_ui|selection <exclude-pid> | act <exclude-pid> type|keys|click <value> | read <file> | camera|cameras|camera_detect [id] | check\n".data(using: .utf8)!)
     exit(2)
 }

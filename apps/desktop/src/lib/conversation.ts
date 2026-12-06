@@ -12,7 +12,7 @@ export interface PlanStep {
   checked?: boolean;
 }
 
-export type ToolKind = "read_file" | "list_folder" | "fetch_web" | "calendar";
+export type ToolKind = "read_file" | "list_folder" | "fetch_web" | "calendar" | "see_screen" | "screen_ui";
 
 export interface TurnTool {
   kind: ToolKind;
@@ -123,7 +123,11 @@ export function splitReply(
             ? { kind: "fetch_web" as const, target: l.replace(/^TOOL:\s*fetch\s+web\s+/i, "") }
             : /^TOOL:\s*calendar(?:\s+(today|upcoming))?$/i.exec(l)
               ? { kind: "calendar" as const, target: (/^TOOL:\s*calendar(?:\s+(today|upcoming))?$/i.exec(l)?.[1] ?? "upcoming").toLowerCase() }
-              : null;
+              : /^TOOL:\s*see\s+screen$/i.test(l)
+                ? { kind: "see_screen" as const, target: "active window" }
+                : /^TOOL:\s*screen\s+ui$/i.test(l)
+                  ? { kind: "screen_ui" as const, target: "accessibility tree" }
+                  : null;
     if (tl) {
       if (done && !tool) {
         tool = {

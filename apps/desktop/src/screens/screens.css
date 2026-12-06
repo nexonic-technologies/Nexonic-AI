@@ -317,6 +317,45 @@ kbd { min-width: 30px; height: 28px; padding: 0 8px; display: inline-grid; place
 @media (max-width: 720px) { .trigger-list li { grid-template-columns: auto 1fr auto; } }
 [data-theme="light"] .trace-box { background: var(--surface); }
 
+/* Perception Lab: Motion Detection, Camera Detection & Structured Screen Reader */
+.perception-grid { display: grid; gap: 12px; margin-top: 14px; }
+.perception-card { display: grid; gap: 10px; }
+.perception-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.perception-select-row { display: grid; gap: 5px; }
+.perception-row { display: flex; gap: 8px; align-items: center; }
+.perception-row .field { flex: 1; min-width: 180px; }
+.perception-btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.perception-tuning { display: flex; flex-wrap: wrap; gap: 14px; align-items: end; }
+.perception-tuning label.small { display: grid; gap: 4px; min-width: 160px; }
+.perception-live { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); gap: 14px; align-items: center; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: rgb(0 0 0 / 0.16); }
+[data-theme="light"] .perception-live { background: var(--surface); }
+.perception-stage { position: relative; border-radius: 8px; overflow: hidden; border: 1px solid var(--line-strong); background: #070a10; aspect-ratio: 16 / 9; }
+.perception-video { width: 100%; height: 100%; object-fit: cover; display: block; transform: scaleX(-1); }
+.perception-hud { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.perception-sectors { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 2px; }
+.sector-cell {
+  text-align: center; padding: 3px 4px; border-radius: 5px; font: 500 10.5px/1.2 var(--font-mono);
+  color: var(--text-muted); border: 1px solid var(--line); background: rgb(0 0 0 / 0.14);
+}
+[data-theme="light"] .sector-cell { background: var(--bg); }
+.sector-cell.hot { color: var(--core); border-color: rgb(var(--core-rgb) / 0.55); background: rgb(var(--core-rgb) / 0.12); }
+.perception-bbox { position: absolute; border: 2px solid var(--core); border-radius: 6px; box-shadow: 0 0 12px rgb(var(--core-rgb) / 0.5); pointer-events: none; transition: all .12s ease; }
+.perception-bbox.alert { border-color: #f97316; box-shadow: 0 0 16px rgb(249 115 22 / 0.65); }
+.perception-metrics { display: grid; gap: 8px; }
+.metric-bar-head { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; }
+.perception-facts { margin: 0; }
+.perception-scan-result { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 12px; align-items: start; padding-top: 6px; border-top: 1px solid var(--line); }
+.perception-thumb { width: 160px; border-radius: 8px; border: 1px solid var(--line-strong); object-fit: cover; }
+.perception-scan-meta { display: grid; gap: 8px; min-width: 0; }
+.perception-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.perception-ui-dump { display: grid; gap: 8px; }
+@media (max-width: 760px) {
+  .perception-controls,
+  .perception-live,
+  .perception-scan-result { grid-template-columns: minmax(0, 1fr); }
+  .perception-thumb { width: 100%; max-width: 240px; }
+}
+
 @media (max-width: 760px) {
   .page { padding: var(--sp-3) 0; gap: var(--sp-3); }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
