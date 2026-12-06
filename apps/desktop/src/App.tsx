@@ -1303,7 +1303,7 @@ function Header({
           onClick={() => onAccessProfile("read_write")}
           title="Full Read & Write access to everything"
         >
-          Full Read/Write
+          Full RW
         </button>
         <button
           type="button"
@@ -1313,7 +1313,7 @@ function Header({
           onClick={() => onAccessProfile("read_only")}
           title="Full Read-Only perception of everything (no automation/writes)"
         >
-          Full Read-Only
+          Read-Only
         </button>
         <button
           type="button"

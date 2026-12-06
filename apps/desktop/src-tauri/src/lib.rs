@@ -259,14 +259,13 @@ fn set_permission(
     Ok(view(&p))
 }
 
-pub const READ_ONLY_CAPABILITIES: [Capability; 7] = [
+pub const READ_ONLY_CAPABILITIES: [Capability; 6] = [
     Capability::Camera,
     Capability::Microphone,
     Capability::Screen,
     Capability::Applications,
     Capability::WebsiteContext,
     Capability::FilesAndFolders,
-    Capability::BackgroundReasoning,
 ];
 
 pub fn apply_permission_profile(p: &mut Permissions, profile: &str) -> Result<(), String> {
