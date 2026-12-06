@@ -14,6 +14,7 @@ for script in \
   scripts/verify-dmg.sh \
   scripts/build-helpers.sh \
   scripts/build-embed-model.sh \
+  scripts/build-android-apk.sh \
   scripts/owner-policy.sh \
   scripts/release-preflight.sh
 do

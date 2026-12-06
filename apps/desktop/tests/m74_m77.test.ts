@@ -43,3 +43,16 @@ test("AndroidManifest declares RECORD_AUDIO permission and MainActivity exposes 
     assert.ok(readFileSync(genManifest, "utf8").includes("android.permission.RECORD_AUDIO"));
   }
 });
+
+test("M80 build-android-apk script and CI workflow wire arm64 APK builds & release keystore signing", () => {
+  const script = readFileSync(resolve(ROOT, "scripts/build-android-apk.sh"), "utf8");
+  assert.ok(script.includes("AndroidManifest.xml"));
+  assert.ok(script.includes("MainActivity.kt"));
+  assert.ok(script.includes("ANDROID_KEYSTORE_PATH"));
+  assert.ok(script.includes("ANDROID_KEY_ALIAS"));
+
+  const workflow = readFileSync(resolve(ROOT, ".github/workflows/desktop.yml"), "utf8");
+  assert.ok(workflow.includes("Android APK (arm64-v8a)"));
+  assert.ok(workflow.includes("nexonic-ai-android-arm64"));
+  assert.ok(workflow.includes("ANDROID_KEYSTORE_BASE64"));
+});

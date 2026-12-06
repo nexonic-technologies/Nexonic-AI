@@ -209,10 +209,53 @@ jobs:
           path: out/*
           retention-days: 14
 
+  android:
+    name: Android APK (arm64-v8a)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: android-apk
+      - run: npm ci --no-audit --no-fund
+      - name: Build arm64-v8a Android APK
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ] && [ -n "${ANDROID_KEY_ALIAS:-}" ]; then
+            export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/nexonic-release.keystore"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE_PATH"
+          else
+            echo "::notice::Android Play keystore secrets not set: building debug-signed arm64-v8a APK"
+            unset ANDROID_KEYSTORE_PATH ANDROID_KEY_ALIAS ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_PASSWORD
+          fi
+          bash scripts/build-android-apk.sh out-apk
+          (cd out-apk && sha256sum *.apk > SHA256SUMS-Android.txt && cat SHA256SUMS-Android.txt)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nexonic-ai-android-arm64
+          path: out-apk/*
+          retention-days: 14
+
   release:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [web, macos, desktop]
+    needs: [web, macos, desktop, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -226,11 +269,12 @@ jobs:
           gh run download "${{ github.run_id }}" -n nexonic-ai-macos-arm64 -D dist
           gh run download "${{ github.run_id }}" -n nexonic-ai-windows-x64 -D dist
           gh run download "${{ github.run_id }}" -n nexonic-ai-linux-x64 -D dist
+          gh run download "${{ github.run_id }}" -n nexonic-ai-android-arm64 -D dist
           # The Mac artifact keeps its dmg/ and macos/ folders: flatten everything into dist/.
           find dist -mindepth 2 -type f -exec mv -t dist {} +
           find dist -mindepth 1 -type d -empty -delete
           ls -la dist
-          (cd dist && shasum -a 256 -c SHA256SUMS.txt && sha256sum -c SHA256SUMS-Windows.txt && sha256sum -c SHA256SUMS-Linux.txt)
+          (cd dist && shasum -a 256 -c SHA256SUMS.txt && sha256sum -c SHA256SUMS-Windows.txt && sha256sum -c SHA256SUMS-Linux.txt && sha256sum -c SHA256SUMS-Android.txt)
       # Space-free asset names, one checksum file for everything, and the
       # in-app updater manifest (latest.json) when the builds were signed.
       - name: Prepare release assets and update manifest
