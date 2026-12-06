@@ -73,12 +73,16 @@ pub fn normalize_tier(raw: &str) -> Result<&'static str, String> {
 pub fn normalize_target_kind(raw: &str) -> Result<&'static str, String> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "all" | "*" | "" => Ok("all"),
-        "read_file" | "list_folder" | "fetch_web" | "calendar" | "action" | "background" => {
+        "read_file" | "list_folder" | "fetch_web" | "calendar" | "see_screen" | "screen_ui"
+        | "camera_detect" | "action" | "background" => {
             Ok(match raw.trim().to_ascii_lowercase().as_str() {
                 "read_file" => "read_file",
                 "list_folder" => "list_folder",
                 "fetch_web" => "fetch_web",
                 "calendar" => "calendar",
+                "see_screen" => "see_screen",
+                "screen_ui" => "screen_ui",
+                "camera_detect" => "camera_detect",
                 "action" => "action",
                 _ => "background",
             })
@@ -139,9 +143,8 @@ fn classify_action(kind: &str, target: &str) -> ActionCategory {
     }
 
     match lower_k.as_str() {
-        "read_file" | "list_folder" | "fetch_web" | "calendar" | "background" | "proactive" => {
-            ActionCategory::ReadOnly
-        }
+        "read_file" | "list_folder" | "fetch_web" | "calendar" | "see_screen" | "screen_ui"
+        | "camera_detect" | "background" | "proactive" => ActionCategory::ReadOnly,
         _ => ActionCategory::Mutating,
     }
 }
@@ -155,6 +158,8 @@ fn required_capability(kind: &str, mode: ExecutionMode) -> Option<nexonic_permis
         "read_file" | "list_folder" => Some(Capability::FilesAndFolders),
         "fetch_web" => Some(Capability::WebsiteContext),
         "calendar" => Some(Capability::Applications),
+        "see_screen" | "screen_ui" => Some(Capability::Screen),
+        "camera_detect" => Some(Capability::Camera),
         "action" | "type" | "press" | "click" | "app" | "url" | "file" | "folder" => {
             Some(Capability::ComputerAutomation)
         }

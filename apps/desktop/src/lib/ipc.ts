@@ -481,7 +481,88 @@ export interface MascotPrefs {
 }
 
 export type TriggerKind = "folder_watch" | "web_diff" | "countdown";
-export type TimelineCategory = "trigger" | "routine" | "tool" | "proactive" | "rule";
+export type TimelineCategory = "trigger" | "routine" | "tool" | "proactive" | "rule" | "sensor";
+export type MotionSensitivity = "low" | "medium" | "high";
+export type MotionSource = "camera" | "camera_move" | "hand" | "expression" | "device" | "screen";
+export interface SensorPrefs {
+  cameraMotionEnabled: boolean;
+  motionSensitivity: MotionSensitivity;
+  motionCooldownSecs: number;
+  deviceMotionEnabled: boolean;
+  screenAutoReadEnabled: boolean;
+  visionDetectEnabled: boolean;
+}
+export interface MotionEvent {
+  id: string;
+  at: number;
+  source: MotionSource;
+  level: number;
+  zone: string;
+  summary: string;
+}
+export interface CameraDevice {
+  id: string;
+  name: string;
+  position: string;
+  connected: boolean;
+}
+export interface CameraInventory {
+  authorized: boolean;
+  status: string;
+  platformSupport: string;
+  devices: CameraDevice[];
+}
+export interface BarcodeHit {
+  symbology: string;
+  payload: string;
+}
+export interface HeadPose {
+  yaw: number;
+  pitch: number;
+  roll: number;
+}
+export interface HandDetection {
+  side: string;
+  gesture: string;
+  fingers: number;
+  x: number;
+  y: number;
+  confidence: number;
+}
+export interface CameraDetection {
+  text: string;
+  lines: number;
+  truncated: boolean;
+  faces: number;
+  humans: number;
+  expression?: string;
+  eyes?: string;
+  headPose?: HeadPose;
+  hands?: HandDetection[];
+  barcodes: BarcodeHit[];
+  luma: number;
+  preview: string;
+}
+export interface ScreenUiElement {
+  role: string;
+  label: string;
+  value: string;
+}
+export interface ScreenUiSnapshot {
+  app: string;
+  title: string;
+  elementCount: number;
+  elements: ScreenUiElement[];
+  summary: string;
+  truncated: boolean;
+}
+export interface SensorState {
+  prefs: SensorPrefs;
+  events: MotionEvent[];
+  cameraGranted: boolean;
+  screenGranted: boolean;
+  stopped: boolean;
+}
 export type TimelineStatus = "done" | "running" | "waiting" | "paused" | "blocked";
 export interface EventTrigger {
   id: string;
@@ -640,7 +721,7 @@ export interface OutcomeEntry {
 }
 
 export type AuthorityTier = "auto" | "preauthorized" | "ask" | "never";
-export type RuleTargetKind = "all" | "read_file" | "list_folder" | "fetch_web" | "calendar" | "action" | "background";
+export type RuleTargetKind = "all" | "read_file" | "list_folder" | "fetch_web" | "calendar" | "see_screen" | "screen_ui" | "action" | "background";
 
 export interface CustomRule {
   id: string;
@@ -787,6 +868,16 @@ export const ipc = {
   brainSetReasoning: (enabled: boolean) => call<BrainStatus>("brain_set_reasoning", { enabled }),
   /** Captures the window the user was working in once and reads its text (Screen permission). */
   seeScreen: () => call<Seen>("see_screen"),
+  /** Structured Accessibility / UI Automation screen reader snapshot (Screen permission). */
+  seeScreenUi: () => call<ScreenUiSnapshot>("see_screen_ui"),
+  /** Perception & Motion sensors state, preferences, and motion timeline events. */
+  sensorsState: () => call<SensorState>("sensors_state"),
+  sensorsPrefsSet: (prefs: SensorPrefs) => call<SensorState>("sensors_prefs_set", { prefs }),
+  sensorsRecordMotion: (source: MotionSource, level: number, zone: string, summary: string) =>
+    call<SensorState>("sensors_record_motion", { source, level, zone, summary }),
+  sensorsClearEvents: () => call<SensorState>("sensors_clear_events"),
+  cameraDevicesList: () => call<CameraInventory>("camera_devices_list"),
+  cameraDetect: (deviceId?: string) => call<CameraDetection>("camera_detect", { deviceId }),
   /** The text selected in the app the user was working in (Applications permission). */
   contextSelection: () => call<ContextText>("context_selection"),
   /** A document the user picked; read on the Mac, copy deleted (Files & Folders). */

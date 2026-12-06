@@ -1395,6 +1395,8 @@ const TOOL_LABEL: Record<TurnTool["kind"], string> = {
   list_folder: "List folder",
   fetch_web: "Fetch website",
   calendar: "Check Calendar",
+  see_screen: "Look at screen",
+  screen_ui: "Read screen UI",
 };
 
 function ToolChip({ tool, busyReply, onSettle, onUse }: {

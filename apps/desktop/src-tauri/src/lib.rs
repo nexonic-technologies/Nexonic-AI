@@ -27,6 +27,7 @@ mod recall;
 mod rules;
 mod sandbox;
 mod see;
+mod sensors;
 mod skills;
 mod spaces;
 #[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
@@ -941,6 +942,13 @@ pub fn run() {
             listen::listen_stop,
             listen::listen_cancel,
             see::see_screen,
+            sensors::sensors_state,
+            sensors::sensors_prefs_set,
+            sensors::sensors_record_motion,
+            sensors::sensors_clear_events,
+            sensors::camera_devices_list,
+            sensors::camera_detect,
+            sensors::see_screen_ui,
             context::context_selection,
             context::context_file,
             context::context_search,

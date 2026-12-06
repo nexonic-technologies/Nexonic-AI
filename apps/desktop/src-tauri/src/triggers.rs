@@ -240,7 +240,7 @@ fn preflight_kind_for(kind: &str) -> &'static str {
     }
 }
 
-fn state_snapshot(state: &AppState) -> TriggersState {
+pub(crate) fn state_snapshot(state: &AppState) -> TriggersState {
     let stopped = state
         .permissions
         .lock()

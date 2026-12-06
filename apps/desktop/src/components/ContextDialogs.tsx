@@ -105,8 +105,20 @@ export function useContextCapture({ perms, onPerms, onNotice }: UseContextCaptur
     camera: () => {
       if (!need("Camera", "Camera", () => actionsRef.current.camera())) return;
       void readAs("camera", async () => {
-        const c = await ipc.contextCamera();
-        return c && contextFromCamera(c);
+        try {
+          const c = await ipc.contextCamera();
+          if (c) return contextFromCamera(c);
+        } catch {
+          /* Fall through to cross-platform WebView camera detection on Windows/Linux/Android/Dev */
+        }
+        const { detectCameraSnapshotWeb } = await import("../lib/sensors");
+        const det = await detectCameraSnapshotWeb();
+        return contextFromCamera({
+          label: "Camera · detection",
+          text: det.text,
+          truncated: det.truncated,
+          preview: det.preview,
+        });
       });
     },
     search: () => {

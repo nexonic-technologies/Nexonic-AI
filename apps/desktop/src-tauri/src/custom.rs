@@ -187,8 +187,8 @@ pub const PLANNING_NOTE: &str = "\n\nFor complex, analytical, or multi-step requ
 
 /// Added when safe read-only tool capabilities are enabled (`FilesAndFolders`,
 /// `WebsiteContext`, `Applications`). Every tool still runs only on confirmation.
-pub const TOOLS_NOTE: &str = "\n\nWhen you need to inspect a home file, folder, public web page, or upcoming Calendar events before answering, end your reply with one line starting with TOOL:, from: \
-TOOL: read file <~/path> | TOOL: list folder <~/path> | TOOL: fetch web <https://…> | TOOL: calendar <today|upcoming>. \
+pub const TOOLS_NOTE: &str = "\n\nWhen you need to inspect a home file, folder, public web page, upcoming Calendar events, or the user's current screen before answering, end your reply with one line starting with TOOL:, from: \
+TOOL: read file <~/path> | TOOL: list folder <~/path> | TOOL: fetch web <https://…> | TOOL: calendar <today|upcoming> | TOOL: see screen | TOOL: screen ui. \
 The user confirms before any tool runs; never invent its contents beforehand.";
 
 /// Heuristic classifier for requests that benefit from visible reasoning & planning.

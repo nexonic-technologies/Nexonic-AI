@@ -23,6 +23,7 @@ const ParallelTasksCard = lazy(() => import("../components/ParallelTasksCard").t
 const CuaSandboxCard = lazy(() => import("../components/CuaSandboxCard").then((m) => ({ default: m.CuaSandboxCard })));
 const ConnectorsCard = lazy(() => import("../components/ConnectorsCard").then((m) => ({ default: m.ConnectorsCard })));
 const ReleaseAuditCard = lazy(() => import("../components/ReleaseAuditCard").then((m) => ({ default: m.ReleaseAuditCard })));
+const PerceptionLab = lazy(() => import("../components/PerceptionLab").then((m) => ({ default: m.PerceptionLab })));
 
 export interface ScreenCtx {
   go: (s: Screen) => void;
@@ -1031,7 +1032,7 @@ function LiveActivityTimelineCard({
     >
       <div className="proactive-bar" style={{ marginBottom: 8 }}>
         <div className="filter-pills" role="tablist" aria-label="Timeline filters" style={{ marginBottom: 0 }}>
-          {(["all", "trigger", "tool", "routine", "rule"] as const).map((f) => (
+          {(["all", "trigger", "sensor", "tool", "routine", "rule"] as const).map((f) => (
             <button key={f} type="button" role="tab" aria-selected={filter === f} className={`filter-pill ${filter === f ? "on" : ""}`} onClick={() => setFilter(f)}>
               {f === "all" ? "All events" : `${f}s`}
             </button>
@@ -1366,7 +1367,7 @@ const AWARE_ROWS: { cap: Capability; icon: IconName; text: string; action?: "loo
   { cap: "Applications", icon: "apps", text: "Reads the text you selected in another app.", action: "selection" },
   { cap: "FilesAndFolders", icon: "folder", text: "Reads files you open or find with Search." },
   { cap: "WebsiteContext", icon: "world", text: "Reads one web page you give it.", action: "website" },
-  { cap: "Camera", icon: "camera", text: "One photo when you ask; its text is read on this device. Never continuous.", action: "camera" },
+  { cap: "Camera", icon: "camera", text: "One photo, local face/QR scan, or opt-in optical motion detection on this device.", action: "camera" },
 ];
 
 function AwarenessScreen({ ctx }: { ctx: ScreenCtx }) {
@@ -1384,7 +1385,16 @@ function AwarenessScreen({ ctx }: { ctx: ScreenCtx }) {
           </div>
         ))}
       </div>
-      <p className="muted small">Each sense works only on request and only while its switch is on. The first time, macOS asks too.</p>
+      <Suspense fallback={<p className="muted small">Loading motion &amp; camera perception tools…</p>}>
+        <PerceptionLab
+          cameraGranted={granted("Camera")}
+          screenGranted={granted("Screen")}
+          stopped={Boolean(ctx.perms?.stopped)}
+          onEnablePermission={(cap) => { if (!locked) set(cap, true); }}
+          onLookScreen={() => ctx.context("look")}
+        />
+      </Suspense>
+      <p className="muted small">Each sense works only on request or while enabled below, and halts immediately on Emergency stop.</p>
     </Page>
   );
 }
@@ -1415,6 +1425,8 @@ const TARGET_LABEL: Record<RuleTargetKind, string> = {
   list_folder: "List folder",
   fetch_web: "Fetch website",
   calendar: "Calendar",
+  see_screen: "Look at screen",
+  screen_ui: "Read screen UI",
   action: "Desktop actions",
   background: "Background scans",
 };

@@ -10,7 +10,7 @@ use std::path::Path;
 use nexonic_memory_engine::persist::PersistentMemory;
 use nexonic_permissions::Capability;
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use crate::computer::{home_dir, home_path};
 use crate::context::fetch_website_text;
@@ -191,6 +191,7 @@ fn read_calendar(scope: &str) -> Result<ToolOutput, String> {
 /// after checking Auto-review preflight against Custom Rules and capabilities.
 #[tauri::command]
 pub async fn tool_run(
+    app: AppHandle,
     state: State<'_, AppState>,
     kind: String,
     target: String,
@@ -248,6 +249,44 @@ pub async fn tool_run(
             tauri::async_runtime::spawn_blocking(move || read_calendar(&target))
                 .await
                 .map_err(|e| e.to_string())?
+        }
+        "see_screen" => {
+            let seen = crate::see::see_screen(app, state).await?;
+            let title = if seen.title.is_empty() {
+                format!("Screen · {}", seen.app)
+            } else {
+                format!("Screen · {} — {}", seen.app, seen.title)
+            };
+            Ok(ToolOutput {
+                kind,
+                target,
+                title,
+                content: if seen.text.trim().is_empty() {
+                    "(no readable text detected on screen)".into()
+                } else {
+                    seen.text
+                },
+                truncated: seen.truncated,
+            })
+        }
+        "screen_ui" => {
+            let ui = crate::sensors::see_screen_ui(app, state).await?;
+            let title = if ui.title.is_empty() {
+                format!("UI Tree · {}", ui.app)
+            } else {
+                format!("UI Tree · {} — {}", ui.app, ui.title)
+            };
+            Ok(ToolOutput {
+                kind,
+                target,
+                title,
+                content: if ui.summary.trim().is_empty() {
+                    "(no accessible UI elements found)".into()
+                } else {
+                    ui.summary
+                },
+                truncated: ui.truncated,
+            })
         }
         other => Err(format!("Unsupported tool: {other}")),
     }
