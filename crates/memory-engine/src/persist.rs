@@ -48,8 +48,10 @@ const SEALED_DB_MAGIC: &[u8; 8] = b"NXDBV1\0\0";
 const SEALED_DB_AAD: &[u8] = b"nexonic-db-file-v1";
 const SQLITE_HEADER: &[u8] = b"SQLite format 3\0";
 
+#[cfg(unix)]
 struct TempFileGuard(std::path::PathBuf);
 
+#[cfg(unix)]
 impl TempFileGuard {
     fn new(path: std::path::PathBuf) -> Self {
         Self(path)
@@ -60,6 +62,7 @@ impl TempFileGuard {
     }
 }
 
+#[cfg(unix)]
 impl Drop for TempFileGuard {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
