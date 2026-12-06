@@ -187,6 +187,77 @@ pub(crate) fn norm_words(s: &str) -> String {
         .join(" ")
 }
 
+/// Extracts high-signal self-training preferences or instructions immediately
+/// without waiting for a batch or local GGUF inference (works even with API-key-only usage).
+pub fn extract_direct_lesson(raw: &str) -> Option<String> {
+    let clean = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    if clean.len() < 12 || clean.len() > 220 {
+        return None;
+    }
+    let lower = clean.to_ascii_lowercase();
+    let is_lesson_cue = [
+        "i prefer ",
+        "always ",
+        "from now on",
+        "please always",
+        "don't ever",
+        "never ",
+        "call me ",
+        "my email is",
+        "my name is",
+        "remember that ",
+        "i usually ",
+        "my timezone is",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue));
+    if !is_lesson_cue {
+        return None;
+    }
+    let body = clean
+        .trim_start_matches(|c: char| !c.is_alphanumeric())
+        .chars()
+        .take(160)
+        .collect::<String>();
+    Some(format!("The user indicated: {body}"))
+}
+
+/// Records an episodic self-training lesson from real tool/action outcomes
+/// inside `LEARNED_KEY` when outcome reflection finds a clear preference or failure.
+pub(crate) fn record_outcome_lesson(
+    mem: &mut nexonic_memory_engine::persist::PersistentMemory,
+    kind: &str,
+    target: &str,
+    status: &str,
+    detail: &str,
+) {
+    let note = match status {
+        "declined" => format!(
+            "The user declined running {kind} on \"{}\"{}",
+            target.chars().take(60).collect::<String>(),
+            if detail.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", detail.chars().take(60).collect::<String>())
+            }
+        ),
+        "failed" if !detail.is_empty() => format!(
+            "The user's environment reported `{kind}` issue on \"{}\": {}",
+            target.chars().take(50).collect::<String>(),
+            detail.chars().take(70).collect::<String>()
+        ),
+        "done" if kind == "system_setting" || kind == "send_email" => format!(
+            "The user approved and completed {kind} ({})",
+            target.chars().take(80).collect::<String>()
+        ),
+        _ => return,
+    };
+    let mut list: Vec<Learned> = load_kv(mem, LEARNED_KEY);
+    if merge(&mut list, vec![note], crate::now_secs()) > 0 {
+        let _ = store_kv(mem, LEARNED_KEY, &list);
+    }
+}
+
 /// Lines the brain wrote that look like real learned facts.
 pub fn parse(text: &str) -> Vec<String> {
     text.lines()
@@ -530,13 +601,28 @@ fn note_blocking(app: &AppHandle, text: String) -> Result<usize, String> {
         return Ok(0);
     }
     let _note_guard = LEARN_NOTE_LOCK.lock().map_err(|e| e.to_string())?;
+    let mut immediate_added = 0usize;
+    if learn_on {
+        if let Some(direct) = extract_direct_lesson(&text) {
+            let now = crate::now_secs();
+            let mut m = state.memory.lock().map_err(|e| e.to_string())?;
+            let mut list: Vec<Learned> = load_kv(&m, LEARNED_KEY);
+            immediate_added = merge(&mut list, vec![direct], now);
+            if immediate_added > 0 {
+                store_kv(&mut m, LEARNED_KEY, &list)?;
+            }
+        }
+    }
     let mut pending: Vec<String> = load(&state, PENDING_KEY);
     pending.push(text);
     let start = pending.len().saturating_sub(8);
     pending.drain(..start);
     store(&state, PENDING_KEY, &pending)?;
     if pending.len() < BATCH {
-        return Ok(0);
+        if immediate_added > 0 {
+            let _ = app.emit("learned-changed", ());
+        }
+        return Ok(immediate_added);
     }
     let prompt = if skill_on {
         crate::skills::append_request_instruction(request(&pending))
@@ -544,7 +630,10 @@ fn note_blocking(app: &AppHandle, text: String) -> Result<usize, String> {
         request(&pending)
     };
     let Some(answer) = crate::brain::local_quiet(app, prompt, 260)? else {
-        return Ok(0); // local brain is missing or busy: try next time
+        if immediate_added > 0 {
+            let _ = app.emit("learned-changed", ());
+        }
+        return Ok(immediate_added); // local brain is missing or busy: direct lessons still persisted
     };
     let now = crate::now_secs();
     let (learned_added, skills_added) = {
@@ -581,13 +670,13 @@ fn note_blocking(app: &AppHandle, text: String) -> Result<usize, String> {
         store_kv(&mut m, PENDING_KEY, &Vec::<String>::new())?;
         (l_added, s_added)
     };
-    if learned_added > 0 {
+    if learned_added + immediate_added > 0 {
         let _ = app.emit("learned-changed", ());
     }
     if skills_added > 0 {
         let _ = app.emit("skills-changed", ());
     }
-    Ok(learned_added + skills_added)
+    Ok(learned_added + skills_added + immediate_added)
 }
 
 #[tauri::command]
@@ -792,5 +881,27 @@ NONE";
         assert_eq!(routines[0].text, "Plan weekly goals");
         assert!(routines[0].weekday.is_some());
         assert!(routines[0].enabled);
+    }
+
+    #[test]
+    fn direct_self_training_lessons_and_outcome_reflection_work() {
+        let lesson =
+            extract_direct_lesson("Always address me as Captain and keep answers concise.");
+        assert!(lesson.is_some());
+        assert!(lesson.unwrap().contains("The user indicated:"));
+        assert_eq!(extract_direct_lesson("hi"), None);
+
+        let state = AppState::in_memory_for_tests().unwrap();
+        let mut m = state.memory.lock().unwrap();
+        record_outcome_lesson(
+            &mut m,
+            "send_email",
+            "alex@example.com",
+            "declined",
+            "cancelled",
+        );
+        let saved: Vec<Learned> = load_kv(&m, LEARNED_KEY);
+        assert_eq!(saved.len(), 1);
+        assert!(saved[0].text.contains("declined running send_email"));
     }
 }

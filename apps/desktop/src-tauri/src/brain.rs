@@ -734,6 +734,9 @@ fn with_custom(
             nexonic_permissions::Capability::FilesAndFolders,
             nexonic_permissions::Capability::WebsiteContext,
             nexonic_permissions::Capability::Applications,
+            nexonic_permissions::Capability::Screen,
+            nexonic_permissions::Capability::Camera,
+            nexonic_permissions::Capability::ComputerAutomation,
         ]
         .iter()
         .any(|c| {

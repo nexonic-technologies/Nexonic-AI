@@ -239,6 +239,25 @@ fn open_with_dirs(
     launch(kind, &args, label)
 }
 
+/// Launches a safe whitelisted desktop URI scheme (`mailto:`, `x-apple.systempreferences:`, `ms-settings:`).
+pub(crate) fn open_external_scheme(uri: &str) -> Result<(), String> {
+    let trimmed = uri.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 2048
+        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err("Invalid system URI format.".into());
+    }
+    let allowed_scheme = trimmed.starts_with("mailto:")
+        || trimmed.starts_with("x-apple.systempreferences:")
+        || trimmed.starts_with("ms-settings:");
+    if !allowed_scheme {
+        return Err("Blocked unsupported URI scheme.".into());
+    }
+    let args = vec![trimmed.to_string()];
+    launch("url", &args, trimmed.to_string()).map(|_| ())
+}
+
 #[cfg(target_os = "macos")]
 fn launch(_kind: &str, args: &[String], label: String) -> Result<String, String> {
     let status = Command::new("/usr/bin/open")

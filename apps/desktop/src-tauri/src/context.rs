@@ -1009,7 +1009,7 @@ pub async fn context_file(
 
 /// Files found by the last Search; only these can be opened by path.
 #[derive(Default)]
-pub struct Found(Mutex<Vec<PathBuf>>);
+pub struct Found(pub(crate) Mutex<Vec<PathBuf>>);
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1163,6 +1163,57 @@ pub fn search_home_files(home: &Path, words: &str) -> Option<Vec<PathBuf>> {
     Some(name_hits)
 }
 
+pub(crate) fn encode_uri_component(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() * 2);
+    for &b in raw.as_bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            _ => {
+                use std::fmt::Write;
+                let _ = write!(&mut out, "%{b:02X}");
+            }
+        }
+    }
+    out
+}
+
+pub(crate) fn search_computer_paths(home: &Path, query: &str) -> Result<Vec<PathBuf>, String> {
+    if cfg!(target_os = "macos") {
+        let q = spotlight_query(query).ok_or("Type a word to search for.")?;
+        let home_str = home.to_string_lossy().into_owned();
+        if let Ok(out) = Command::new("/usr/bin/mdfind")
+            .args(["-onlyin", &home_str, &q])
+            .output()
+        {
+            let hits: Vec<PathBuf> = String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .map(PathBuf::from)
+                .filter(|p| {
+                    p.is_file()
+                        && readable(&p.to_string_lossy())
+                        && !p
+                            .components()
+                            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+                })
+                .take(MAX_RESULTS)
+                .collect();
+            if !hits.is_empty() {
+                return Ok(hits);
+            }
+        }
+    }
+    if clean_search_terms(query).is_none() {
+        return Err("Type a word to search for.".into());
+    }
+    search_home_files(home, query).ok_or_else(|| "Type a word to search for.".into())
+}
+
+pub(crate) fn format_found_files_list(paths: &[PathBuf], home: &Path) -> Vec<FoundFile> {
+    format_found_files(paths, home)
+}
+
 /// Searches the user's files by name and content (Spotlight on macOS,
 /// bounded home-folder document walk on Windows and Linux).
 #[tauri::command]
@@ -1173,40 +1224,11 @@ pub async fn context_search(
 ) -> Result<Vec<FoundFile>, String> {
     allowed(&state, Capability::FilesAndFolders, "Files & Folders")?;
     let home = crate::computer::home_dir()?;
-    let paths: Vec<PathBuf> = if cfg!(target_os = "macos") {
-        let q = spotlight_query(&query).ok_or("Type a word to search for.")?;
-        let home_str = home.to_string_lossy().into_owned();
-        let out = tauri::async_runtime::spawn_blocking(move || {
-            Command::new("/usr/bin/mdfind")
-                .args(["-onlyin", &home_str, &q])
-                .output()
-        })
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| format!("Spotlight could not run: {e}"))?;
-        String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .map(PathBuf::from)
-            .filter(|p| {
-                p.is_file()
-                    && readable(&p.to_string_lossy())
-                    && !p
-                        .components()
-                        .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
-            })
-            .take(MAX_RESULTS)
-            .collect()
-    } else {
-        if clean_search_terms(&query).is_none() {
-            return Err("Type a word to search for.".into());
-        }
-        let home_clone = home.clone();
-        let query_clone = query.clone();
-        tauri::async_runtime::spawn_blocking(move || search_home_files(&home_clone, &query_clone))
+    let home_clone = home.clone();
+    let paths: Vec<PathBuf> =
+        tauri::async_runtime::spawn_blocking(move || search_computer_paths(&home_clone, &query))
             .await
-            .map_err(|e| e.to_string())?
-            .ok_or("Type a word to search for.")?
-    };
+            .map_err(|e| e.to_string())??;
     let files = format_found_files(&paths, &home);
     *found.0.lock().map_err(|e| e.to_string())? = paths;
     Ok(files)
@@ -1587,6 +1609,156 @@ pub(crate) async fn fetch_website_text(raw_url: &str) -> Result<ContextText, Str
     tauri::async_runtime::spawn_blocking(move || fetch_website_text_sync(&raw))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// Fetches a public website and prioritizes lines matching `question`.
+pub(crate) fn web_find_sync(raw_url: &str, question: &str) -> Result<ContextText, String> {
+    let mut ctx = fetch_website_text_sync(raw_url)?;
+    let q_terms: Vec<String> = question
+        .to_ascii_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() >= 3)
+        .map(str::to_string)
+        .collect();
+    if q_terms.is_empty() {
+        return Ok(ctx);
+    }
+    let mut scored: Vec<(usize, usize, &str)> = ctx
+        .text
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| !line.trim().is_empty())
+        .map(|(idx, line)| {
+            let lower = line.to_ascii_lowercase();
+            let hits = q_terms
+                .iter()
+                .filter(|t| lower.contains(t.as_str()))
+                .count();
+            (hits, idx, line)
+        })
+        .filter(|(hits, _, _)| *hits > 0)
+        .collect();
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    let top_matches: Vec<&str> = scored.into_iter().take(18).map(|(_, _, l)| l).collect();
+    if !top_matches.is_empty() {
+        let excerpt = top_matches.join("\n");
+        let combined = format!(
+            "Most relevant matches for \"{}\":\n{}\n\nFull page extract:\n{}",
+            question.trim(),
+            excerpt,
+            ctx.text
+        );
+        ctx.text = combined.chars().take(MAX_TEXT).collect();
+    }
+    Ok(ctx)
+}
+
+fn strip_inline_html(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut in_tag = false;
+    for ch in raw.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    decode_entities(&out)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Searches the public web cleanly via DuckDuckGo HTML endpoint (SSRF-guarded).
+pub(crate) fn web_search_sync(raw_query: &str) -> Result<ContextText, String> {
+    let clean = raw_query.trim();
+    if clean.is_empty() {
+        return Err("Enter a web search query.".into());
+    }
+    let url = format!(
+        "https://html.duckduckgo.com/html/?q={}",
+        encode_uri_component(clean)
+    );
+    let parsed = reqwest::Url::parse(&url).map_err(|e| e.to_string())?;
+    resolve_public_host(&parsed)?;
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(18))
+        .redirect(reqwest::redirect::Policy::limited(3))
+        .user_agent("Mozilla/5.0 (NexonicAI) Desktop/0.3")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = client
+        .get(&url)
+        .send()
+        .map_err(|e| format!("Web search failed: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("Web search returned {}.", resp.status()));
+    }
+    let mut bytes = Vec::new();
+    resp.take(1_500_000)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    let html = String::from_utf8_lossy(&bytes);
+
+    let mut hits = Vec::new();
+    for (pos, _) in html.match_indices("class=\"result__a\"").take(8) {
+        let win_start = pos.saturating_sub(220);
+        let a_start = html[win_start..pos]
+            .rfind("<a ")
+            .map(|rel| win_start + rel)
+            .unwrap_or(pos);
+        let a_end = (pos + 900).min(html.len());
+        let chunk = &html[a_start..a_end];
+        let tag_head = chunk.split('>').next().unwrap_or("");
+        let link = tag_head
+            .split("href=\"")
+            .nth(1)
+            .and_then(|h| h.split('"').next())
+            .unwrap_or("");
+        let mut clean_link = decode_entities(link);
+        if let Some(uddg_pos) = clean_link.find("uddg=") {
+            let encoded = clean_link[uddg_pos + 5..].split('&').next().unwrap_or("");
+            clean_link = percent_decode(encoded);
+        }
+        let after_cls = &html[pos..a_end];
+        let title_raw = after_cls
+            .split_once('>')
+            .and_then(|(_, rest)| rest.split_once("</a>"))
+            .map(|(t, _)| t)
+            .unwrap_or("");
+        let title = strip_inline_html(title_raw);
+        let snippet_raw = after_cls
+            .split("result__snippet")
+            .nth(1)
+            .and_then(|r| r.split_once('>'))
+            .and_then(|(_, r)| r.split_once("</"))
+            .map(|(s, _)| s)
+            .unwrap_or("");
+        let snippet = strip_inline_html(snippet_raw);
+        if !title.is_empty() && clean_link.starts_with("http") {
+            let entry = if snippet.is_empty() {
+                format!("{}. {title}\n   {clean_link}", hits.len() + 1)
+            } else {
+                format!("{}. {title}\n   {clean_link}\n   {snippet}", hits.len() + 1)
+            };
+            hits.push(entry);
+        }
+    }
+    if hits.is_empty() {
+        return Ok(ContextText {
+            label: format!("Web Search · {clean}"),
+            text: format!("No direct web results were extracted for \"{clean}\". Try providing a direct URL with fetch web."),
+            truncated: false,
+            preview: None,
+        });
+    }
+    Ok(ContextText {
+        label: format!("Web Search · {clean}"),
+        text: hits.join("\n\n"),
+        truncated: false,
+        preview: None,
+    })
 }
 
 #[cfg(test)]

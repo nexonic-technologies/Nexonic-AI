@@ -12,7 +12,19 @@ export interface PlanStep {
   checked?: boolean;
 }
 
-export type ToolKind = "read_file" | "list_folder" | "fetch_web" | "calendar" | "see_screen" | "screen_ui";
+export type ToolKind =
+  | "read_file"
+  | "list_folder"
+  | "find_file"
+  | "fetch_web"
+  | "web_search"
+  | "web_find"
+  | "calendar"
+  | "see_screen"
+  | "screen_ui"
+  | "camera_detect"
+  | "send_email"
+  | "system_setting";
 
 export interface TurnTool {
   kind: ToolKind;
@@ -119,15 +131,27 @@ export function splitReply(
         ? { kind: "read_file" as const, target: l.replace(/^TOOL:\s*read\s+file\s+/i, "") }
         : /^TOOL:\s*list\s+folder\s+(.+)$/i.exec(l)
           ? { kind: "list_folder" as const, target: l.replace(/^TOOL:\s*list\s+folder\s+/i, "") }
-          : /^TOOL:\s*fetch\s+web\s+(.+)$/i.exec(l)
-            ? { kind: "fetch_web" as const, target: l.replace(/^TOOL:\s*fetch\s+web\s+/i, "") }
-            : /^TOOL:\s*calendar(?:\s+(today|upcoming))?$/i.exec(l)
-              ? { kind: "calendar" as const, target: (/^TOOL:\s*calendar(?:\s+(today|upcoming))?$/i.exec(l)?.[1] ?? "upcoming").toLowerCase() }
-              : /^TOOL:\s*see\s+screen$/i.test(l)
-                ? { kind: "see_screen" as const, target: "active window" }
-                : /^TOOL:\s*screen\s+ui$/i.test(l)
-                  ? { kind: "screen_ui" as const, target: "accessibility tree" }
-                  : null;
+          : /^TOOL:\s*find\s+file(?:s)?\s+(.+)$/i.exec(l)
+            ? { kind: "find_file" as const, target: l.replace(/^TOOL:\s*find\s+file(?:s)?\s+/i, "") }
+            : /^TOOL:\s*web\s+search\s+(.+)$/i.exec(l)
+              ? { kind: "web_search" as const, target: l.replace(/^TOOL:\s*web\s+search\s+/i, "") }
+              : /^TOOL:\s*web\s+find\s+(.+)$/i.exec(l)
+                ? { kind: "web_find" as const, target: l.replace(/^TOOL:\s*web\s+find\s+/i, "") }
+                : /^TOOL:\s*fetch\s+web\s+(.+)$/i.exec(l)
+                  ? { kind: "fetch_web" as const, target: l.replace(/^TOOL:\s*fetch\s+web\s+/i, "") }
+                  : /^TOOL:\s*calendar(?:\s+(today|upcoming))?$/i.exec(l)
+                    ? { kind: "calendar" as const, target: (/^TOOL:\s*calendar(?:\s+(today|upcoming))?$/i.exec(l)?.[1] ?? "upcoming").toLowerCase() }
+                    : /^TOOL:\s*see\s+screen$/i.test(l)
+                      ? { kind: "see_screen" as const, target: "active window" }
+                      : /^TOOL:\s*screen\s+ui$/i.test(l)
+                        ? { kind: "screen_ui" as const, target: "accessibility tree" }
+                        : /^TOOL:\s*camera\s+detect$/i.test(l)
+                          ? { kind: "camera_detect" as const, target: "live frame" }
+                          : /^TOOL:\s*send\s+email\s+(.+)$/i.exec(l)
+                            ? { kind: "send_email" as const, target: l.replace(/^TOOL:\s*send\s+email\s+/i, "") }
+                            : /^TOOL:\s*setting\s+(.+)$/i.exec(l)
+                              ? { kind: "system_setting" as const, target: l.replace(/^TOOL:\s*setting\s+/i, "") }
+                              : null;
     if (tl) {
       if (done && !tool) {
         tool = {
