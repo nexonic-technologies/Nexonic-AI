@@ -337,6 +337,9 @@ pub struct BrainStatus {
     pub openrouter_allow_paid: bool,
     /// Show step-by-step reasoning and self-check steps on complex asks.
     pub show_reasoning: bool,
+    /// M107: pick the brain per task — quick asks on this computer, complex or
+    /// picture asks on the user's cloud brain.
+    pub auto_route: bool,
 }
 
 pub(crate) fn status(app: &AppHandle, state: &AppState, brain: &BrainState) -> BrainStatus {
@@ -422,6 +425,7 @@ pub(crate) fn status(app: &AppHandle, state: &AppState, brain: &BrainState) -> B
         pictures,
         openrouter_allow_paid,
         show_reasoning: show_reasoning(state),
+        auto_route: auto_route(state),
     }
 }
 
@@ -843,7 +847,14 @@ fn reply_blocking(
         .filter(|p| p.has_key)
         .map(|p| p.id)
         .collect();
-    let order = fallback_order(&st.active, local_ready, &keyed, fallback_any(&state));
+    let mut order = fallback_order(&st.active, local_ready, &keyed, fallback_any(&state));
+    if auto_route(&state) {
+        let pictures = history.last().is_some_and(|m| !m.images.is_empty());
+        let total: usize = history.iter().map(|m| m.content.len()).sum();
+        let complex =
+            crate::custom::is_complex_ask(&user_text) || user_text.len() > 600 || total > 12_000;
+        order = route(order, &st.active, local_ready, &keyed, pictures, complex);
+    }
     let mut failures: Vec<String> = Vec::new();
     let allow_thinking = show_reasoning(&state) && crate::custom::is_complex_ask(&user_text);
     for (i, id) in order.iter().enumerate() {
@@ -883,6 +894,50 @@ fn reply_blocking(
         }
     }
     Err("no brain is available".into())
+}
+
+const ROUTE_KEY: &str = "brain.route";
+
+fn auto_route(state: &AppState) -> bool {
+    kv(state, ROUTE_KEY).as_deref() == Some("auto")
+}
+
+/// M107: the brain for this task first. Pictures or complex asks go to a cloud
+/// brain the user connected (their chosen one if it is a cloud brain); quick asks
+/// stay on this computer when it can answer. The rest of `order` stays as fallback.
+pub fn route(
+    order: Vec<String>,
+    active: &str,
+    local_ready: bool,
+    keyed: &[&str],
+    pictures: bool,
+    complex: bool,
+) -> Vec<String> {
+    let first = if (pictures || complex) && !keyed.is_empty() {
+        if keyed.contains(&active) {
+            active.to_string()
+        } else {
+            keyed[0].to_string()
+        }
+    } else if !pictures && !complex && local_ready {
+        LOCAL.to_string()
+    } else {
+        return order;
+    };
+    let mut out = vec![first.clone()];
+    out.extend(order.into_iter().filter(|b| *b != first));
+    out
+}
+
+#[tauri::command]
+pub fn brain_set_auto_route(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    brain: State<'_, BrainState>,
+    auto: bool,
+) -> Result<BrainStatus, String> {
+    set_kv(&state, ROUTE_KEY, if auto { "auto" } else { "fixed" })?;
+    Ok(status(&app, &state, &brain))
 }
 
 /// kv key: "local" (default) falls back only to the on-device brain; "any"
@@ -1424,6 +1479,37 @@ mod tests {
         .unwrap();
         assert!(out[0].content.starts_with("You are Nexo"));
         assert!(out[0].content.ends_with("- likes tea"));
+    }
+
+    #[test]
+    fn routes_each_task_to_the_right_brain() {
+        let base = || vec!["openai".to_string(), "local".to_string()];
+        // quick ask: this computer first
+        assert_eq!(
+            route(base(), "openai", true, &["openai"], false, false),
+            vec!["local", "openai"]
+        );
+        // complex or picture ask: the cloud brain first
+        assert_eq!(
+            route(
+                vec!["local".into()],
+                "local",
+                true,
+                &["anthropic"],
+                false,
+                true
+            ),
+            vec!["anthropic", "local"]
+        );
+        assert_eq!(
+            route(base(), "openai", true, &["openai"], true, false),
+            vec!["openai", "local"]
+        );
+        // no cloud brain: unchanged
+        assert_eq!(
+            route(vec!["local".into()], "local", true, &[], true, true),
+            vec!["local"]
+        );
     }
 
     #[test]

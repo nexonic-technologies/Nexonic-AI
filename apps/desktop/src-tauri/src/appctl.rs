@@ -70,6 +70,21 @@ return JSON.stringify({ok: true, msg: 'Filled "' + a[0] + '"'});"#,
     Ok(format!("(function(a){{{body}}})({a})"))
 }
 
+/// The first value in a `sheet read` answer (`"x"`, `42` or `[["x"]]`) as text.
+pub fn first_value(json: &str) -> String {
+    fn first(v: &serde_json::Value) -> String {
+        match v {
+            serde_json::Value::Array(a) => a.first().map(first).unwrap_or_default(),
+            serde_json::Value::String(s) => s.clone(),
+            serde_json::Value::Null => String::new(),
+            other => other.to_string(),
+        }
+    }
+    serde_json::from_str::<serde_json::Value>(json.trim())
+        .map(|v| first(&v))
+        .unwrap_or_default()
+}
+
 /// Excel/Numbers cell or range like `B2` or `A1:D20`.
 pub fn valid_range(r: &str) -> bool {
     let ok = |c: &str| {
@@ -354,6 +369,14 @@ mod tests {
         assert!(js.ends_with(r#"})(["Sign \"in\"');alert(1)//"])"#));
         assert!(page_script("delete", &[]).is_err());
         assert!(BROWSERS.contains(&"Safari"));
+    }
+
+    #[test]
+    fn reads_the_first_cell_value() {
+        assert_eq!(first_value("\"old\""), "old");
+        assert_eq!(first_value("[[\"a\",\"b\"]]"), "a");
+        assert_eq!(first_value("42"), "42");
+        assert_eq!(first_value("null"), "");
     }
 
     #[test]
