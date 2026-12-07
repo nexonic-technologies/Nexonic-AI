@@ -376,6 +376,7 @@ pub fn mascot_ready(app: AppHandle) {
     let _ = app;
 }
 
+#[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
 pub fn mark_orb_unready() {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     desktop::mark_unready();
