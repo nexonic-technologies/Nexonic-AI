@@ -47,29 +47,30 @@ pub fn parse(target: &str) -> Result<FileOp, String> {
         .to_ascii_lowercase()
         .replace([' ', '-'], "_");
     let path = parts.next().unwrap_or("").to_string();
-    // A TOOL: line is one line, so `\n` in the text stands for a line break.
-    let arg = parts.next().unwrap_or("").replace("\\n", "\n");
+    let raw_arg = parts.next().unwrap_or("");
     if path.is_empty() {
         return Err(
             "Say which file or folder, e.g. `move | ~/Downloads/a.pdf | ~/Documents`.".into(),
         );
     }
-    let need_arg = |a: String, what: &str| {
-        if a.is_empty() {
+    let need_arg = |what: &str| {
+        if raw_arg.is_empty() {
             Err(format!("Add the {what} after a second `|`."))
         } else {
-            Ok(a)
+            Ok(raw_arg.to_string())
         }
     };
+    // A TOOL: line is one line, so `\n` stands for a line break only inside text bodies (not Windows paths like `C:\notes`).
+    let need_text = || need_arg("text").map(|a| a.replace("\\n", "\n"));
     Ok(match op.as_str() {
         "create_folder" | "mkdir" | "new_folder" => FileOp::CreateFolder(path),
         "write_file" | "create_file" | "new_file" | "write" => {
-            FileOp::WriteFile(path, need_arg(arg, "text")?)
+            FileOp::WriteFile(path, need_text()?)
         }
-        "append_file" | "append" => FileOp::AppendFile(path, need_arg(arg, "text")?),
-        "move" => FileOp::Move(path, need_arg(arg, "destination")?),
-        "copy" => FileOp::Copy(path, need_arg(arg, "destination")?),
-        "rename" => FileOp::Rename(path, need_arg(arg, "new name")?),
+        "append_file" | "append" => FileOp::AppendFile(path, need_text()?),
+        "move" => FileOp::Move(path, need_arg("destination")?),
+        "copy" => FileOp::Copy(path, need_arg("destination")?),
+        "rename" => FileOp::Rename(path, need_arg("new name")?),
         "trash" | "delete" | "remove" | "recycle" => FileOp::Trash(path),
         _ => {
             return Err(
