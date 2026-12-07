@@ -942,6 +942,35 @@ pub async fn tool_run(
                 truncated: false,
             })
         }
+        "browser" | "document" | "sheet" => {
+            // M106: your real browser, Word/Pages/TextEdit and Excel/Numbers (macOS).
+            allowed(&state, Capability::Applications, "Applications")?;
+            let read = crate::appctl::split(&target).0 == "read";
+            if !read {
+                allowed(
+                    &state,
+                    Capability::ComputerAutomation,
+                    "Computer automation",
+                )?;
+            }
+            let (k2, t2) = (kind.clone(), target.clone());
+            let (title, content) =
+                tauri::async_runtime::spawn_blocking(move || match k2.as_str() {
+                    "browser" => crate::appctl::browser(&t2),
+                    "document" => crate::appctl::document(&t2),
+                    _ => crate::appctl::sheet(&t2),
+                })
+                .await
+                .map_err(|e| e.to_string())??;
+            let truncated = content.chars().count() > 20_000;
+            Ok(ToolOutput {
+                kind,
+                target,
+                title,
+                content: content.chars().take(20_000).collect(),
+                truncated,
+            })
+        }
         "mcp" => {
             // M102: a tool of a connected app (MCP server), after Auto-review above.
             allowed(&state, Capability::Applications, "Applications")?;

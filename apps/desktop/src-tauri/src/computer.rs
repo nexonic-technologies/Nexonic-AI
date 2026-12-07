@@ -607,11 +607,49 @@ pub fn check_act(kind: &str, value: &str) -> Result<String, String> {
                 Err(format!("{v} is not a key combination I know."))
             }
         }
+        // M106: "at 640,410 | Send button" clicks a point in the last screen picture.
+        "click" if v.to_ascii_lowercase().starts_with("at ") => picture_point(v)
+            .map(|_| v.to_string())
+            .ok_or_else(|| "Write the point as: at <x>,<y> | <what it is>".to_string()),
         "click" if !v.is_empty() && v.chars().count() <= 80 => Ok(v.to_string()),
         "click" => Err("Which button or menu item?".into()),
         other => Err(format!("unknown action: {other}")),
     }
 }
+
+/// `at 640,410 | Send button` → (640, 410) in picture pixels.
+pub fn picture_point(v: &str) -> Option<(f64, f64)> {
+    let rest = v.trim().get(3..)?.split('|').next()?.trim();
+    let (x, y) = rest.split_once(',')?;
+    let (x, y): (f64, f64) = (x.trim().parse().ok()?, y.trim().parse().ok()?);
+    ((0.0..=10_000.0).contains(&x) && (0.0..=10_000.0).contains(&y)).then_some((x, y))
+}
+
+/// Turns "click at x,y" into a click at the matching screen point of the last look.
+fn resolve_click_at(kind: &str, value: &str) -> Result<(String, String), String> {
+    if kind != "click" || !value.trim().to_ascii_lowercase().starts_with("at ") {
+        return Ok((kind.to_string(), value.to_string()));
+    }
+    let (px, py) = picture_point(value).ok_or("Write the point as: at <x>,<y> | <what it is>")?;
+    let frame = crate::see::last_frame().ok_or(
+        "Look at the screen first (TOOL: see screen), then click a point in that picture.",
+    )?;
+    let (sx, sy) = crate::see::picture_to_screen(&frame, px, py)
+        .ok_or("That point is outside the last screen picture.")?;
+    Ok(("clickat".into(), format!("{},{}", sx.round(), sy.round())))
+}
+
+/// Windows: a real mouse click at a screen point (`NEXO_POINT` = "x,y").
+#[cfg(any(test, target_os = "windows"))]
+pub const WIN_CLICKAT_SCRIPT: &str = r#"
+$xy = ([string]$env:NEXO_POINT).Split(",")
+[NexoWin]::SetForegroundWindow($h) | Out-Null
+Start-Sleep -Milliseconds 120
+[NexoWin]::SetCursorPos([int]$xy[0], [int]$xy[1]) | Out-Null
+[NexoWin]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+[NexoWin]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+@{ type = "act"; did = ("Clicked at " + $xy[0] + "," + $xy[1] + " in " + $win.Current.Name) } | ConvertTo-Json -Compress
+"#;
 
 /// PowerShell prelude (M91): finds the frontmost visible app window that does not
 /// belong to Nexonic AI (z-order walk), as `$h` (HWND) and `$win` (UIA element).
@@ -808,6 +846,16 @@ pub fn format_xdotool_args(kind: &str, value: &str) -> Result<Vec<String>, Strin
                 mapped.join("+"),
             ])
         }
+        "clickat" => {
+            let (x, y) = value.split_once(',').ok_or("bad point")?;
+            Ok(vec![
+                "mousemove".into(),
+                x.trim().to_string(),
+                y.trim().to_string(),
+                "click".into(),
+                "1".into(),
+            ])
+        }
         _ => Err("Linux automation click supports typing and key shortcuts via xdotool.".into()),
     }
 }
@@ -832,6 +880,8 @@ pub async fn computer_act(
 }
 
 fn run_act_blocking(app: &AppHandle, kind: &str, value: &str) -> Result<String, String> {
+    let (kind_owned, value_owned) = resolve_click_at(kind, value)?;
+    let (kind, value) = (kind_owned.as_str(), value_owned.as_str());
     #[cfg(target_os = "macos")]
     {
         let helper = crate::see::helper_path(app).ok_or(
@@ -859,7 +909,9 @@ fn run_act_blocking(app: &AppHandle, kind: &str, value: &str) -> Result<String, 
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let _ = app;
-        let (script, env_key, env_val) = if kind == "click" {
+        let (script, env_key, env_val) = if kind == "clickat" {
+            (WIN_CLICKAT_SCRIPT, "NEXO_POINT", value.to_string())
+        } else if kind == "click" {
             (WIN_CLICK_SCRIPT, "NEXO_CLICK", value.to_string())
         } else {
             (
@@ -1238,6 +1290,15 @@ mod tests {
             "https://nexonictechnologies.com/"
         );
         assert!(web_link("http://example.com/a?b=1").is_ok());
+        // M106: clicking a point in the screen picture
+        assert_eq!(
+            picture_point("at 640, 410 | Send button"),
+            Some((640.0, 410.0))
+        );
+        assert_eq!(picture_point("at 12,30"), Some((12.0, 30.0)));
+        assert_eq!(picture_point("at x,y"), None);
+        assert!(check_act("click", "at 640,410 | Send").is_ok());
+        assert!(check_act("click", "at nowhere").is_err());
         // M100: settings panes
         assert_eq!(
             settings_uri("Displays", false),
@@ -1400,7 +1461,12 @@ mod tests {
     #[test]
     fn m91_windows_scripts_take_values_from_env_and_report_json() {
         // No user text is ever spliced into the PowerShell code.
-        for script in [WIN_TARGET_PRELUDE, WIN_SENDKEYS_SCRIPT, WIN_CLICK_SCRIPT] {
+        for script in [
+            WIN_TARGET_PRELUDE,
+            WIN_SENDKEYS_SCRIPT,
+            WIN_CLICK_SCRIPT,
+            WIN_CLICKAT_SCRIPT,
+        ] {
             assert!(!script.contains("{value}") && !script.contains("{kind}"));
         }
         assert!(WIN_TARGET_PRELUDE.contains("$env:NEXO_PID"));

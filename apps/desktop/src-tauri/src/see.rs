@@ -32,6 +32,57 @@ pub struct Seen {
     pub truncated: bool,
     /// JPEG data URL, for the user's eyes only.
     pub preview: String,
+    /// M106: where the captured window is on screen and the picture's size, so a
+    /// point in the picture can be clicked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<Frame>,
+}
+
+/// Screen rectangle (points, top-left origin) of a captured window and the size of its picture.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Frame {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub image_w: f64,
+    pub image_h: f64,
+}
+
+/// The last look at the screen (its frame and picture), for clicking a point and
+/// for showing the picture to a brain that can see.
+static LAST: std::sync::Mutex<Option<(Frame, String)>> = std::sync::Mutex::new(None);
+
+pub fn last_frame() -> Option<Frame> {
+    LAST.lock().ok().and_then(|g| g.as_ref().map(|(f, _)| *f))
+}
+
+/// A point in the last picture → a screen point. `None` when outside the picture.
+pub fn picture_to_screen(f: &Frame, px: f64, py: f64) -> Option<(f64, f64)> {
+    if f.image_w < 1.0
+        || f.image_h < 1.0
+        || !(0.0..=f.image_w).contains(&px)
+        || !(0.0..=f.image_h).contains(&py)
+    {
+        return None;
+    }
+    Some((f.x + px * f.w / f.image_w, f.y + py * f.h / f.image_h))
+}
+
+/// The picture from the last look, for a brain that can see (M106).
+#[tauri::command]
+pub fn see_last_picture() -> Option<String> {
+    LAST.lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|(_, p)| p.clone()))
+        .filter(|p| !p.is_empty())
+}
+
+fn remember(seen: &Seen) {
+    if let (Some(f), Ok(mut g)) = (seen.frame, LAST.lock()) {
+        *g = Some((f, seen.preview.clone()));
+    }
 }
 
 #[cfg(any(test, target_os = "macos", target_os = "windows"))]
@@ -184,7 +235,8 @@ try {
   }
 } catch {}
 $lines = if ([string]::IsNullOrEmpty($text)) { 0 } else { ($text -split "`n").Count }
-$obj = @{ type = "seen"; app = $proc; title = $title; text = $text; lines = $lines; truncated = $false; preview = "data:image/jpeg;base64,$b64" }
+$frame = @{ x = $bounds.X; y = $bounds.Y; w = $bounds.Width; h = $bounds.Height; imageW = $bounds.Width; imageH = $bounds.Height }
+$obj = @{ type = "seen"; app = $proc; title = $title; text = $text; lines = $lines; truncated = $false; preview = "data:image/jpeg;base64,$b64"; frame = $frame }
 $obj | ConvertTo-Json -Compress
 "#;
     use std::os::windows::process::CommandExt;
@@ -257,12 +309,19 @@ fn capture_linux_screen_blocking() -> Result<Seen, String> {
         lines,
         truncated: false,
         preview,
+        frame: None,
     })
 }
 
 /// Captures the window the user was working in once and reads its text.
 #[tauri::command]
 pub async fn see_screen(app: AppHandle, state: State<'_, AppState>) -> Result<Seen, String> {
+    let seen = capture(app, state).await?;
+    remember(&seen);
+    Ok(seen)
+}
+
+async fn capture(app: AppHandle, state: State<'_, AppState>) -> Result<Seen, String> {
     allowed(&state, Capability::Screen, "Screen")?;
     #[cfg(target_os = "windows")]
     {
@@ -298,6 +357,24 @@ pub async fn see_screen(app: AppHandle, state: State<'_, AppState>) -> Result<Se
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn maps_picture_points_to_the_screen() {
+        let f = Frame {
+            x: 100.0,
+            y: 50.0,
+            w: 1200.0,
+            h: 800.0,
+            image_w: 960.0,
+            image_h: 640.0,
+        };
+        assert_eq!(picture_to_screen(&f, 480.0, 320.0), Some((700.0, 450.0)));
+        assert_eq!(picture_to_screen(&f, 0.0, 0.0), Some((100.0, 50.0)));
+        assert_eq!(picture_to_screen(&f, 961.0, 10.0), None);
+        let seen: Seen = serde_json::from_str(r#"{"app":"Mail","title":"","text":"","lines":0,"truncated":false,"preview":"","frame":{"x":1,"y":2,"w":3,"h":4,"imageW":5,"imageH":6}}"#).unwrap();
+        assert_eq!(seen.frame.unwrap().image_h, 6.0);
+    }
+
     use super::*;
 
     #[test]

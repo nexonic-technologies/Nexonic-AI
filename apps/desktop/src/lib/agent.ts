@@ -139,6 +139,7 @@ export const OPERATE_GUIDE = [
   "then do exactly ONE action and nothing else: ACTION: open app <name> | ACTION: open url <https://…> |",
   "ACTION: open settings <pane, e.g. displays, sound, bluetooth, wi-fi, keyboard, notifications, privacy> |",
   "ACTION: click <exact visible label> | ACTION: type <text> | ACTION: press <keys, e.g. cmd+l> | ACTION: wait <ms>.",
+  "If a control has no readable label, take TOOL: see screen and then ACTION: click at <x>,<y> | <what it is>, using pixel coordinates in that picture.",
   "For simple switches prefer TOOL: setting <dark_mode|volume|brightness|wifi|lock> | <value>.",
   "After each action you are shown the app again. Use labels exactly as they appear on screen.",
   "Stop and ask the user before anything that sends, buys, deletes, signs in or needs a password;",

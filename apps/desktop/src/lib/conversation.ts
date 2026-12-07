@@ -30,7 +30,10 @@ export type ToolKind =
   | "send_email"
   | "system_setting"
   | "mcp"
-  | "search_files";
+  | "search_files"
+  | "browser"
+  | "document"
+  | "sheet";
 
 export interface TurnTool {
   kind: ToolKind;
@@ -87,7 +90,7 @@ export interface TurnAction {
 /** Pipe-separated tools (`send email`, `setting`, `web find`): models often copy the
  * `<placeholder>` brackets or quotes from the prompt into each part, e.g.
  * `<alex@x.com> | <Hi> | <Body>`. Strip them per part so the address stays valid. */
-const PIPED_TOOLS = new Set<TurnTool["kind"]>(["send_email", "system_setting", "web_find", "browse_web", "file_op", "clipboard"]);
+const PIPED_TOOLS = new Set<TurnTool["kind"]>(["send_email", "system_setting", "web_find", "browse_web", "file_op", "clipboard", "browser", "document", "sheet"]);
 
 export function cleanToolTarget(kind: TurnTool["kind"], raw: string): string {
   // Connected-app tools carry JSON arguments: keep them exactly.
@@ -162,6 +165,8 @@ export function splitReply(
         ? { kind: "mcp" as const, target: l.replace(/^TOOL:\s*mcp\s+/i, "") }
         : /^TOOL:\s*search\s+(?:my\s+)?(?:files|documents|docs)\s+(.+)$/i.exec(l)
           ? { kind: "search_files" as const, target: l.replace(/^TOOL:\s*search\s+(?:my\s+)?(?:files|documents|docs)\s+/i, "") }
+        : /^TOOL:\s*(browser|document|sheet)\s+(.+)$/i.exec(l)
+          ? { kind: (/^TOOL:\s*(browser|document|sheet)\s+/i.exec(l)![1]!.toLowerCase()) as "browser" | "document" | "sheet", target: l.replace(/^TOOL:\s*(browser|document|sheet)\s+/i, "") }
         : /^TOOL:\s*read\s+file\s+(.+)$/i.exec(l)
         ? { kind: "read_file" as const, target: l.replace(/^TOOL:\s*read\s+file\s+/i, "") }
         : /^TOOL:\s*list\s+folder\s+(.+)$/i.exec(l)

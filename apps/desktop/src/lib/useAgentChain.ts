@@ -58,8 +58,16 @@ export function useAgentChain(send: Sender) {
 
   const continueWith = useCallback(
     (tools: TurnTool[], manual: boolean) => {
-      const result = batchResult(tools);
-      if (!result) return;
+      const base = batchResult(tools);
+      if (!base) return;
+      // M106: when Nexo looked at the screen, the picture travels with the results,
+      // so a brain that can see finds controls that have no readable label.
+      if (tools.some((t) => t.kind === "see_screen" && t.state === "done")) {
+        void ipc.seeLastPicture().then((img) => go(img ? { ...base, image: img } : base)).catch(() => go(base));
+      } else {
+        go(base);
+      }
+      function go(result: { label: string; text: string; image?: string }) {
       const fresh = chain.current.noteCalls(tools);
       const max = chain.current.max;
       if (manual) {
@@ -79,6 +87,7 @@ export function useAgentChain(send: Sender) {
       }
       setStep(verdict.step);
       void send(continuationPrompt(verdict.step, chain.current.goal, false, max), result, { internal: true });
+      }
     },
     [send],
   );
