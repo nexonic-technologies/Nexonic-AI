@@ -21,6 +21,7 @@ export const TOOL_LABEL: Record<TurnTool["kind"], string> = {
   send_email: "Compose email",
   system_setting: "Change setting",
   mcp: "Use connected app",
+  search_files: "Search my files",
 };
 
 /** Tools that change something or reach a person; they always show "Confirm". */

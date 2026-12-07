@@ -142,10 +142,115 @@ pub fn suggestions(state: &AppState) -> Vec<Suggestion> {
 }
 
 /// The paragraph added to Core's instructions, if anything was learned.
+/// M105: a person or project in the user's life, learned from what they write.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Entity {
+    /// "person" | "project"
+    pub kind: String,
+    pub name: String,
+    pub note: String,
+    pub seen: u64,
+}
+
+pub(crate) const ENTITIES_KEY: &str = "knowledge.entities";
+const MAX_ENTITIES: usize = 120;
+
+/// `PERSON | Ali | my business partner` / `PROJECT | Nexonic AI | desktop assistant, beta`.
+pub fn parse_entities(text: &str, now: u64) -> Vec<Entity> {
+    text.lines()
+        .filter_map(|l| {
+            let l = l.trim().trim_start_matches(['-', '*', '•', ' ']).trim();
+            let (kind, rest) = if let Some(r) = strip_tag(l, "PERSON") {
+                ("person", r)
+            } else {
+                ("project", strip_tag(l, "PROJECT")?)
+            };
+            let (name, note) = rest.split_once('|')?;
+            let (name, note) = (name.trim(), note.trim());
+            let ok = (1..=60).contains(&name.chars().count())
+                && (3..=160).contains(&note.chars().count());
+            ok.then(|| Entity {
+                kind: kind.into(),
+                name: name.into(),
+                note: note.into(),
+                seen: now,
+            })
+        })
+        .take(3)
+        .collect()
+}
+
+/// Adds or refreshes people and projects (same kind + name updates the note).
+pub fn merge_entities(list: &mut Vec<Entity>, new: Vec<Entity>) -> usize {
+    let mut added = 0;
+    for e in new {
+        match list
+            .iter_mut()
+            .find(|x| x.kind == e.kind && x.name.to_lowercase() == e.name.to_lowercase())
+        {
+            Some(x) => {
+                x.note = e.note;
+                x.seen = e.seen;
+            }
+            None => {
+                list.push(e);
+                added += 1;
+            }
+        }
+    }
+    list.sort_by_key(|e| std::cmp::Reverse(e.seen));
+    list.truncate(MAX_ENTITIES);
+    added
+}
+
+fn entities_section(state: &AppState) -> Option<String> {
+    let list: Vec<Entity> = state
+        .memory
+        .lock()
+        .ok()
+        .map(|m| load_kv(&m, ENTITIES_KEY))?;
+    if list.is_empty() {
+        return None;
+    }
+    let lines: Vec<String> = list
+        .iter()
+        .take(25)
+        .map(|e| format!("- {} ({}): {}", e.name, e.kind, e.note))
+        .collect();
+    Some(format!(
+        "\n\nPeople and projects in the user's life (so you know who and what they mean):\n{}",
+        lines.join("\n")
+    ))
+}
+
+#[tauri::command]
+pub fn people_projects(state: State<'_, AppState>) -> Vec<Entity> {
+    state
+        .memory
+        .lock()
+        .map(|m| load_kv(&m, ENTITIES_KEY))
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn people_projects_forget(
+    state: State<'_, AppState>,
+    kind: String,
+    name: String,
+) -> Result<Vec<Entity>, String> {
+    let mut m = state.memory.lock().map_err(|e| e.to_string())?;
+    let mut list: Vec<Entity> = load_kv(&m, ENTITIES_KEY);
+    list.retain(|e| !(e.kind == kind && e.name == name));
+    store_kv(&mut m, ENTITIES_KEY, &list)?;
+    Ok(list)
+}
+
 pub fn prompt_section(state: &AppState) -> Option<String> {
     let items = learned(state);
+    let people = entities_section(state);
     if items.is_empty() {
-        return None;
+        return people;
     }
     let lines: Vec<String> = items
         .iter()
@@ -154,8 +259,9 @@ pub fn prompt_section(state: &AppState) -> Option<String> {
         .map(|l| format!("- {}", l.text))
         .collect();
     Some(format!(
-        "\n\nWhat you have learned about the user over time (they agreed to this; use it naturally when it helps, never recite the list):\n{}",
-        lines.join("\n")
+        "\n\nWhat you have learned about the user over time (they agreed to this; use it naturally when it helps, never recite the list):\n{}{}",
+        lines.join("\n"),
+        people.unwrap_or_default()
     ))
 }
 
@@ -167,6 +273,8 @@ pub fn request(messages: &[String]) -> (String, String) {
 \"ROUTINE | remind|ask | daily|weekdays|weekly | HH:MM | <short text>\" (24h time, max 2). \
 3) Optional speaking-style adjustments ONLY if they explicitly asked to change how Nexo replies: \
 \"STYLE | Nexo | tone=casual|balanced|formal humour=none|little|lots length=shorter|normal|longer language=auto|english|urdu|roman\" (include only changed keys, max 1). \
+4) Optional people and projects in their life ONLY when clearly named: \
+\"PERSON | <name> | <who they are to the user, one short line>\" and \"PROJECT | <name> | <what it is and where it stands, one short line>\" (max 3 lines). \
 If there is nothing clear to note or suggest, write exactly: NONE"
         .to_string();
     let user = messages
@@ -653,6 +761,9 @@ fn note_blocking(app: &AppHandle, text: String) -> Result<usize, String> {
             let mut list: Vec<Learned> = load_kv(&m, LEARNED_KEY);
             let facts_added = merge(&mut list, parse(&answer), now);
             store_kv(&mut m, LEARNED_KEY, &list)?;
+            let mut ents: Vec<Entity> = load_kv(&m, ENTITIES_KEY);
+            let ents_added = merge_entities(&mut ents, parse_entities(&answer, now));
+            store_kv(&mut m, ENTITIES_KEY, &ents)?;
 
             let mut sugs: Vec<Suggestion> = load_kv(&m, SUGGESTIONS_KEY);
             let dismissed: Vec<String> = load_kv(&m, DISMISSED_KEY);
@@ -666,7 +777,7 @@ fn note_blocking(app: &AppHandle, text: String) -> Result<usize, String> {
                 &styles,
             );
             store_kv(&mut m, SUGGESTIONS_KEY, &sugs)?;
-            facts_added + sugs_added
+            facts_added + sugs_added + ents_added
         } else {
             0
         };
@@ -790,6 +901,25 @@ mod tests {
         }
         assert_eq!(list.len(), MAX_ITEMS);
         assert!(list.iter().all(|l| l.text != "The user likes chai."));
+    }
+
+    #[test]
+    fn learns_people_and_projects() {
+        let ans = "The user likes chai.\nPERSON | Ali | the user's business partner\nPROJECT | Nexonic AI | desktop assistant, in beta\nPERSON | X | y";
+        let e = parse_entities(ans, 5);
+        assert_eq!(e.len(), 2);
+        assert_eq!((e[0].kind.as_str(), e[0].name.as_str()), ("person", "Ali"));
+        assert_eq!(e[1].note, "desktop assistant, in beta");
+        let mut list = e.clone();
+        let again = vec![Entity {
+            kind: "person".into(),
+            name: "ali".into(),
+            note: "partner at Nexonic".into(),
+            seen: 9,
+        }];
+        assert_eq!(merge_entities(&mut list, again), 0);
+        assert_eq!(list[0].note, "partner at Nexonic");
+        assert!(request(&["x".into()]).0.contains("PERSON"));
     }
 
     #[test]

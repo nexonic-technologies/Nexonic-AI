@@ -29,7 +29,8 @@ export type ToolKind =
   | "camera_detect"
   | "send_email"
   | "system_setting"
-  | "mcp";
+  | "mcp"
+  | "search_files";
 
 export interface TurnTool {
   kind: ToolKind;
@@ -159,6 +160,8 @@ export function splitReply(
     const tl =
       /^TOOL:\s*mcp\s+(.+)$/i.exec(l)
         ? { kind: "mcp" as const, target: l.replace(/^TOOL:\s*mcp\s+/i, "") }
+        : /^TOOL:\s*search\s+(?:my\s+)?(?:files|documents|docs)\s+(.+)$/i.exec(l)
+          ? { kind: "search_files" as const, target: l.replace(/^TOOL:\s*search\s+(?:my\s+)?(?:files|documents|docs)\s+/i, "") }
         : /^TOOL:\s*read\s+file\s+(.+)$/i.exec(l)
         ? { kind: "read_file" as const, target: l.replace(/^TOOL:\s*read\s+file\s+/i, "") }
         : /^TOOL:\s*list\s+folder\s+(.+)$/i.exec(l)

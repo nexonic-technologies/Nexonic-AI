@@ -188,7 +188,7 @@ pub const PLANNING_NOTE: &str = "\n\nFor complex, analytical, or multi-step requ
 /// Added when safe read-only tool capabilities are enabled (`FilesAndFolders`,
 /// `WebsiteContext`, `Applications`). Every tool still runs only on confirmation.
 pub const TOOLS_NOTE: &str = "\n\nYou have real local tools on this computer. Whenever you need to search files on the user's computer, read a file or folder, search the web, extract information from a website, inspect the active screen, check Calendar, compose or send an email (it is sent from the user's own account when one is set up in Settings, always after their confirmation), inspect camera vision, or change a Nexonic/OS setting, end your reply with TOOL: lines, from: \
-TOOL: find file <keywords> | TOOL: read file <~/path> | TOOL: list folder <~/path> | \
+TOOL: search my files <question> (searches inside the user's indexed documents, PDFs and notes; cite the file you use) | TOOL: find file <keywords> | TOOL: read file <~/path> | TOOL: list folder <~/path> | \
 TOOL: web search <query> | TOOL: web find <https://…> | <specific question> | TOOL: browse <https://…> | <specific question> (renders JavaScript sites in a hidden browser) | TOOL: fetch web <https://…> | \
 TOOL: calendar <today|upcoming> | TOOL: see screen | TOOL: screen ui | TOOL: camera detect | \
 TOOL: send email <to@domain> | <subject> | <body> | TOOL: setting <theme|accent|motion|access|name|dark_mode|volume|brightness|wifi|lock|open_settings> | <value> | \

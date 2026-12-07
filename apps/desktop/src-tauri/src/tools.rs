@@ -925,6 +925,23 @@ pub async fn tool_run(
                 truncated: false,
             })
         }
+        "search_files" => {
+            // M105: the private index of the user's documents.
+            allowed(&state, Capability::FilesAndFolders, "Files & Folders")?;
+            let app2 = app.clone();
+            let q = target.clone();
+            let (title, content) =
+                tauri::async_runtime::spawn_blocking(move || crate::knowledge::search(&app2, &q))
+                    .await
+                    .map_err(|e| e.to_string())??;
+            Ok(ToolOutput {
+                kind,
+                target,
+                title,
+                content,
+                truncated: false,
+            })
+        }
         "mcp" => {
             // M102: a tool of a connected app (MCP server), after Auto-review above.
             allowed(&state, Capability::Applications, "Applications")?;
