@@ -1552,16 +1552,19 @@ function CollabPanel({
   const last = turns[turns.length - 1];
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [turns.length, last?.text]);
   const watchToggle = (
-    <button
-      type="button"
-      className={`pill watch-toggle ${watch ? "on" : ""}`}
-      role="switch"
-      aria-checked={watch}
-      title="Watch mode: let Nexo click, type and open apps step by step while you watch. Sending, buying, deleting and passwords still ask."
-      onClick={() => onWatch(!watch)}
-    >
-      Watch mode {watch ? "on" : "off"}
-    </button>
+    <label className="watch-wrap" title="Watch mode: let Nexo click, type and open apps step by step while you watch. Sending, buying, deleting and passwords still ask.">
+      <span className="watch-label">Watch</span>
+      <button
+        type="button"
+        className={`pill watch-toggle ${watch ? "on" : ""}`}
+        role="switch"
+        aria-checked={watch}
+        aria-label="Watch mode"
+        onClick={() => onWatch(!watch)}
+      >
+        Watch mode {watch ? "on" : "off"}
+      </button>
+    </label>
   );
   const meta = (
     <>
@@ -1577,7 +1580,7 @@ function CollabPanel({
     <Panel icon="chat" title="Conversation" meta={meta}>
       {turns.length === 0 ? (
         <div className="empty-state">
-          <div className="core-solo-badge"><span className="c-core">S</span></div>
+          <div className="core-solo-badge"><span className="c-core">{ai().slice(0, 1).toUpperCase() || "N"}</span></div>
           {ready ? (
             <>
               <p>Say something below. {ai()} answers with unified reasoning, encrypted memory, and on-device voice.</p>

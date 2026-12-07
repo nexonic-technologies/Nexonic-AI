@@ -159,7 +159,7 @@ select.field {
 .field:disabled { opacity: 0.5; }
 [data-theme="light"] .field { background-color: var(--bg); }
 .ok { color: var(--success, #34d399); }
-.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 999px; border: 1px solid var(--line); background: rgb(0 0 0 / 0.16); }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 999px; border: 1px solid var(--line); background: rgb(0 0 0 / 0.16); justify-self: start; width: max-content; max-width: 100%; }
 [data-theme="light"] .seg { background: rgb(15 23 42 / 0.04); }
 .seg button { height: 28px; padding: 0 12px; border-radius: 999px; font: 500 12.5px/1 var(--font-sans); color: var(--text-muted); transition: background .18s, color .18s; }
 .seg button:hover { color: var(--text); }
