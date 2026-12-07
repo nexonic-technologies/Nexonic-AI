@@ -774,27 +774,11 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
               onZoneTap={handleZoneTap}
               onContextMenu={handleContextMenu}
               onPointerDownDrag={handlePointerDownDrag}
+              onOpen={() => setDrawerOpen((v) => !v)}
             />
           </div>
 
-          <div className="nexo-dock" role="toolbar" aria-label={`${ai()} Mascot actions`} onContextMenu={handleContextMenu}>
-            <button type="button" className={`nexo-dock-btn ${drawerOpen ? "on" : ""}`} onClick={() => setDrawerOpen((v) => !v)}>
-              <Icon name="chat" size={12} /> Ask {ai()}
-            </button>
-            <button type="button" className="nexo-dock-btn" onClick={() => runActivity("cookie")}>Cookie</button>
-            <button type="button" className="nexo-dock-btn" onClick={() => runActivity("bubbles")}>Bubbles</button>
-            <button type="button" className={`nexo-dock-btn ${activity === "ride" ? "on" : ""}`} onClick={() => runActivity(activity === "ride" ? "dance" : "ride")}>
-              {activity === "ride" ? "Dance" : "Float"}
-            </button>
-            <button type="button" className="nexo-dock-btn" title="Tip or joke" aria-label="Tell a tip or joke" onClick={() => runActivity("tip")}>
-              <Icon name="spark" size={12} />
-            </button>
-            {!standalone && onClosePreview && (
-              <button type="button" className="nexo-dock-btn" title="Close Mascot" aria-label="Close Mascot" onClick={onClosePreview}>
-                <Icon name="x" size={12} />
-              </button>
-            )}
-          </div>
+          {/* Just the orb: everything that was on the old action bar lives in the right-click menu; double-click opens the conversation. */}
         </div>
       </aside>
 
