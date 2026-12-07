@@ -25,6 +25,7 @@ mod listen;
 mod mail;
 mod mascot;
 mod mcp;
+mod mcp_oauth;
 mod parallel;
 mod personalize;
 mod proactive;
@@ -1060,6 +1061,8 @@ pub fn run() {
             mcp::mcp_save,
             mcp::mcp_remove,
             mcp::mcp_refresh,
+            mcp::mcp_sign_in,
+            mcp::mcp_sign_out,
             background::background_settings,
             background::background_set,
             triggers::triggers_state,

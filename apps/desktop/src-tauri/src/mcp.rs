@@ -61,6 +61,16 @@ pub struct McpServer {
     pub secret_name: String,
     #[serde(default)]
     pub has_secret: bool,
+    /// "token" (paste a token) or "oauth" (sign in with the browser, M103).
+    #[serde(default)]
+    pub auth: String,
+    /// OAuth: your own client ID, for services that don't let apps register
+    /// themselves (e.g. Google). The client secret, if any, goes in the secret field.
+    #[serde(default)]
+    pub client_id: String,
+    /// OAuth: tokens are in the keychain (filled in for the interface, not stored).
+    #[serde(default)]
+    pub signed_in: bool,
     pub enabled: bool,
     #[serde(default)]
     pub tools: Vec<McpTool>,
@@ -294,7 +304,10 @@ fn http_post(
     }
     if let Some(s) = secret {
         let header = server.secret_name.trim();
-        if header.is_empty() || header.eq_ignore_ascii_case("authorization") {
+        if server.auth == "oauth"
+            || header.is_empty()
+            || header.eq_ignore_ascii_case("authorization")
+        {
             req = req.header("Authorization", format!("Bearer {s}"));
         } else {
             req = req.header(header, s);
@@ -357,7 +370,9 @@ fn session(
     server: &McpServer,
 ) -> Result<(Arc<Mutex<Session>>, Option<String>), String> {
     let mcp = app.state::<McpState>();
-    let secret = if server.has_secret {
+    let secret = if server.transport == "http" && server.auth == "oauth" {
+        Some(crate::mcp_oauth::access_token(&server.id, false)?)
+    } else if server.has_secret {
         load_provider_key(&secret_slot(&server.id))?.map(|z| z.to_string())
     } else {
         None
@@ -537,8 +552,11 @@ pub fn call(app: &AppHandle, target: &str) -> Result<(String, String), String> {
     let r = match attempt(app) {
         Ok(r) => r,
         Err(_) => {
-            // A dead process or expired session: reconnect once.
+            // A dead process, an expired session or an expired sign-in: reconnect once.
             app.state::<McpState>().drop_session(&server.id);
+            if server.auth == "oauth" {
+                crate::mcp_oauth::access_token(&server.id, true)?;
+            }
             attempt(app)?
         }
     };
@@ -623,9 +641,63 @@ fn now() -> u64 {
 
 // ---------- commands (Settings › Connections) ----------
 
+fn for_ui(mut list: Vec<McpServer>) -> Vec<McpServer> {
+    for s in &mut list {
+        s.signed_in = s.auth == "oauth" && crate::mcp_oauth::signed_in(&s.id);
+    }
+    list
+}
+
 #[tauri::command]
 pub fn mcp_servers(state: State<'_, AppState>) -> Vec<McpServer> {
-    load(&state)
+    for_ui(load(&state))
+}
+
+/// Opens the browser to sign in to a connection, then lists its tools.
+#[tauri::command]
+pub async fn mcp_sign_in(app: AppHandle, id: String) -> Result<Vec<McpServer>, String> {
+    let state = app.state::<AppState>();
+    let server = load(&state)
+        .into_iter()
+        .find(|s| s.id == id)
+        .ok_or("That connection was removed.")?;
+    if server.transport != "http" {
+        return Err("Sign-in is for web-address connections.".into());
+    }
+    let own = (!server.client_id.trim().is_empty()).then(|| {
+        let secret = if server.has_secret {
+            load_provider_key(&secret_slot(&server.id))
+                .ok()
+                .flatten()
+                .map(|z| z.to_string())
+        } else {
+            None
+        };
+        (server.client_id.trim().to_string(), secret)
+    });
+    let url = server.url.clone();
+    let sid = server.id.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::mcp_oauth::sign_in(&sid, &url, own))
+        .await
+        .map_err(|e| e.to_string())??;
+    mcp_refresh(app, id).await
+}
+
+#[tauri::command]
+pub fn mcp_sign_out(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Vec<McpServer>, String> {
+    app.state::<McpState>().drop_session(&id);
+    crate::mcp_oauth::sign_out(&id)?;
+    let mut list = load(&state);
+    if let Some(s) = list.iter_mut().find(|s| s.id == id) {
+        s.tools.clear();
+        s.status = "Signed out".into();
+    }
+    store(&state, &list)?;
+    Ok(for_ui(list))
 }
 
 /// Adds or updates a server. `secret`: Some("") removes it, None keeps it.
@@ -668,10 +740,11 @@ pub fn mcp_save(
     list.retain(|s| s.id != server.id);
     server.tools.clear();
     server.status = "Not checked yet".into();
+    server.signed_in = false;
     list.push(server.clone());
     store(&state, &list)?;
     app.state::<McpState>().drop_session(&server.id);
-    Ok(list)
+    Ok(for_ui(list))
 }
 
 #[tauri::command]
@@ -682,10 +755,11 @@ pub fn mcp_remove(
 ) -> Result<Vec<McpServer>, String> {
     app.state::<McpState>().drop_session(&id);
     let _ = delete_provider_key(&secret_slot(&id));
+    let _ = crate::mcp_oauth::sign_out(&id);
     let mut list = load(&state);
     list.retain(|s| s.id != id);
     store(&state, &list)?;
-    Ok(list)
+    Ok(for_ui(list))
 }
 
 /// Connects, lists the server's tools and remembers them.
@@ -698,7 +772,14 @@ pub async fn mcp_refresh(app: AppHandle, id: String) -> Result<Vec<McpServer>, S
             return Err("That connection was removed.".to_string());
         };
         app.state::<McpState>().drop_session(&id);
-        let result = list_tools(&app, &server);
+        let result = if server.auth == "oauth"
+            && server.transport == "http"
+            && !crate::mcp_oauth::signed_in(&id)
+        {
+            Err("Needs sign-in: press Sign in.".to_string())
+        } else {
+            list_tools(&app, &server)
+        };
         if let Some(s) = list.iter_mut().find(|s| s.id == id) {
             s.checked_at = now();
             match result {
@@ -713,7 +794,7 @@ pub async fn mcp_refresh(app: AppHandle, id: String) -> Result<Vec<McpServer>, S
             }
         }
         store(&state, &list)?;
-        Ok(list)
+        Ok(for_ui(list))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -809,6 +890,9 @@ for line in sys.stdin:
             url: String::new(),
             secret_name: "FAKE_TOKEN".into(),
             has_secret: true,
+            auth: String::new(),
+            client_id: String::new(),
+            signed_in: false,
             enabled: true,
             tools: vec![],
             status: String::new(),

@@ -485,6 +485,12 @@ fn open_with_dirs(
 /// percent-encodes to at most 24 KB even for 4-byte characters; Windows command lines allow 32 KB).
 pub(crate) const MAX_EXTERNAL_URI: usize = 28_000;
 
+/// Opens an https page in the user's default browser (OAuth sign-in, M103).
+pub(crate) fn open_in_browser(url: &str) -> Result<(), String> {
+    let link = web_link(url)?;
+    launch("url", std::slice::from_ref(&link), link.clone()).map(|_| ())
+}
+
 pub(crate) fn open_external_scheme(uri: &str) -> Result<(), String> {
     let trimmed = uri.trim();
     if trimmed.is_empty()
