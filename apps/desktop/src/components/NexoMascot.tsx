@@ -278,6 +278,44 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     ).catch(() => undefined);
     return () => { gone = true; off?.(); };
   }, []);
+  // M104: Nexo speaks up — morning briefing / weekly summary, and meeting heads-ups.
+  const briefRef = useRef<(kind: string, context: string) => void>(() => undefined);
+  briefRef.current = (kind: string, context: string) => {
+    setCtxMenu(null);
+    setDrawerOpen(true);
+    flashFace("happy", 1800);
+    if (!brain?.ready) {
+      setSay({ kind: ai(), text: "Your briefing is ready, but I need a brain first: pick one in Intelligence." });
+      return;
+    }
+    const q = kind === "weekly"
+      ? "Give me my weekly summary in a few short spoken paragraphs: what I worked on and finished this week, meetings, anything still open, and the top three things to focus on next week."
+      : "Give me my morning briefing. Greet me, then in a few short spoken sentences: today's meetings with times, my open tasks, today's reminders, and one helpful suggestion for the day. No lists or headings.";
+    void agent.ask(q, { label: kind === "weekly" ? "Weekly summary" : "Morning briefing", text: context });
+  };
+  const headsUpId = useRef(-1_000_000);
+  const headsRef = useRef<(h: { title: string; at: string; minutes: number }) => void>(() => undefined);
+  headsRef.current = (h) => {
+    const line = `Heads up: ${h.title} starts in ${h.minutes} minute${h.minutes === 1 ? "" : "s"}, at ${h.at}.`;
+    flashFace("thinking", 2200);
+    setSay({ kind: "Coming up", text: line });
+    headsUpId.current -= 1;
+    try { speaker.feed("Nexo", headsUpId.current, line, true); } catch { /* text only */ }
+  };
+  useEffect(() => {
+    if (!inDesktop()) return;
+    const offs: (() => void)[] = [];
+    let gone = false;
+    void import("@tauri-apps/api/event").then(async ({ listen }) => {
+      const subs = await Promise.all([
+        listen<{ kind: string; context: string }>("nexo-briefing", (e) => briefRef.current(e.payload.kind, e.payload.context)),
+        listen<{ title: string; at: string; minutes: number }>("nexo-headsup", (e) => headsRef.current(e.payload)),
+      ]);
+      if (gone) subs.forEach((u) => u());
+      else offs.push(...subs);
+    }).catch(() => undefined);
+    return () => { gone = true; offs.forEach((u) => u()); };
+  }, []);
   // Once the woken conversation is done, listen for "Hey Nexo" again right away.
   const wakeIdle = !convo.busy && !convo.speaking && listening.phase === "idle";
   useEffect(() => {

@@ -8,6 +8,7 @@ mod ambient;
 mod background;
 mod brain;
 mod brain_download;
+mod briefing;
 mod browse;
 mod clipboard;
 mod computer;
@@ -1063,6 +1064,9 @@ pub fn run() {
             mcp::mcp_refresh,
             mcp::mcp_sign_in,
             mcp::mcp_sign_out,
+            briefing::briefing_get,
+            briefing::briefing_set,
+            briefing::briefing_now,
             background::background_settings,
             background::background_set,
             triggers::triggers_state,

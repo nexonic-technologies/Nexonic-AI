@@ -126,7 +126,8 @@ pub fn list_home_folder(raw: &str, home: &Path) -> Result<ToolOutput, String> {
     })
 }
 
-fn read_calendar(scope: &str) -> Result<ToolOutput, String> {
+/// Calendar events (local time) for today or the next 7 days; also used by briefings (M104).
+pub(crate) fn read_calendar(scope: &str) -> Result<ToolOutput, String> {
     #[cfg(not(target_os = "macos"))]
     {
         let _ = scope;
@@ -147,7 +148,8 @@ fn read_calendar(scope: &str) -> Result<ToolOutput, String> {
              for (const cal of app.calendars()) {{\n\
                const name = cal.name();\n\
                for (const ev of cal.events.whose({{ _and: [{{ startDate: {{ _greaterThanEquals: now }} }}, {{ startDate: {{ _lessThanEquals: end }} }}] }})()) {{\n\
-                 out.push(ev.startDate().toISOString().slice(0,16).replace('T',' ') + ' · ' + ev.summary() + ' (' + name + ')');\n\
+                 const d = ev.startDate(); const p = (n) => String(n).padStart(2, '0');\n\
+                 out.push(d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ' · ' + ev.summary() + ' (' + name + ')');\n\
                  if (out.length >= 20) break;\n\
                }}\n\
                if (out.length >= 20) break;\n\

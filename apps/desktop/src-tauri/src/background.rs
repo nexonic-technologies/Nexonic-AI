@@ -171,6 +171,7 @@ pub fn start(app: &AppHandle) {
         tick(&app);
         crate::proactive::maybe_tick(&app);
         crate::triggers::maybe_tick(&app);
+        crate::briefing::tick(&app);
     });
 }
 

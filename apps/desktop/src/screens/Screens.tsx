@@ -7,7 +7,7 @@ import type { PresenceState } from "@nexonic/design-system";
 import type { MotionLevel } from "@nexonic/design-system";
 import { Icon, type IconName } from "../components/Icon";
 import { describeStep } from "../components/ActionChip";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccessProfile, type AccountProfile, type AuthorityTier, type BackgroundSettings, type CustomRulesState, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MascotPrefs, type MemorySummary, type MemoryView, type PermissionsView, type Personalization, type ProactiveState, type RuleTargetKind, type SkillsState, type SystemInfo, type TimelineCategory, type TriggerKind, type TriggersState, type VoiceStatus, type WakeStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccessProfile, type AccountProfile, type AuthorityTier, type BackgroundSettings, type CustomRulesState, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MascotPrefs, type MemorySummary, type MemoryView, type PermissionsView, type Personalization, type ProactiveState, type RuleTargetKind, type SkillsState, type SystemInfo, type TimelineCategory, type TriggerKind, type TriggersState, type VoiceStatus, type WakeStatus, type BriefingPrefs, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
 import { DEFAULT_MASCOT_PREFS, loadMascotPrefs, saveMascotPrefs } from "../lib/mascot";
 import { TRIGGER_KIND_LABEL, TRIGGER_PLACEHOLDER, WEB_EMPTY_TRIGGERS, createWebTrigger, filterTimelineEvents, validateWebTriggerInput } from "../lib/activityView";
 import type { Turn } from "../lib/conversation";
@@ -1871,6 +1871,69 @@ function BackgroundCard() {
   );
 }
 
+/** M104: Nexo speaks up — morning briefing, meeting heads-ups, weekly summary. */
+function BriefingsCard() {
+  const [p, setP] = useState<BriefingPrefs | null>(null);
+  const [err, setErr] = useState("");
+  const [sent, setSent] = useState("");
+  useEffect(() => { void ipc.briefingGet().then((v) => v && setP(v)).catch(() => undefined); }, []);
+  const set = (patch: Partial<BriefingPrefs>) => {
+    if (!p) return;
+    setErr("");
+    const next = { ...p, ...patch };
+    setP(next);
+    ipc.briefingSet(next).then((v) => v && setP(v)).catch((e) => setErr(String(e)));
+  };
+  const now = (kind: "morning" | "weekly") => {
+    setSent("");
+    ipc.briefingNow(kind).then(() => setSent(kind === "weekly" ? "Weekly summary sent to the orb." : "Briefing sent to the orb.")).catch((e) => setErr(String(e)));
+  };
+  const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  return (
+    <Card title="Briefings" icon="bell">
+      <label className="inline-switch">Morning briefing
+        <Toggle on={!!p?.morning} disabled={!p} onChange={(v) => set({ morning: v })} label="Morning briefing" />
+      </label>
+      {p?.morning && (
+        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+          <input className="field" type="time" aria-label="Briefing time" value={p.morningTime} onChange={(e) => set({ morningTime: e.target.value })} />
+          <select className="field" aria-label="Briefing days" value={p.morningDays} onChange={(e) => set({ morningDays: e.target.value as BriefingPrefs["morningDays"] })}>
+            <option value="weekdays">Weekdays</option>
+            <option value="daily">Every day</option>
+          </select>
+        </div>
+      )}
+      <label className="inline-switch">Meeting heads-ups
+        <Toggle on={!!p?.headsUp} disabled={!p} onChange={(v) => set({ headsUp: v })} label="Meeting heads-ups" />
+      </label>
+      {p?.headsUp && (
+        <label className="muted small" style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          Minutes before
+          <input className="field" type="number" min={1} max={60} style={{ width: 70 }} value={p.headsUpMinutes} onChange={(e) => set({ headsUpMinutes: Number(e.target.value) || 10 })} />
+        </label>
+      )}
+      <label className="inline-switch">Weekly summary
+        <Toggle on={!!p?.weekly} disabled={!p} onChange={(v) => set({ weekly: v })} label="Weekly summary" />
+      </label>
+      {p?.weekly && (
+        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+          <select className="field" aria-label="Summary day" value={p.weeklyDay} onChange={(e) => set({ weeklyDay: Number(e.target.value) })}>
+            {days.map((d, i) => <option key={d} value={i}>{d}</option>)}
+          </select>
+          <input className="field" type="time" aria-label="Summary time" value={p.weeklyTime} onChange={(e) => set({ weeklyTime: e.target.value })} />
+        </div>
+      )}
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+        <button type="button" className="secondary" disabled={!p} onClick={() => now("morning")}>Brief me now</button>
+        <button type="button" className="secondary" disabled={!p} onClick={() => now("weekly")}>Summarise my week</button>
+      </div>
+      <p className="muted small">{ai()} reads your Mac Calendar (including synced Google or Outlook calendars), Today's Focus, reminders and this week's activity on this computer, then speaks in the orb. Heads-ups also show a notification.</p>
+      {sent && <p className="muted small">{sent}</p>}
+      {err && <p className="chat-error">{err}</p>}
+    </Card>
+  );
+}
+
 /** M98: "Hey Nexo" — off by default; on-device listening for the wake phrase only. */
 function WakeWordSwitch() {
   const [w, setW] = useState<WakeStatus | null>(null);
@@ -2090,6 +2153,7 @@ function SettingsScreen({ ctx }: { ctx: ScreenCtx }) {
           <p className="muted small">Reduced motion follows your system accessibility preferences.</p>
         </Card>
         <BackgroundCard />
+        <BriefingsCard />
         <Suspense fallback={null}>
           <EmailAccountCard />
         </Suspense>
