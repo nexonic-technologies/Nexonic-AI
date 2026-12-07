@@ -407,6 +407,20 @@ export interface McpServer {
   checkedAt: number;
 }
 
+/** M104: briefings and heads-ups. */
+export interface BriefingPrefs {
+  morning: boolean;
+  morningTime: string;
+  morningDays: "weekdays" | "daily";
+  headsUp: boolean;
+  headsUpMinutes: number;
+  weekly: boolean;
+  weeklyDay: number;
+  weeklyTime: string;
+  morningLast: string;
+  weeklyLast: string;
+}
+
 export interface Seen {
   app: string;
   title: string;
@@ -1105,6 +1119,10 @@ export const ipc = {
   /** Grow the floating orb window for the chat, or shrink it back to just the orb. */
   mascotSetExpanded: (expanded: boolean) => call<void>("mascot_set_expanded", { expanded }),
   wakeStatus: () => call<WakeStatus>("wake_status"),
+  briefingGet: () => call<BriefingPrefs>("briefing_get"),
+  briefingSet: (prefs: BriefingPrefs) => call<BriefingPrefs>("briefing_set", { prefs }),
+  /** "Brief me now" (morning) or "Summarise my week now" (weekly). */
+  briefingNow: (kind: "morning" | "weekly") => call<void>("briefing_now", { kind }),
   mcpServers: () => call<McpServer[]>("mcp_servers"),
   /** `secret`: a new token, "" to remove it, or undefined to keep it. */
   mcpSave: (server: McpServer, secret?: string) => call<McpServer[]>("mcp_save", { server, secret: secret ?? null }),
