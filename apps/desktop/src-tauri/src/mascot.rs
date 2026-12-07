@@ -354,7 +354,7 @@ pub fn show_for_wake(app: &AppHandle) -> &'static str {
 
 /// Show the orb (or fall back to `"main"` if the orb is disabled / mobile) and emit `event`
 /// reliably — queuing until `mascot_ready` runs if the orb webview was just spawned.
-pub fn emit_to_orb<P: serde::Serialize>(app: &AppHandle, event: &str, payload: P) {
+pub fn emit_to_orb<P: serde::Serialize + Clone>(app: &AppHandle, event: &str, payload: P) {
     let target = show_for_wake(app);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if target == desktop::LABEL {

@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use nexonic_permissions::{Actor, Capability, Decision};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 
 use crate::listen::{parse_event, ListenEvent};
 use crate::AppState;
