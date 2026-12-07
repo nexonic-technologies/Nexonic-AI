@@ -10,6 +10,7 @@ import { ToolBatch } from "./ToolChip";
 import { useAgentChain } from "../lib/useAgentChain";
 import { NexoOrb3D } from "./NexoOrb3D";
 import { useGrowth } from "../lib/growth";
+import { isConversationEnd, useVoiceConversation } from "../lib/voiceConversation";
 import { buildReport, collectSteps, reportHeadline, reportMemoryNote, type TaskReport } from "../lib/report";
 import { asTurnContext, readActiveWork, refersToWork, workMemoryNote, type WorkContext } from "../lib/workContext";
 import { ai } from "../lib/assistant";
@@ -211,10 +212,39 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     autoSend: true,
     onHeard: setDraft,
     onFinal: (text) => {
-      if (text.trim()) void askNexo(text);
+      if (!text.trim()) return;
+      // M101: "thanks, that's all" closes the voice conversation instead of asking.
+      if (isConversationEnd(text)) {
+        voiceRef.current.end();
+        setSay({ kind: ai(), text: "Okay. Say “Hey Nexo” when you need me." });
+        return;
+      }
+      voiceRef.current.heardSomething();
+      void askNexo(text);
     },
     onLevel: () => undefined,
   });
+  // M101: after Nexo replies by voice, the mic opens again for a follow-up.
+  const voice = useVoiceConversation({
+    busy: convo.busy || agent.operating,
+    talking: !!speaker.talking,
+    phase: listening.phase,
+    start: () => void listening.start(),
+    enabled: true,
+  });
+  const voiceRef = useRef(voice);
+  voiceRef.current = voice;
+  /** Mic button: start a voice conversation, or end it. */
+  const toggleVoice = () => {
+    if (listening.phase === "listening" || voice.active) {
+      voice.end();
+      void listening.stop();
+      return;
+    }
+    speaker.stop();
+    voice.begin();
+    void listening.start();
+  };
 
   // M98: "Hey Nexo" — the wake word brings up the orb; the rest of the sentence is the question,
   // otherwise Nexo listens for it. Only the window Rust picked receives the event.
@@ -225,7 +255,11 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     setCtxMenu(null);
     setDrawerOpen(true);
     flashFace("happy", 1800);
+    // "Hey Nexo" while Nexo is talking interrupts it.
+    speaker.stop();
+    voiceRef.current.begin();
     if (rest.trim().split(/\s+/).filter(Boolean).length >= 2) {
+      voiceRef.current.heardSomething();
       void askNexo(rest);
     } else {
       setSay({ kind: ai(), text: "Yes? I'm listening." });
@@ -531,6 +565,11 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
 
   const handleZoneTap = (zone: MascotZone) => {
     if (suppressClick.current) return;
+    // Tapping the orb while it talks stops the speech.
+    if (speaker.talking) {
+      speaker.stop();
+      return;
+    }
     idleSince.current = Date.now();
     clickStreak.current += 1;
     setTapPulse((n) => n + 1);
@@ -861,8 +900,8 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
                 <button type="button" className="nexo-qpill" onClick={() => quickPrompt("Change setting: ")}>
                   Settings
                 </button>
-                <button type="button" className="nexo-qpill" onClick={() => void listening[listening.phase === "listening" ? "stop" : "start"]()}>
-                  {listening.phase === "listening" ? "Stop Mic" : "Voice"}
+                <button type="button" className={`nexo-qpill ${voice.active ? "on" : ""}`} onClick={toggleVoice} title="Talk with Nexo: it keeps listening for follow-ups until you say thanks or stay quiet">
+                  {voice.active || listening.phase === "listening" ? "End talk" : "Talk"}
                 </button>
                 {convo.turns.length > 0 && (
                   <button type="button" className="nexo-qpill" onClick={convo.clear}>Clear</button>
@@ -958,7 +997,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
           <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => quickPrompt("Change setting: ")}>
             <span>Change computer/app setting</span><small>System</small>
           </button>
-          <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => { setCtxMenu(null); setDrawerOpen(true); void listening[listening.phase === "listening" ? "stop" : "start"](); }}>
+          <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => { setCtxMenu(null); setDrawerOpen(true); toggleVoice(); }}>
             <span>{listening.phase === "listening" ? "Stop listening" : "Voice chat"}</span><small>Mic</small>
           </button>
           <div className="nexo-ctx-sep" />
