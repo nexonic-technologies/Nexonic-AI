@@ -227,12 +227,72 @@ fn classify_action(kind: &str, target: &str) -> ActionCategory {
         }
     }
 
+    // M102: connected-app tools are judged by the tool's own name.
+    if lower_k == "mcp" {
+        return classify_mcp(&lower_t);
+    }
     match lower_k.as_str() {
         "read_file" | "list_folder" | "find_file" | "fetch_web" | "web_search" | "web_find"
         | "browse_web" | "calendar" | "see_screen" | "screen_ui" | "camera_detect"
         | "background" | "proactive" => ActionCategory::ReadOnly,
         _ => ActionCategory::Mutating,
     }
+}
+
+/// `server.tool | {args}`: read-like tools are read-only; ones that send, pay or delete are
+/// high impact; anything else changes something and asks.
+fn classify_mcp(target: &str) -> ActionCategory {
+    let name = target
+        .split('|')
+        .next()
+        .unwrap_or("")
+        .split('.')
+        .nth(1)
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let words: Vec<&str> = name
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let has = |list: &[&str]| words.iter().any(|w| list.contains(w));
+    if has(&[
+        "pay", "payment", "purchase", "buy", "order", "transfer", "charge", "refund", "checkout",
+    ]) {
+        return ActionCategory::HighImpact(HighImpactAction::FinancialTransaction);
+    }
+    if has(&[
+        "delete", "remove", "trash", "archive", "destroy", "drop", "purge", "close",
+    ]) {
+        return ActionCategory::HighImpact(HighImpactAction::PermanentDeletion);
+    }
+    if has(&[
+        "send", "post", "reply", "message", "publish", "invite", "share", "comment", "forward",
+        "email", "tweet", "notify",
+    ]) {
+        return ActionCategory::HighImpact(HighImpactAction::SensitiveExternalMessage);
+    }
+    let first = words.first().copied().unwrap_or("");
+    if matches!(
+        first,
+        "list"
+            | "get"
+            | "search"
+            | "read"
+            | "find"
+            | "fetch"
+            | "query"
+            | "describe"
+            | "show"
+            | "lookup"
+            | "view"
+            | "count"
+            | "check"
+            | "status"
+    ) {
+        return ActionCategory::ReadOnly;
+    }
+    ActionCategory::Mutating
 }
 
 fn required_capability(kind: &str, mode: ExecutionMode) -> Option<nexonic_permissions::Capability> {
@@ -248,7 +308,7 @@ fn required_capability(kind: &str, mode: ExecutionMode) -> Option<nexonic_permis
         "camera_detect" => Some(Capability::Camera),
         "send_email" | "system_setting" | "file_op" | "action" | "type" | "press" | "click"
         | "app" | "url" | "file" | "folder" => Some(Capability::ComputerAutomation),
-        "clipboard" => Some(Capability::Applications),
+        "clipboard" | "mcp" => Some(Capability::Applications),
         "background" | "proactive" => Some(Capability::BackgroundReasoning),
         _ => None,
     }
@@ -613,6 +673,35 @@ pub fn rules_preflight(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn connected_app_tools_are_judged_by_name() {
+        assert!(matches!(
+            classify_action("mcp", "github.search_issues | {}"),
+            ActionCategory::ReadOnly
+        ));
+        assert!(matches!(
+            classify_action("mcp", "notion.get-page | {}"),
+            ActionCategory::ReadOnly
+        ));
+        assert!(matches!(
+            classify_action("mcp", "slack.send_message | {}"),
+            ActionCategory::HighImpact(HighImpactAction::SensitiveExternalMessage)
+        ));
+        assert!(matches!(
+            classify_action("mcp", "drive.delete_file | {}"),
+            ActionCategory::HighImpact(HighImpactAction::PermanentDeletion)
+        ));
+        assert!(matches!(
+            classify_action("mcp", "stripe.create_refund | {}"),
+            ActionCategory::HighImpact(HighImpactAction::FinancialTransaction)
+        ));
+        assert!(matches!(
+            classify_action("mcp", "github.create_issue | {}"),
+            ActionCategory::Mutating
+        ));
+    }
+
     use super::*;
     use nexonic_permissions::{Capability, Scope};
 

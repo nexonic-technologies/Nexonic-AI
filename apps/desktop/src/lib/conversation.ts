@@ -28,7 +28,8 @@ export type ToolKind =
   | "screen_ui"
   | "camera_detect"
   | "send_email"
-  | "system_setting";
+  | "system_setting"
+  | "mcp";
 
 export interface TurnTool {
   kind: ToolKind;
@@ -88,6 +89,8 @@ export interface TurnAction {
 const PIPED_TOOLS = new Set<TurnTool["kind"]>(["send_email", "system_setting", "web_find", "browse_web", "file_op", "clipboard"]);
 
 export function cleanToolTarget(kind: TurnTool["kind"], raw: string): string {
+  // Connected-app tools carry JSON arguments: keep them exactly.
+  if (kind === "mcp") return raw.trim();
   const strip = (v: string) => v.trim().replace(/^["'<“]+|["'>”]+$/g, "").trim();
   if (PIPED_TOOLS.has(kind)) {
     return raw.split("|").map(strip).join(" | ");
@@ -154,7 +157,9 @@ export function splitReply(
       return;
     }
     const tl =
-      /^TOOL:\s*read\s+file\s+(.+)$/i.exec(l)
+      /^TOOL:\s*mcp\s+(.+)$/i.exec(l)
+        ? { kind: "mcp" as const, target: l.replace(/^TOOL:\s*mcp\s+/i, "") }
+        : /^TOOL:\s*read\s+file\s+(.+)$/i.exec(l)
         ? { kind: "read_file" as const, target: l.replace(/^TOOL:\s*read\s+file\s+/i, "") }
         : /^TOOL:\s*list\s+folder\s+(.+)$/i.exec(l)
           ? { kind: "list_folder" as const, target: l.replace(/^TOOL:\s*list\s+folder\s+/i, "") }

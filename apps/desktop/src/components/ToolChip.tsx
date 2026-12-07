@@ -20,6 +20,7 @@ export const TOOL_LABEL: Record<TurnTool["kind"], string> = {
   camera_detect: "Scan camera",
   send_email: "Compose email",
   system_setting: "Change setting",
+  mcp: "Use connected app",
 };
 
 /** Tools that change something or reach a person; they always show "Confirm". */
