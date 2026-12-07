@@ -289,12 +289,28 @@ fn http_post(
     body: Value,
     expect_id: Option<u64>,
 ) -> Result<Value, String> {
+    let raw_url = server.url.trim();
+    valid_url(raw_url)?;
+    let parsed =
+        reqwest::Url::parse(raw_url).map_err(|_| "That is not a web address.".to_string())?;
+    let local = matches!(
+        parsed.host_str(),
+        Some("localhost" | "127.0.0.1" | "::1" | "[::1]")
+    );
+    if !local {
+        let host = parsed.host_str().unwrap_or("");
+        if !crate::context::is_public_host(host) {
+            return Err("Private or internal network addresses cannot be used.".into());
+        }
+        crate::context::resolve_public_host(&parsed)?;
+    }
     let client = reqwest::blocking::Client::builder()
         .timeout(CALL_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| e.to_string())?;
     let mut req = client
-        .post(server.url.trim())
+        .post(raw_url)
         .header("Content-Type", "application/json")
         .header("Accept", "application/json, text/event-stream")
         .header("MCP-Protocol-Version", PROTOCOL)

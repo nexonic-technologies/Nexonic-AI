@@ -11,6 +11,7 @@
 //! `TOOL: search my files <question>` and cites the file it used.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -66,6 +67,15 @@ pub struct Hit {
 
 /// One scan at a time.
 static SCANNING: Mutex<bool> = Mutex::new(false);
+static ABORT_SCAN: AtomicBool = AtomicBool::new(false);
+
+fn remove_db_files(app: &AppHandle) {
+    if let Ok(path) = db_path(app) {
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
+        }
+    }
+}
 
 fn load(state: &AppState) -> KnowledgePrefs {
     state
@@ -414,18 +424,30 @@ fn run_scan(app: &AppHandle) -> Result<KnowledgePrefs, String> {
         if *s {
             return Err("Already reading your files.".into());
         }
+        ABORT_SCAN.store(false, Ordering::Release);
         *s = true;
     }
     let result = (|| -> Result<KnowledgePrefs, String> {
         let state = app.state::<AppState>();
         let mut p = load(&state);
+        if !p.enabled || ABORT_SCAN.load(Ordering::Acquire) {
+            remove_db_files(app);
+            return Ok(p);
+        }
         let home = dirs_home().ok_or("No home folder.")?;
         let roots = resolve_folders(&p.folders, &home);
         p.status = "Reading your files…".into();
         let _ = store(&state, &p);
         let _ = app.emit("knowledge-changed", &p);
-        let mut conn = open(&db_path(app)?)?;
-        let (files, passages, changed) = sync(&mut conn, &roots)?;
+        let (files, passages, changed) = {
+            let mut conn = open(&db_path(app)?)?;
+            sync(&mut conn, &roots)?
+        };
+        let latest = load(&state);
+        if !latest.enabled || ABORT_SCAN.load(Ordering::Acquire) {
+            remove_db_files(app);
+            return Ok(latest);
+        }
         p.files = files;
         p.passages = passages;
         p.last_scan = crate::now_secs();
@@ -448,8 +470,10 @@ fn run_scan(app: &AppHandle) -> Result<KnowledgePrefs, String> {
     if let Err(e) = &result {
         let state = app.state::<AppState>();
         let mut p = load(&state);
-        p.status = e.clone();
-        let _ = store(&state, &p);
+        if p.enabled && !ABORT_SCAN.load(Ordering::Acquire) {
+            p.status = e.clone();
+            let _ = store(&state, &p);
+        }
     }
     result
 }
@@ -495,20 +519,19 @@ pub async fn knowledge_set(
     p.enabled = enabled;
     p.folders = clean;
     if !enabled {
+        ABORT_SCAN.store(true, Ordering::Release);
         // Turning it off removes the index from this computer.
-        if let Ok(path) = db_path(&app) {
-            for ext in ["", "-wal", "-shm"] {
-                let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
-            }
-        }
+        remove_db_files(&app);
         p.files = 0;
         p.passages = 0;
         p.last_scan = 0;
         p.status = "Off · index deleted".into();
     } else {
+        ABORT_SCAN.store(false, Ordering::Release);
         p.last_scan = 0;
     }
     store(&state, &p)?;
+    let _ = app.emit("knowledge-changed", &p);
     if enabled {
         let app2 = app.clone();
         std::thread::spawn(move || {

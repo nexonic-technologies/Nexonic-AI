@@ -11,7 +11,7 @@ import { useAgentChain } from "../lib/useAgentChain";
 import { NexoOrb3D } from "./NexoOrb3D";
 import { useGrowth } from "../lib/growth";
 import { isConversationEnd, useVoiceConversation } from "../lib/voiceConversation";
-import { buildReport, collectSteps, reportHeadline, reportMemoryNote, type TaskReport } from "../lib/report";
+import { briefingContextLabel, briefingQuery, buildReport, collectSteps, formatStepList, headsUpMessage, reportHeadline, reportMemoryNote, type TaskReport } from "../lib/report";
 import { asTurnContext, readActiveWork, refersToWork, workMemoryNote, type WorkContext } from "../lib/workContext";
 import { ai } from "../lib/assistant";
 import { useConversation, type TurnAction, type TurnTool } from "../lib/conversation";
@@ -152,9 +152,10 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
   // M100: the orb is Nexonic AI's sub-agent. Agent mode (on by default in the floating orb)
   // lets it operate apps step by step; it shows live activity and a report when done.
   const [agentMode, setAgentMode] = usePersisted<boolean>("orb-agent-mode", true);
+  const setAgentWatch = agent.setWatch;
   useEffect(() => {
-    if (standalone && agent.watch !== agentMode) agent.setWatch(agentMode);
-  }, [standalone, agentMode, agent]);
+    if (standalone) setAgentWatch(agentMode);
+  }, [standalone, agentMode, setAgentWatch]);
   const [task, setTask] = useState<{ goal: string; from: number; at: number; remoteId?: string } | null>(null);
   const [report, setReport] = useState<TaskReport | null>(null);
   const taskTurns = task ? convo.turns.slice(task.from) : [];
@@ -170,7 +171,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
   const liveKey = liveSteps.map((x) => `${x.state}:${x.label}`).join("|");
   useEffect(() => {
     if (!remoteId) return;
-    void ipc.remoteReport(remoteId, waitingStep ? "waiting" : "running", liveSteps.map((x) => `${x.state === "done" ? "✓" : x.state === "failed" ? "✗" : x.state === "ask" ? "…" : "–"} ${x.label}`), "").catch(() => undefined);
+    void ipc.remoteReport(remoteId, waitingStep ? "waiting" : "running", formatStepList(liveSteps), "").catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remoteId, liveKey, waitingStep]);
   // A step that needs your OK opens the chat so you can approve it.
@@ -185,8 +186,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
       const r = buildReport(task.goal, turns, task.at);
       setTask(null);
       if (task.remoteId) {
-        const steps = r.steps.map((x) => `${x.state === "done" ? "✓" : x.state === "failed" ? "✗" : x.state === "ask" ? "…" : "–"} ${x.label}`);
-        void ipc.remoteReport(task.remoteId, r.failed && !r.done ? "failed" : "done", steps, r.outcome || "Done.").catch(() => undefined);
+        void ipc.remoteReport(task.remoteId, r.failed && !r.done ? "failed" : "done", formatStepList(r.steps), r.outcome || "Done.").catch(() => undefined);
       }
       if (!r.steps.length) return;
       setReport(r);
@@ -278,18 +278,6 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
       void listening.start();
     }
   };
-  useEffect(() => {
-    if (!inDesktop()) return;
-    let off: (() => void) | undefined;
-    let gone = false;
-    void import("@tauri-apps/api/event").then(({ listen }) =>
-      listen<{ rest: string }>("nexo-wake", (e) => wakeRef.current(e.payload?.rest ?? "")).then((u) => {
-        if (gone) u();
-        else off = u;
-      }),
-    ).catch(() => undefined);
-    return () => { gone = true; off?.(); };
-  }, []);
   // M104: Nexo speaks up — morning briefing / weekly summary, and meeting heads-ups.
   const briefRef = useRef<(kind: string, context: string) => void>(() => undefined);
   briefRef.current = (kind: string, context: string) => {
@@ -300,10 +288,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
       setSay({ kind: ai(), text: "Your briefing is ready, but I need a brain first: pick one in Intelligence." });
       return;
     }
-    const q = kind === "weekly"
-      ? "Give me my weekly summary in a few short spoken paragraphs: what I worked on and finished this week, meetings, anything still open, and the top three things to focus on next week."
-      : "Give me my morning briefing. Greet me, then in a few short spoken sentences: today's meetings with times, my open tasks, today's reminders, and one helpful suggestion for the day. No lists or headings.";
-    void agent.ask(q, { label: kind === "weekly" ? "Weekly summary" : "Morning briefing", text: context });
+    void agent.ask(briefingQuery(kind), { label: briefingContextLabel(kind), text: context });
   };
   // M108: a task sent from the paired phone runs here like any request.
   const remoteRef = useRef<(id: string, text: string) => void>(() => undefined);
@@ -326,7 +311,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
   const headsUpId = useRef(-1_000_000);
   const headsRef = useRef<(h: { title: string; at: string; minutes: number }) => void>(() => undefined);
   headsRef.current = (h) => {
-    const line = `Heads up: ${h.title} starts in ${h.minutes} minute${h.minutes === 1 ? "" : "s"}, at ${h.at}.`;
+    const line = headsUpMessage(h);
     flashFace("thinking", 2200);
     setSay({ kind: "Coming up", text: line });
     headsUpId.current -= 1;
@@ -338,15 +323,20 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     let gone = false;
     void import("@tauri-apps/api/event").then(async ({ listen }) => {
       const subs = await Promise.all([
+        listen<{ rest: string }>("nexo-wake", (e) => wakeRef.current(e.payload?.rest ?? "")),
         listen<{ kind: string; context: string }>("nexo-briefing", (e) => briefRef.current(e.payload.kind, e.payload.context)),
         listen<{ title: string; at: string; minutes: number }>("nexo-headsup", (e) => headsRef.current(e.payload)),
         listen<{ id: string; text: string }>("remote-task", (e) => remoteRef.current(e.payload.id, e.payload.text)),
       ]);
-      if (gone) subs.forEach((u) => u());
-      else offs.push(...subs);
+      if (gone) {
+        subs.forEach((u) => u());
+        return;
+      }
+      offs.push(...subs);
+      if (standalone) void ipc.mascotReady().catch(() => undefined);
     }).catch(() => undefined);
     return () => { gone = true; offs.forEach((u) => u()); };
-  }, []);
+  }, [standalone]);
   // Once the woken conversation is done, listen for "Hey Nexo" again right away.
   const wakeIdle = !convo.busy && !convo.speaking && listening.phase === "idle";
   useEffect(() => {

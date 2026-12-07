@@ -44,7 +44,7 @@ import { setLevel } from "./lib/levels";
 import { useInteractions } from "./lib/interact";
 import { NeuralField } from "./components/NeuralField";
 import { StageAura } from "./components/StageAura";
-import { StageBackdrop } from "./components/StageBackdrop";
+const StageBackdrop = lazy(() => import("./components/StageBackdrop").then((m) => ({ default: m.StageBackdrop })));
 import { activeTelemetryNode, resolveNodeTelemetry, type CognitiveNodeId } from "./lib/telemetry";
 import { SCREENS, type Screen } from "./screens/meta";
 import type { ActivityItem, ScreenCtx } from "./screens/Screens";
@@ -691,6 +691,34 @@ export function App() {
     const every = window.setInterval(run, 6 * 60 * 60 * 1000);
     return () => { window.clearTimeout(first); window.clearInterval(every); };
   }, [autoUpdate]);
+  const [remoteTask, setRemoteTask] = useState<{ id: string; goal: string; from: number; at: number } | null>(null);
+  const wakeCtxRef = useRef<import("./lib/desktopWake").MainWakeCtx>(null!);
+  wakeCtxRef.current = {
+    brainReady: !!brain?.ready,
+    busy: convo.busy,
+    turnsLen: convo.turns.length,
+    aiName: ai(),
+    ask: (text, context) => { setSentAt(performance.now()); return agent.ask(text, context); },
+    startVoice: () => { void listening.start(); },
+    stopVoice: () => speaker.stop(),
+    speak: (line) => { try { speaker.feed("Nexo", reminderId.current--, line, true); } catch { /* text only */ } },
+    showMain: () => { go("presence"); goLive(true); },
+    setNotice: (text) => setNotice({ text }),
+    startRemoteTask: (t) => setRemoteTask(t),
+  };
+  useEffect(() => {
+    if (!remoteTask) return;
+    const busy = agent.operating || convo.busy || actionActive || convo.turns.slice(remoteTask.from).some((t) => t.action?.state === "ask" || t.tools?.some((x) => x.state === "ask"));
+    if (busy) {
+      void import("./lib/desktopWake").then(({ pushRemoteProgress }) => pushRemoteProgress(remoteTask.id, convo.turns, remoteTask.from));
+      return;
+    }
+    const t = window.setTimeout(() => {
+      void import("./lib/desktopWake").then(({ finishRemoteTask }) => finishRemoteTask(remoteTask, convo.turns, memConsent));
+      setRemoteTask(null);
+    }, 1500);
+    return () => window.clearTimeout(t);
+  }, [remoteTask, agent.operating, actionActive, convo.busy, convo.turns, memConsent]);
   // "Check for Updates…" from the menu-bar / tray menu, and install progress.
   useEffect(() => {
     if (!inDesktop()) return;
@@ -702,7 +730,8 @@ export function App() {
         const { downloaded, total } = e.payload;
         setInstalling(total ? Math.min(1, downloaded / total) : 0);
       });
-      if (alive) offs.push(a, b); else { a(); b(); }
+      const wake = await import("./lib/desktopWake").then(({ registerMainWakeListeners }) => registerMainWakeListeners(() => wakeCtxRef.current));
+      if (alive) offs.push(a, b, ...wake); else { a(); b(); wake.forEach((f) => f()); }
     });
     return () => { alive = false; offs.forEach((f) => f()); };
   }, []);
@@ -939,7 +968,7 @@ export function App() {
         {section !== "presence" && <NeuralField motion={motion} reduced={reduced} pulse={section} />}
         {section !== "presence" ? <div className="page-shell" key={section}><Suspense fallback={null}><ScreenView screen={section} ctx={screenCtx} /></Suspense></div> : <>
         <section className="stage" aria-label={`${ai()} Presence`} data-theme={theme}>
-          <StageBackdrop motion={motion} reduced={reduced} activity={coreActivity} focus={coreFocus} theme={theme} feed={coreFeed} mass={mass} />
+          <Suspense fallback={null}><StageBackdrop motion={motion} reduced={reduced} activity={coreActivity} focus={coreFocus} theme={theme} feed={coreFeed} mass={mass} /></Suspense>
           <StageAura reduced={reduced} />
           <div className="core" ref={coreRef} data-active={coreActivity > 0} data-state={coreState}>
             <NeuralCore motion={motion} reduced={reduced} activity={coreActivity} focus={coreFocus} state={orbState} feed={coreFeed} mass={mass} />

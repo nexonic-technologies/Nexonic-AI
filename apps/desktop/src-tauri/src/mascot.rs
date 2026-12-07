@@ -4,6 +4,11 @@
 //! context tools, and obeys user-configurable access boundaries.
 
 use serde::{Deserialize, Serialize};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex,
+};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::AppState;
@@ -95,6 +100,43 @@ mod desktop {
     use tauri::{Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 
     pub const LABEL: &str = "mascot";
+    const MAX_PENDING_EVENTS: usize = 16;
+    pub(super) static ORB_READY: AtomicBool = AtomicBool::new(false);
+    pub(super) static PENDING_ORB_EVENTS: Mutex<Vec<(String, serde_json::Value)>> =
+        Mutex::new(Vec::new());
+
+    pub fn queue_or_emit(app: &AppHandle, event: &str, val: serde_json::Value) -> bool {
+        if ORB_READY.load(Ordering::Acquire) {
+            return false;
+        }
+        let mut q = PENDING_ORB_EVENTS.lock().unwrap_or_else(|e| e.into_inner());
+        if ORB_READY.load(Ordering::Acquire) {
+            return false;
+        }
+        if q.len() >= MAX_PENDING_EVENTS {
+            q.remove(0);
+        }
+        q.push((event.to_string(), val));
+        let _ = app;
+        true
+    }
+
+    pub fn flush_ready(app: &AppHandle) {
+        let queued = {
+            let mut q = PENDING_ORB_EVENTS.lock().unwrap_or_else(|e| e.into_inner());
+            ORB_READY.store(true, Ordering::Release);
+            std::mem::take(&mut *q)
+        };
+        for (event, val) in queued {
+            let _ = app.emit_to(LABEL, &event, val);
+        }
+    }
+
+    pub fn mark_unready() {
+        let mut q = PENDING_ORB_EVENTS.lock().unwrap_or_else(|e| e.into_inner());
+        ORB_READY.store(false, Ordering::Release);
+        q.clear();
+    }
     // M97: the window is just big enough for the orb; it grows while the chat or a
     // speech bubble is open, keeping the orb's corner where it was.
     const WIN_W: f64 = 200.0;
@@ -108,6 +150,10 @@ mod desktop {
         };
         let area = mon.work_area();
         let scale = win.scale_factor().unwrap_or(1.0);
+        {
+            let _q = PENDING_ORB_EVENTS.lock().unwrap_or_else(|e| e.into_inner());
+            ORB_READY.store(false, Ordering::Release);
+        }
         let w = (WIN_W * scale) as i32;
         let h = (WIN_H * scale) as i32;
         let pad = (18.0 * scale) as i32;
@@ -124,6 +170,10 @@ mod desktop {
         if let Some(w) = app.get_webview_window(LABEL) {
             let _ = w.set_always_on_top(prefs.always_on_top);
             return Ok(w);
+        }
+        {
+            let _q = PENDING_ORB_EVENTS.lock().unwrap_or_else(|e| e.into_inner());
+            ORB_READY.store(false, Ordering::Release);
         }
         let w =
             WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html?mascot=1".into()))
@@ -149,6 +199,10 @@ mod desktop {
         let prefs = load_prefs(&state);
         if !prefs.enabled {
             return Ok(false);
+        }
+        {
+            let _q = PENDING_ORB_EVENTS.lock().unwrap_or_else(|e| e.into_inner());
+            ORB_READY.store(false, Ordering::Release);
         }
         let w = ensure_window(app, &prefs).map_err(|e| e.to_string())?;
         place_corner(&w, &prefs.side);
@@ -296,6 +350,35 @@ pub fn show_for_wake(app: &AppHandle) -> &'static str {
         let _ = app;
         "main"
     }
+}
+
+/// Show the orb (or fall back to `"main"` if the orb is disabled / mobile) and emit `event`
+/// reliably — queuing until `mascot_ready` runs if the orb webview was just spawned.
+pub fn emit_to_orb<P: serde::Serialize>(app: &AppHandle, event: &str, payload: P) {
+    let target = show_for_wake(app);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if target == desktop::LABEL {
+        if let Ok(val) = serde_json::to_value(&payload) {
+            if !desktop::queue_or_emit(app, event, val.clone()) {
+                let _ = app.emit_to(target, event, val);
+            }
+            return;
+        }
+    }
+    let _ = app.emit_to(target, event, payload);
+}
+
+#[tauri::command]
+pub fn mascot_ready(app: AppHandle) {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    desktop::flush_ready(&app);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let _ = app;
+}
+
+pub fn mark_orb_unready() {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    desktop::mark_unready();
 }
 
 #[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]

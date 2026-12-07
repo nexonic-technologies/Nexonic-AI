@@ -971,19 +971,19 @@ async fn tool_run_inner(
             )?;
             let op = crate::fileops::parse(&target)?;
             let home = home_dir()?;
-            let op2 = op.clone();
-            let summary =
-                tauri::async_runtime::spawn_blocking(move || crate::fileops::run(&op2, &home))
-                    .await
-                    .map_err(|e| e.to_string())??;
-            if let Some(inverse) = crate::undo::file_inverse(&op, &summary) {
-                crate::undo::record(&app, &summary, "file_op", &inverse);
+            let out = tauri::async_runtime::spawn_blocking(move || {
+                crate::fileops::run_recorded(&op, &home)
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            if let Some(inverse) = out.inverse {
+                crate::undo::record(&app, &out.summary, "file_op", &inverse);
             }
             Ok(ToolOutput {
                 kind,
                 target,
                 title: "Files · done".into(),
-                content: summary,
+                content: out.summary,
                 truncated: false,
             })
         }

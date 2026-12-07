@@ -936,6 +936,9 @@ pub fn run() {
         ))
         .on_window_event(|w, e| {
             if w.label() != "main" {
+                if w.label() == "mascot" && matches!(e, tauri::WindowEvent::Destroyed) {
+                    mascot::mark_orb_unready();
+                }
                 return;
             }
             match e {
@@ -1081,6 +1084,7 @@ pub fn run() {
             mascot::mascot_show,
             mascot::mascot_hide,
             mascot::mascot_set_expanded,
+            mascot::mascot_ready,
             wake::wake_status,
             wake::wake_set,
             wake::wake_resume,

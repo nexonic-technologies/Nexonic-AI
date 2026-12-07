@@ -8,6 +8,8 @@
 //! (home-folder boundary, permissions, emergency stop). Trashing a file is not
 //! listed: it is already recoverable from the Trash.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -15,6 +17,7 @@ use crate::AppState;
 
 const KEY: &str = "undo.log";
 const MAX: usize = 30;
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -51,7 +54,7 @@ pub fn record(app: &AppHandle, title: &str, kind: &str, target: &str) {
     list.insert(
         0,
         UndoEntry {
-            id: format!("u{at}-{}", list.len()),
+            id: format!("u{at}-{}", NEXT_ID.fetch_add(1, Ordering::Relaxed)),
             at,
             title: title.chars().take(160).collect(),
             kind: kind.into(),
@@ -65,6 +68,7 @@ pub fn record(app: &AppHandle, title: &str, kind: &str, target: &str) {
 }
 
 /// The file operation that reverses `op`, given what `run` reported.
+#[cfg(test)]
 pub fn file_inverse(op: &crate::fileops::FileOp, summary: &str) -> Option<String> {
     use crate::fileops::FileOp;
     // `run` reports the final paths: "Moved A to B." / "Copied A to B." / "Renamed to B." …
@@ -82,10 +86,12 @@ pub fn file_inverse(op: &crate::fileops::FileOp, summary: &str) -> Option<String
                 .map_or(p.clone(), |(a, _)| a.to_string());
             Some(format!("trash | {p}"))
         }
-        FileOp::Copy(..) => after(" to ").map(|p| format!("trash | {p}")),
+        FileOp::Copy(..) => summary
+            .rsplit_once(" to ")
+            .map(|(_, r)| format!("trash | {}", r.trim_end_matches('.').trim())),
         FileOp::Move(..) => {
             let rest = summary.strip_prefix("Moved ")?.trim_end_matches('.');
-            let (from, to) = rest.split_once(" to ")?;
+            let (from, to) = rest.rsplit_once(" to ")?;
             Some(format!("move | {to} | {from}"))
         }
         FileOp::Rename(src, _) => {
@@ -220,6 +226,13 @@ mod tests {
         assert_eq!(
             file_inverse(&FileOp::Trash("x".into()), "Moved x to the Trash"),
             None
+        );
+        assert_eq!(
+            file_inverse(
+                &FileOp::Move("a".into(), "b".into()),
+                "Moved /h/note to self.txt to /h/Archive/note.txt."
+            ),
+            Some("move | /h/Archive/note.txt | /h/note to self.txt".into())
         );
     }
 }
