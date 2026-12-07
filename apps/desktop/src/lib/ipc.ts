@@ -421,6 +421,17 @@ export interface BriefingPrefs {
   weeklyLast: string;
 }
 
+/** M105: private file index and people & projects. */
+export interface KnowledgePrefs {
+  enabled: boolean;
+  folders: string[];
+  lastScan: number;
+  files: number;
+  passages: number;
+  status: string;
+}
+export interface PersonOrProject { kind: "person" | "project"; name: string; note: string; seen: number }
+
 export interface Seen {
   app: string;
   title: string;
@@ -1120,6 +1131,12 @@ export const ipc = {
   mascotSetExpanded: (expanded: boolean) => call<void>("mascot_set_expanded", { expanded }),
   wakeStatus: () => call<WakeStatus>("wake_status"),
   briefingGet: () => call<BriefingPrefs>("briefing_get"),
+  knowledgeGet: () => call<KnowledgePrefs>("knowledge_get"),
+  /** Turning it off deletes the index from this computer. */
+  knowledgeSet: (enabled: boolean, folders: string[]) => call<KnowledgePrefs>("knowledge_set", { enabled, folders }),
+  knowledgeScan: () => call<KnowledgePrefs>("knowledge_scan"),
+  peopleProjects: () => call<PersonOrProject[]>("people_projects"),
+  peopleProjectsForget: (kind: string, name: string) => call<PersonOrProject[]>("people_projects_forget", { kind, name }),
   briefingSet: (prefs: BriefingPrefs) => call<BriefingPrefs>("briefing_set", { prefs }),
   /** "Brief me now" (morning) or "Summarise my week now" (weekly). */
   briefingNow: (kind: "morning" | "weekly") => call<void>("briefing_now", { kind }),

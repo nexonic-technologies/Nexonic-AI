@@ -232,8 +232,8 @@ fn classify_action(kind: &str, target: &str) -> ActionCategory {
         return classify_mcp(&lower_t);
     }
     match lower_k.as_str() {
-        "read_file" | "list_folder" | "find_file" | "fetch_web" | "web_search" | "web_find"
-        | "browse_web" | "calendar" | "see_screen" | "screen_ui" | "camera_detect"
+        "read_file" | "list_folder" | "find_file" | "search_files" | "fetch_web" | "web_search"
+        | "web_find" | "browse_web" | "calendar" | "see_screen" | "screen_ui" | "camera_detect"
         | "background" | "proactive" => ActionCategory::ReadOnly,
         _ => ActionCategory::Mutating,
     }
@@ -301,7 +301,9 @@ fn required_capability(kind: &str, mode: ExecutionMode) -> Option<nexonic_permis
         return Some(Capability::BackgroundReasoning);
     }
     match kind.trim().to_ascii_lowercase().as_str() {
-        "read_file" | "list_folder" | "find_file" => Some(Capability::FilesAndFolders),
+        "read_file" | "list_folder" | "find_file" | "search_files" => {
+            Some(Capability::FilesAndFolders)
+        }
         "fetch_web" | "web_search" | "web_find" | "browse_web" => Some(Capability::WebsiteContext),
         "calendar" => Some(Capability::Applications),
         "see_screen" | "screen_ui" => Some(Capability::Screen),

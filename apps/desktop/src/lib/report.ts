@@ -39,6 +39,7 @@ const TOOL_LABEL: Partial<Record<TurnTool["kind"], string>> = {
   file_op: "File",
   clipboard: "Clipboard",
   mcp: "Used",
+  search_files: "Searched your files for",
 };
 
 export function toolLabel(t: Pick<TurnTool, "kind" | "target">): string {

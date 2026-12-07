@@ -20,6 +20,7 @@ mod fileops;
 mod finetune;
 mod hardening;
 mod keychain;
+mod knowledge;
 mod learn;
 mod licensing;
 mod listen;
@@ -972,6 +973,8 @@ pub fn run() {
             background::start(app.handle());
             // M98: listen for "Hey Nexo" if the user turned it on.
             wake::ensure_running(app.handle());
+            // M105: keep the private file index fresh (only when turned on).
+            knowledge::start(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1067,6 +1070,11 @@ pub fn run() {
             briefing::briefing_get,
             briefing::briefing_set,
             briefing::briefing_now,
+            knowledge::knowledge_get,
+            knowledge::knowledge_set,
+            knowledge::knowledge_scan,
+            learn::people_projects,
+            learn::people_projects_forget,
             background::background_settings,
             background::background_set,
             triggers::triggers_state,

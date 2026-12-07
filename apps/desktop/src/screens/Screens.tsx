@@ -7,7 +7,7 @@ import type { PresenceState } from "@nexonic/design-system";
 import type { MotionLevel } from "@nexonic/design-system";
 import { Icon, type IconName } from "../components/Icon";
 import { describeStep } from "../components/ActionChip";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccessProfile, type AccountProfile, type AuthorityTier, type BackgroundSettings, type CustomRulesState, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MascotPrefs, type MemorySummary, type MemoryView, type PermissionsView, type Personalization, type ProactiveState, type RuleTargetKind, type SkillsState, type SystemInfo, type TimelineCategory, type TriggerKind, type TriggersState, type VoiceStatus, type WakeStatus, type BriefingPrefs, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccessProfile, type AccountProfile, type AuthorityTier, type BackgroundSettings, type CustomRulesState, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MascotPrefs, type MemorySummary, type MemoryView, type PermissionsView, type Personalization, type ProactiveState, type RuleTargetKind, type SkillsState, type SystemInfo, type TimelineCategory, type TriggerKind, type TriggersState, type VoiceStatus, type WakeStatus, type BriefingPrefs, type KnowledgePrefs, type PersonOrProject, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
 import { DEFAULT_MASCOT_PREFS, loadMascotPrefs, saveMascotPrefs } from "../lib/mascot";
 import { TRIGGER_KIND_LABEL, TRIGGER_PLACEHOLDER, WEB_EMPTY_TRIGGERS, createWebTrigger, filterTimelineEvents, validateWebTriggerInput } from "../lib/activityView";
 import type { Turn } from "../lib/conversation";
@@ -1871,6 +1871,61 @@ function BackgroundCard() {
   );
 }
 
+/** M105: the private file index, and the people and projects Nexo has learned. */
+function KnowledgeCard() {
+  const [k, setK] = useState<KnowledgePrefs | null>(null);
+  const [folders, setFolders] = useState("");
+  const [people, setPeople] = useState<PersonOrProject[]>([]);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void ipc.knowledgeGet().then((v) => { if (v) { setK(v); setFolders(v.folders.join("\n")); } }).catch(() => undefined);
+    void ipc.peopleProjects().then((v) => v && setPeople(v)).catch(() => undefined);
+    let off: (() => void) | undefined;
+    if (inDesktop()) void import("@tauri-apps/api/event").then(({ listen }) => listen<KnowledgePrefs>("knowledge-changed", (e) => setK(e.payload)).then((u) => { off = u; })).catch(() => undefined);
+    return () => off?.();
+  }, []);
+  const apply = (enabled: boolean) => {
+    setErr("");
+    ipc.knowledgeSet(enabled, folders.split("\n")).then((v) => v && setK(v)).catch((e) => setErr(String(e)));
+  };
+  const scan = () => {
+    setBusy(true);
+    setErr("");
+    ipc.knowledgeScan().then((v) => v && setK(v)).catch((e) => setErr(String(e))).finally(() => setBusy(false));
+  };
+  return (
+    <Card title="Knowledge" icon="brain" wide>
+      <label className="inline-switch">Search inside my documents
+        <Toggle on={!!k?.enabled} disabled={!k} onChange={apply} label="Search inside my documents" />
+      </label>
+      <p className="muted small">
+        {ai()} keeps a private index of the text in these folders (PDF, Word, notes, text and more) on this computer, so you can ask things like “what's the notice period in my rental contract?”. Turning this off deletes the index.
+      </p>
+      <textarea className="field" rows={3} aria-label="Folders to index (one per line)" value={folders} onChange={(e) => setFolders(e.target.value)} placeholder={"~/Documents\n~/Desktop"} />
+      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginTop: 6 }}>
+        <button type="button" className="secondary" disabled={!k} onClick={() => apply(!!k?.enabled)}>Save folders</button>
+        <button type="button" className="secondary" disabled={!k?.enabled || busy} onClick={scan}>{busy ? "Reading…" : "Index now"}</button>
+        <small className="muted">{k?.status || (k?.enabled ? "Waiting to read your files…" : "Off")}</small>
+      </div>
+      <h4 style={{ margin: "14px 0 4px" }}>People &amp; projects</h4>
+      {people.length === 0 ? (
+        <p className="muted small">As you talk, {ai()} learns who the people and projects in your life are (with learning on, on this computer). They'll appear here.</p>
+      ) : (
+        <ul className="list">
+          {people.map((p) => (
+            <li key={`${p.kind}:${p.name}`} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "4px 0" }}>
+              <span><b>{p.name}</b> <small className="muted">({p.kind})</small> — {p.note}</span>
+              <button type="button" className="ghost" aria-label={`Forget ${p.name}`} onClick={() => void ipc.peopleProjectsForget(p.kind, p.name).then((v) => v && setPeople(v))}>Forget</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {err && <p className="chat-error">{err}</p>}
+    </Card>
+  );
+}
+
 /** M104: Nexo speaks up — morning briefing, meeting heads-ups, weekly summary. */
 function BriefingsCard() {
   const [p, setP] = useState<BriefingPrefs | null>(null);
@@ -2154,6 +2209,7 @@ function SettingsScreen({ ctx }: { ctx: ScreenCtx }) {
         </Card>
         <BackgroundCard />
         <BriefingsCard />
+        <KnowledgeCard />
         <Suspense fallback={null}>
           <EmailAccountCard />
         </Suspense>
