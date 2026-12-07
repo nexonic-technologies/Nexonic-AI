@@ -1039,6 +1039,8 @@ export const ipc = {
   brainSetReasoning: (enabled: boolean) => call<BrainStatus>("brain_set_reasoning", { enabled }),
   /** Captures the window the user was working in once and reads its text (Screen permission). */
   seeScreen: () => call<Seen>("see_screen"),
+  /** M106: the picture from the last look at the screen, for a brain that can see. */
+  seeLastPicture: () => call<string | null>("see_last_picture"),
   /** Structured Accessibility / UI Automation screen reader snapshot (Screen permission). */
   seeScreenUi: () => call<ScreenUiSnapshot>("see_screen_ui"),
   /** Perception & Motion sensors state, preferences, and motion timeline events. */

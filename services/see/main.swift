@@ -128,6 +128,10 @@ func look(excludePid: pid_t) async {
         var text = lines.joined(separator: "\n")
         let truncated = text.count > maxChars
         if truncated { text = String(text.prefix(maxChars)) }
+        // M106: where the picture sits on screen, so Nexo can click a point in it.
+        let shot = preview(image) ?? ""
+        let pw = min(previewWidth, Double(image.width))
+        let ph = Double(image.height) * (pw / Double(image.width))
         emit([
             "type": "seen",
             "app": target.app,
@@ -135,7 +139,9 @@ func look(excludePid: pid_t) async {
             "text": text,
             "lines": lines.count,
             "truncated": truncated,
-            "preview": preview(image) ?? "",
+            "preview": shot,
+            "frame": ["x": window.frame.minX, "y": window.frame.minY, "w": window.frame.width, "h": window.frame.height,
+                      "imageW": Int(pw), "imageH": Int(ph)],
         ])
         exit(0)
     } catch {
@@ -711,6 +717,19 @@ func act(excludePid: pid_t, kind: String, value: String) -> Never {
             fail("\(target.app) did not let me click \"\(value)\".", code: "press")
         }
         emit(["type": "act", "app": target.app, "did": "Clicked \"\(value)\" in \(target.app)"])
+    case "clickat":
+        // M106: a real mouse click at a screen point (global, top-left origin, in points).
+        let parts = value.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        guard parts.count == 2 else { fail("\(value) is not a screen point (x,y).", code: "bad") }
+        let target = activateTarget(excludePid: excludePid)
+        usleep(120_000)
+        let p = CGPoint(x: parts[0], y: parts[1])
+        let src = CGEventSource(stateID: .combinedSessionState)
+        for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+            CGEvent(mouseEventSource: src, mouseType: type, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
+            usleep(40_000)
+        }
+        emit(["type": "act", "app": target.app, "did": "Clicked at \(Int(p.x)),\(Int(p.y)) in \(target.app)"])
     default:
         fail("unknown action \(kind)", code: "bad")
     }
@@ -816,6 +835,6 @@ case "check":
     // Used by CI: the frameworks load and permission state can be read.
     emit(["type": "check", "screen": CGPreflightScreenCaptureAccess()])
 default:
-    FileHandle.standardError.write("usage: nexonic-see look|screen_ui|selection <exclude-pid> | act <exclude-pid> type|keys|click <value> | read <file> | camera|cameras|camera_detect [id] | check\n".data(using: .utf8)!)
+    FileHandle.standardError.write("usage: nexonic-see look|screen_ui|selection <exclude-pid> | act <exclude-pid> type|keys|click|clickat <value> | read <file> | camera|cameras|camera_detect [id] | check\n".data(using: .utf8)!)
     exit(2)
 }

@@ -5,6 +5,7 @@
 //! simulated.
 
 mod ambient;
+mod appctl;
 mod background;
 mod brain;
 mod brain_download;
@@ -1075,6 +1076,7 @@ pub fn run() {
             knowledge::knowledge_scan,
             learn::people_projects,
             learn::people_projects_forget,
+            see::see_last_picture,
             background::background_settings,
             background::background_set,
             triggers::triggers_state,

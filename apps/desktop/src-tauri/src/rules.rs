@@ -227,6 +227,22 @@ fn classify_action(kind: &str, target: &str) -> ActionCategory {
         }
     }
 
+    // M106: browser / document / sheet tools — reads are read-only; a browser
+    // click is judged by the words on the control, like any click.
+    if matches!(lower_k.as_str(), "browser" | "document" | "sheet") {
+        let mut parts = lower_t.split('|').map(str::trim);
+        let verb = parts.next().unwrap_or("");
+        if verb == "read" {
+            return ActionCategory::ReadOnly;
+        }
+        if lower_k == "browser" && verb == "click" {
+            return match classify_action("click", parts.next().unwrap_or("")) {
+                ActionCategory::HighImpact(h) => ActionCategory::HighImpact(h),
+                _ => ActionCategory::Mutating,
+            };
+        }
+        return ActionCategory::Mutating;
+    }
     // M102: connected-app tools are judged by the tool's own name.
     if lower_k == "mcp" {
         return classify_mcp(&lower_t);
@@ -310,7 +326,7 @@ fn required_capability(kind: &str, mode: ExecutionMode) -> Option<nexonic_permis
         "camera_detect" => Some(Capability::Camera),
         "send_email" | "system_setting" | "file_op" | "action" | "type" | "press" | "click"
         | "app" | "url" | "file" | "folder" => Some(Capability::ComputerAutomation),
-        "clipboard" | "mcp" => Some(Capability::Applications),
+        "clipboard" | "mcp" | "browser" | "document" | "sheet" => Some(Capability::Applications),
         "background" | "proactive" => Some(Capability::BackgroundReasoning),
         _ => None,
     }
@@ -675,6 +691,30 @@ pub fn rules_preflight(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn browser_and_document_tools_are_judged() {
+        assert!(matches!(
+            classify_action("browser", "read"),
+            ActionCategory::ReadOnly
+        ));
+        assert!(matches!(
+            classify_action("browser", "click | Place order"),
+            ActionCategory::HighImpact(HighImpactAction::FinancialTransaction)
+        ));
+        assert!(matches!(
+            classify_action("browser", "click | Next page"),
+            ActionCategory::Mutating
+        ));
+        assert!(matches!(
+            classify_action("document", "replace | a | b"),
+            ActionCategory::Mutating
+        ));
+        assert!(matches!(
+            classify_action("sheet", "read | A1:B2"),
+            ActionCategory::ReadOnly
+        ));
+    }
 
     #[test]
     fn connected_app_tools_are_judged_by_name() {
