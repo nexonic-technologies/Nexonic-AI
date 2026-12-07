@@ -18,9 +18,10 @@ html.mascot-mode, body.mascot-body {
   box-sizing: border-box;
   color: var(--text, #eef2ff);
   font-family: var(--font-sans, Inter, system-ui, sans-serif);
-  background: radial-gradient(280px 260px at 50% 80%, rgb(91 84 232 / 0.16), rgb(11 15 26 / 0.96) 72%);
-  border: 1px solid rgb(91 84 232 / 0.35);
-  border-radius: 20px;
+  /* M97: the desktop orb window is transparent: only the orb (and the chat when open) shows. */
+  background: transparent;
+  border: 0;
+  padding: 6px;
 }
 
 .mascot-shell--left { align-items: flex-start; }
@@ -437,3 +438,18 @@ html.mascot-mode, body.mascot-body {
 .nexo-drawer-turn .tool-batch { display: grid; gap: 6px; margin-top: 4px; }
 .nexo-quick-pills .nexo-qpill.on { border-color: rgb(249 115 22 / 0.7); color: #f97316; background: rgb(249 115 22 / 0.12); }
 .nexo-watch-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; border-radius: 8px; background: rgb(249 115 22 / 0.12); }
+
+/* M97: inline asks in the orb chat (read the active app / keep memories) */
+.nexo-read-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.05);
+  border: 1px solid rgb(255 255 255 / 0.1);
+}
+.nexo-read-ask small { color: var(--muted, #b6bdd6); line-height: 1.35; }
+.nexo-read-ask span { display: flex; gap: 6px; flex-wrap: wrap; }
+[data-theme="light"] .nexo-read-ask { background: rgb(15 20 50 / 0.04); border-color: rgb(15 20 50 / 0.1); }

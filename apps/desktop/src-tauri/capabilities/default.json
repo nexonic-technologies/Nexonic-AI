@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main and ambient windows: core events and window controls only.",
-  "windows": ["main", "ambient"],
+  "description": "Main, ambient and Nexo orb windows: core events and window controls only.",
+  "windows": ["main", "ambient", "mascot"],
   "permissions": ["core:default", "core:window:allow-start-dragging", "core:window:allow-request-user-attention"]
 }

@@ -95,8 +95,12 @@ mod desktop {
     use tauri::{Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 
     pub const LABEL: &str = "mascot";
-    const WIN_W: f64 = 340.0;
-    const WIN_H: f64 = 450.0;
+    // M97: the window is just big enough for the orb; it grows while the chat or a
+    // speech bubble is open, keeping the orb's corner where it was.
+    const WIN_W: f64 = 200.0;
+    const WIN_H: f64 = 230.0;
+    const WIN_W_OPEN: f64 = 380.0;
+    const WIN_H_OPEN: f64 = 560.0;
 
     fn place_corner(win: &tauri::WebviewWindow, side: &str) {
         let Ok(Some(mon)) = win.primary_monitor() else {
@@ -125,14 +129,16 @@ mod desktop {
             WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html?mascot=1".into()))
                 .title("Nexo Mascot")
                 .inner_size(WIN_W, WIN_H)
-                .min_inner_size(280.0, 360.0)
+                .min_inner_size(WIN_W, WIN_H)
                 .decorations(false)
+                .transparent(true)
+                .shadow(false)
                 .always_on_top(prefs.always_on_top)
                 .visible_on_all_workspaces(true)
                 .skip_taskbar(true)
                 .resizable(false)
                 .visible(false)
-                .background_color(tauri::window::Color(9, 13, 24, 255))
+                .background_color(tauri::window::Color(0, 0, 0, 0))
                 .build()?;
         place_corner(&w, &prefs.side);
         Ok(w)
@@ -189,6 +195,47 @@ mod desktop {
         }
     }
 
+    /// Grows or shrinks the orb window. The corner the orb sits in (bottom-right,
+    /// or bottom-left when docked left) stays fixed, and the window stays on screen.
+    pub fn set_expanded(app: &AppHandle, expanded: bool) -> Result<(), String> {
+        let Some(w) = app.get_webview_window(LABEL) else {
+            return Ok(());
+        };
+        let state = app.state::<AppState>();
+        let prefs = load_prefs(&state);
+        let scale = w.scale_factor().unwrap_or(1.0);
+        let (lw, lh) = if expanded {
+            (WIN_W_OPEN, WIN_H_OPEN)
+        } else {
+            (WIN_W, WIN_H)
+        };
+        let (nw, nh) = ((lw * scale) as i32, (lh * scale) as i32);
+        let pos = w.outer_position().map_err(|e| e.to_string())?;
+        let size = w.outer_size().map_err(|e| e.to_string())?;
+        if size.width as i32 == nw && size.height as i32 == nh {
+            return Ok(());
+        }
+        let (x, y) = anchored_position(
+            (pos.x, pos.y, size.width as i32, size.height as i32),
+            (nw, nh),
+            prefs.side == "left",
+            w.current_monitor().ok().flatten().map(|m| {
+                let a = m.work_area();
+                (
+                    a.position.x,
+                    a.position.y,
+                    a.size.width as i32,
+                    a.size.height as i32,
+                )
+            }),
+        );
+        w.set_size(tauri::PhysicalSize::new(nw as u32, nh as u32))
+            .map_err(|e| e.to_string())?;
+        w.set_position(PhysicalPosition::new(x, y))
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
     pub fn apply_prefs_to_window(app: &AppHandle, prefs: &MascotPrefs) {
         if !prefs.enabled {
             let _ = hide(app);
@@ -198,6 +245,39 @@ mod desktop {
             let _ = w.set_always_on_top(prefs.always_on_top);
             place_corner(&w, &prefs.side);
         }
+    }
+}
+
+/// New top-left for a resized window whose bottom corner on the orb's side stays put,
+/// clamped to the monitor's work area. Rects are (x, y, w, h) in physical pixels.
+#[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
+pub fn anchored_position(
+    old: (i32, i32, i32, i32),
+    new_size: (i32, i32),
+    left: bool,
+    work: Option<(i32, i32, i32, i32)>,
+) -> (i32, i32) {
+    let (ox, oy, ow, oh) = old;
+    let (nw, nh) = new_size;
+    let mut x = if left { ox } else { ox + ow - nw };
+    let mut y = oy + oh - nh;
+    if let Some((wx, wy, ww, wh)) = work {
+        x = x.clamp(wx, (wx + ww - nw).max(wx));
+        y = y.clamp(wy, (wy + wh - nh).max(wy));
+    }
+    (x, y)
+}
+
+#[tauri::command]
+pub fn mascot_set_expanded(app: AppHandle, expanded: bool) -> Result<(), String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        desktop::set_expanded(&app, expanded)
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (app, expanded);
+        Ok(())
     }
 }
 
@@ -292,6 +372,35 @@ mod tests {
         let clean = sanitize_prefs(dirty);
         assert_eq!(clean.screen_access, "ask");
         assert_eq!(clean.side, "right");
+    }
+
+    #[test]
+    fn resize_keeps_the_orb_corner_and_stays_on_screen() {
+        // bottom-right anchored: growing moves the top-left up and left
+        assert_eq!(
+            anchored_position((1000, 700, 200, 230), (380, 560), false, None),
+            (820, 370)
+        );
+        // bottom-left anchored keeps x
+        assert_eq!(
+            anchored_position((20, 700, 200, 230), (380, 560), true, None),
+            (20, 370)
+        );
+        // clamped into the work area
+        assert_eq!(
+            anchored_position(
+                (0, 100, 200, 230),
+                (380, 560),
+                false,
+                Some((0, 25, 1440, 875))
+            ),
+            (0, 25)
+        );
+        // shrinking back returns to the original corner
+        assert_eq!(
+            anchored_position((820, 370, 380, 560), (200, 230), false, None),
+            (1000, 700)
+        );
     }
 
     #[test]
