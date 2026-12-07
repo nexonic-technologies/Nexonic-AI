@@ -235,8 +235,11 @@ don't list them back unless asked:",
     Some(s)
 }
 
+/// Conversations are remembered unless the user turned it off (owner decision,
+/// M99: Nexo keeps learning by default; one switch in Memory turns it off and
+/// everything stays encrypted on this device).
 pub fn consent(store: &PersistentMemory) -> bool {
-    matches!(store.get_value(CONSENT_KEY), Ok(Some(v)) if v == "on")
+    !matches!(store.get_value(CONSENT_KEY), Ok(Some(v)) if v == "off")
 }
 
 /// Stores one exchange. Returns the number of records written.
@@ -424,8 +427,25 @@ mod tests {
     }
 
     #[test]
-    fn nothing_from_conversation_is_kept_without_consent() {
+    fn conversations_are_kept_by_default() {
         let mut s = store();
+        assert!(consent(&s));
+        let n = store_exchange(
+            &mut s,
+            "I am building a WordPress plugin for news",
+            &[(
+                AgentId::Nexo,
+                "Great, start with the custom post type.".into(),
+            )],
+        )
+        .unwrap();
+        assert!(n > 0);
+    }
+
+    #[test]
+    fn nothing_from_conversation_is_kept_when_turned_off() {
+        let mut s = store();
+        s.put(CONSENT_KEY, "off").unwrap();
         let n = store_exchange(
             &mut s,
             "I am building a WordPress plugin for news",
@@ -442,6 +462,7 @@ mod tests {
     #[test]
     fn explicit_facts_are_kept_even_without_consent() {
         let mut s = store();
+        s.put(CONSENT_KEY, "off").unwrap();
         let n = store_exchange(&mut s, "Remember that my favourite colour is teal", &[]).unwrap();
         assert_eq!(n, 1);
         let got = recall(

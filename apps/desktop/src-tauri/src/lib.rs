@@ -591,7 +591,7 @@ fn memory_export(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<St
     Ok(path.display().to_string())
 }
 
-/// Whether conversations are remembered (off until the user turns it on).
+/// Whether conversations are remembered (on unless the user turned it off).
 #[tauri::command]
 fn memory_consent(state: State<'_, AppState>) -> Result<bool, String> {
     let m = state.memory.lock().map_err(|e| e.to_string())?;

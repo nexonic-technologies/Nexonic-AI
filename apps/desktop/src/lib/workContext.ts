@@ -48,7 +48,7 @@ export function asTurnContext(w: WorkContext): { label: string; text: string; im
 /**
  * A short, dated memory of what you were working on and what you asked, so Nexo
  * can recall it later ("what was that article I read this morning?"). Kept on
- * this device; only written when "Remember our conversations" is on.
+ * this device; only written while "Remember our conversations" is on (the default).
  */
 export function workMemoryNote(w: WorkContext, question: string, at = new Date()): string {
   const when = at.toISOString().slice(0, 16).replace("T", " ");
