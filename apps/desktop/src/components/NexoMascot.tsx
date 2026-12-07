@@ -180,6 +180,42 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     onLevel: () => undefined,
   });
 
+  // M98: "Hey Nexo" — the wake word brings up the orb; the rest of the sentence is the question,
+  // otherwise Nexo listens for it. Only the window Rust picked receives the event.
+  const wakeRef = useRef<(rest: string) => void>(() => undefined);
+  const wokeAt = useRef(0);
+  wakeRef.current = (rest: string) => {
+    wokeAt.current = Date.now();
+    setCtxMenu(null);
+    setDrawerOpen(true);
+    flashFace("happy", 1800);
+    if (rest.trim().split(/\s+/).filter(Boolean).length >= 2) {
+      void askNexo(rest);
+    } else {
+      setSay({ kind: ai(), text: "Yes? I'm listening." });
+      void listening.start();
+    }
+  };
+  useEffect(() => {
+    if (!inDesktop()) return;
+    let off: (() => void) | undefined;
+    let gone = false;
+    void import("@tauri-apps/api/event").then(({ listen }) =>
+      listen<{ rest: string }>("nexo-wake", (e) => wakeRef.current(e.payload?.rest ?? "")).then((u) => {
+        if (gone) u();
+        else off = u;
+      }),
+    ).catch(() => undefined);
+    return () => { gone = true; off?.(); };
+  }, []);
+  // Once the woken conversation is done, listen for "Hey Nexo" again right away.
+  const wakeIdle = !convo.busy && !convo.speaking && listening.phase === "idle";
+  useEffect(() => {
+    if (!wakeIdle || !wokeAt.current || Date.now() - wokeAt.current > 5 * 60_000) return;
+    const t = window.setTimeout(() => { wokeAt.current = 0; void ipc.wakeResume().catch(() => undefined); }, 2500);
+    return () => window.clearTimeout(t);
+  }, [wakeIdle]);
+
   const savedPosRef = useRef(savedPos);
   savedPosRef.current = savedPos;
 

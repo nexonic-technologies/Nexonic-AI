@@ -41,6 +41,7 @@ mod tools;
 mod triggers;
 mod updater;
 mod voice;
+mod wake;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -954,6 +955,7 @@ pub fn run() {
             app.manage(AppState::open_or_fallback(&dir.join("memory.sqlite")));
             app.manage(brain::BrainState::default());
             app.manage(listen::ListenState::default());
+            app.manage(wake::WakeState::default());
             app.manage(supertonic::VoiceState::default());
             app.manage(context::Found::default());
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -964,6 +966,8 @@ pub fn run() {
                 }
             }
             background::start(app.handle());
+            // M98: listen for "Hey Nexo" if the user turned it on.
+            wake::ensure_running(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1047,6 +1051,9 @@ pub fn run() {
             mascot::mascot_show,
             mascot::mascot_hide,
             mascot::mascot_set_expanded,
+            wake::wake_status,
+            wake::wake_set,
+            wake::wake_resume,
             background::background_settings,
             background::background_set,
             triggers::triggers_state,
