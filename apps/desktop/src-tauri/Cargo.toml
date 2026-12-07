@@ -27,6 +27,8 @@ nexonic-memory-engine = { path = "../../../crates/memory-engine" }
 nexonic-model-router = { path = "../../../crates/model-router", features = ["local"] }
 zeroize = "1"
 ring = "0.17"
+# M108: phone ↔ computer pairing messages (base64 for the encrypted envelope).
+base64 = "0.22"
 # M105: private full-text index of the user's documents (same SQLite build as the memory engine).
 rusqlite = { version = "0.43", features = ["bundled"] }
 # Website context: one page fetched when the user asks (same client as the brains).
