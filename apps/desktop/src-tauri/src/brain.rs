@@ -755,6 +755,10 @@ fn with_custom(
     }
     if has_tools {
         out.push_str(crate::custom::TOOLS_NOTE);
+        // M102: tools of the apps the user connected (MCP servers).
+        if let Some(m) = crate::mcp::prompt_section(state) {
+            out.push_str(&m);
+        }
     }
     if show_reasoning(state) && crate::custom::is_complex_ask(user_text) {
         out.push_str(crate::custom::PLANNING_NOTE);

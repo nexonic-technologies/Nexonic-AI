@@ -923,6 +923,24 @@ pub async fn tool_run(
                 truncated: false,
             })
         }
+        "mcp" => {
+            // M102: a tool of a connected app (MCP server), after Auto-review above.
+            allowed(&state, Capability::Applications, "Applications")?;
+            let app2 = app.clone();
+            let t2 = target.clone();
+            let (title, content) =
+                tauri::async_runtime::spawn_blocking(move || crate::mcp::call(&app2, &t2))
+                    .await
+                    .map_err(|e| e.to_string())??;
+            let truncated = content.chars().count() > 12_000;
+            Ok(ToolOutput {
+                kind,
+                target,
+                title,
+                content: content.chars().take(12_000).collect(),
+                truncated,
+            })
+        }
         "clipboard" => {
             if !confirmed.unwrap_or(false) {
                 return Err("Using the clipboard requires your confirmation.".into());

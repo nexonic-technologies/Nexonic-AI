@@ -23,6 +23,7 @@ type Agent = "Nexo";
 const ParallelTasksCard = lazy(() => import("../components/ParallelTasksCard").then((m) => ({ default: m.ParallelTasksCard })));
 const CuaSandboxCard = lazy(() => import("../components/CuaSandboxCard").then((m) => ({ default: m.CuaSandboxCard })));
 const EmailAccountCard = lazy(() => import("../components/EmailAccountCard").then((m) => ({ default: m.EmailAccountCard })));
+const McpCard = lazy(() => import("../components/McpCard").then((m) => ({ default: m.McpCard })));
 const ConnectorsCard = lazy(() => import("../components/ConnectorsCard").then((m) => ({ default: m.ConnectorsCard })));
 const ReleaseAuditCard = lazy(() => import("../components/ReleaseAuditCard").then((m) => ({ default: m.ReleaseAuditCard })));
 const PerceptionLab = lazy(() => import("../components/PerceptionLab").then((m) => ({ default: m.PerceptionLab })));
@@ -2091,6 +2092,9 @@ function SettingsScreen({ ctx }: { ctx: ScreenCtx }) {
         <BackgroundCard />
         <Suspense fallback={null}>
           <EmailAccountCard />
+        </Suspense>
+        <Suspense fallback={null}>
+          <McpCard />
         </Suspense>
         <Suspense fallback={null}>
           <ConnectorsCard />

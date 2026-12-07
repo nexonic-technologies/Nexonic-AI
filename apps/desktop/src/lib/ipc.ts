@@ -385,6 +385,23 @@ export interface WakeStatus {
   reason: string | null;
 }
 
+/** M102: an app connected through MCP. */
+export interface McpTool { name: string; description: string; inputSchema: unknown }
+export interface McpServer {
+  id: string;
+  name: string;
+  transport: "stdio" | "http";
+  command: string;
+  args: string[];
+  url: string;
+  secretName: string;
+  hasSecret: boolean;
+  enabled: boolean;
+  tools: McpTool[];
+  status: string;
+  checkedAt: number;
+}
+
 export interface Seen {
   app: string;
   title: string;
@@ -1083,6 +1100,11 @@ export const ipc = {
   /** Grow the floating orb window for the chat, or shrink it back to just the orb. */
   mascotSetExpanded: (expanded: boolean) => call<void>("mascot_set_expanded", { expanded }),
   wakeStatus: () => call<WakeStatus>("wake_status"),
+  mcpServers: () => call<McpServer[]>("mcp_servers"),
+  /** `secret`: a new token, "" to remove it, or undefined to keep it. */
+  mcpSave: (server: McpServer, secret?: string) => call<McpServer[]>("mcp_save", { server, secret: secret ?? null }),
+  mcpRemove: (id: string) => call<McpServer[]>("mcp_remove", { id }),
+  mcpRefresh: (id: string) => call<McpServer[]>("mcp_refresh", { id }),
   /** Turn "Hey Nexo" on or off; `locale` is the on-device listening language. */
   wakeSet: (enabled: boolean, locale?: string | null) => call<WakeStatus>("wake_set", { enabled, locale: locale ?? null }),
   /** The conversation a wake started is over: listen for "Hey Nexo" again now. */

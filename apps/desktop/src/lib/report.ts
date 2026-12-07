@@ -38,6 +38,7 @@ const TOOL_LABEL: Partial<Record<TurnTool["kind"], string>> = {
   system_setting: "Changed setting",
   file_op: "File",
   clipboard: "Clipboard",
+  mcp: "Used",
 };
 
 export function toolLabel(t: Pick<TurnTool, "kind" | "target">): string {

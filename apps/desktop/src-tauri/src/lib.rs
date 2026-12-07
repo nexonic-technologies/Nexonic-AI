@@ -24,6 +24,7 @@ mod licensing;
 mod listen;
 mod mail;
 mod mascot;
+mod mcp;
 mod parallel;
 mod personalize;
 mod proactive;
@@ -956,6 +957,7 @@ pub fn run() {
             app.manage(brain::BrainState::default());
             app.manage(listen::ListenState::default());
             app.manage(wake::WakeState::default());
+            app.manage(mcp::McpState::default());
             app.manage(supertonic::VoiceState::default());
             app.manage(context::Found::default());
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1054,6 +1056,10 @@ pub fn run() {
             wake::wake_status,
             wake::wake_set,
             wake::wake_resume,
+            mcp::mcp_servers,
+            mcp::mcp_save,
+            mcp::mcp_remove,
+            mcp::mcp_refresh,
             background::background_settings,
             background::background_set,
             triggers::triggers_state,
