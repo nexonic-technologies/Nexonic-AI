@@ -436,6 +436,21 @@ export interface PersonOrProject { kind: "person" | "project"; name: string; not
 
 export interface UndoEntry { id: string; at: number; title: string; kind: string; target: string; undone: boolean }
 
+/** M108: phone → computer tasks. */
+export interface RemoteDevice { id: string; name: string; pairedAt: number; lastSeen: number }
+export interface RemoteStatus {
+  enabled: boolean;
+  running: boolean;
+  addresses: string[];
+  port: number;
+  devices: RemoteDevice[];
+  code: string | null;
+  codeSecondsLeft: number;
+  note: string;
+}
+export interface RemoteClientInfo { paired: boolean; host: string; computer: string }
+export interface RemoteTaskView { id?: string; text?: string; state: string; steps?: string[]; outcome?: string }
+
 export interface Seen {
   app: string;
   title: string;
@@ -1043,6 +1058,18 @@ export const ipc = {
   brainSetAutoRoute: (auto: boolean) => call<BrainStatus>("brain_set_auto_route", { auto }),
   /** M107: changes Nexo made that can be put back (newest first). */
   undoList: () => call<UndoEntry[]>("undo_list"),
+  remoteStatus: () => call<RemoteStatus>("remote_status"),
+  remoteSet: (enabled: boolean) => call<RemoteStatus>("remote_set", { enabled }),
+  remotePairStart: () => call<RemoteStatus>("remote_pair_start"),
+  remoteForget: (id: string) => call<RemoteStatus>("remote_forget", { id }),
+  /** The orb tells the phone how its task is going. */
+  remoteReport: (id: string, state: "running" | "waiting" | "done" | "failed", steps: string[], outcome: string) =>
+    call<void>("remote_report", { id, state, steps, outcome }),
+  remoteClientPair: (host: string, code: string, deviceName?: string) => call<RemoteClientInfo>("remote_client_pair", { host, code, deviceName: deviceName ?? null }),
+  remoteClientInfo: () => call<RemoteClientInfo>("remote_client_info"),
+  remoteClientForget: () => call<void>("remote_client_forget"),
+  remoteClientSend: (text: string) => call<string>("remote_client_send", { text }),
+  remoteClientStatus: (id: string) => call<RemoteTaskView>("remote_client_status", { id }),
   undoRun: (id: string) => call<string>("undo_run", { id }),
   brainSetReasoning: (enabled: boolean) => call<BrainStatus>("brain_set_reasoning", { enabled }),
   /** Captures the window the user was working in once and reads its text (Screen permission). */

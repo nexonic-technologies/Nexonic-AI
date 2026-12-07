@@ -155,16 +155,24 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
   useEffect(() => {
     if (standalone && agent.watch !== agentMode) agent.setWatch(agentMode);
   }, [standalone, agentMode, agent]);
-  const [task, setTask] = useState<{ goal: string; from: number; at: number } | null>(null);
+  const [task, setTask] = useState<{ goal: string; from: number; at: number; remoteId?: string } | null>(null);
   const [report, setReport] = useState<TaskReport | null>(null);
   const taskTurns = task ? convo.turns.slice(task.from) : [];
   const liveSteps = collectSteps(taskTurns);
   const waitingStep = liveSteps.some((x) => x.state === "ask");
   const taskBusy = !!task && (agent.operating || convo.busy || waitingStep);
-  const beginTask = (goal: string) => {
+  const beginTask = (goal: string, remoteId?: string) => {
     setReport(null);
-    setTask({ goal, from: convo.turns.length, at: Date.now() });
+    setTask({ goal, from: convo.turns.length, at: Date.now(), remoteId });
   };
+  // M108: tell the phone how its task is going.
+  const remoteId = task?.remoteId;
+  const liveKey = liveSteps.map((x) => `${x.state}:${x.label}`).join("|");
+  useEffect(() => {
+    if (!remoteId) return;
+    void ipc.remoteReport(remoteId, waitingStep ? "waiting" : "running", liveSteps.map((x) => `${x.state === "done" ? "✓" : x.state === "failed" ? "✗" : x.state === "ask" ? "…" : "–"} ${x.label}`), "").catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remoteId, liveKey, waitingStep]);
   // A step that needs your OK opens the chat so you can approve it.
   useEffect(() => {
     if (waitingStep && !drawerOpen) setDrawerOpen(true);
@@ -176,6 +184,10 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
       const turns = convo.turns.slice(task.from);
       const r = buildReport(task.goal, turns, task.at);
       setTask(null);
+      if (task.remoteId) {
+        const steps = r.steps.map((x) => `${x.state === "done" ? "✓" : x.state === "failed" ? "✗" : x.state === "ask" ? "…" : "–"} ${x.label}`);
+        void ipc.remoteReport(task.remoteId, r.failed && !r.done ? "failed" : "done", steps, r.outcome || "Done.").catch(() => undefined);
+      }
       if (!r.steps.length) return;
       setReport(r);
       setSay({ kind: "Report", text: reportHeadline(r) });
@@ -293,6 +305,24 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
       : "Give me my morning briefing. Greet me, then in a few short spoken sentences: today's meetings with times, my open tasks, today's reminders, and one helpful suggestion for the day. No lists or headings.";
     void agent.ask(q, { label: kind === "weekly" ? "Weekly summary" : "Morning briefing", text: context });
   };
+  // M108: a task sent from the paired phone runs here like any request.
+  const remoteRef = useRef<(id: string, text: string) => void>(() => undefined);
+  remoteRef.current = (id: string, text: string) => {
+    setCtxMenu(null);
+    setDrawerOpen(true);
+    flashFace("happy", 1800);
+    setSay({ kind: "From your phone", text });
+    if (!brain?.ready) {
+      void ipc.remoteReport(id, "failed", [], "Nexo has no brain on the computer yet: pick one in Intelligence.").catch(() => undefined);
+      return;
+    }
+    if (convo.busy) {
+      void ipc.remoteReport(id, "failed", [], "Nexo was busy with another request on the computer. Try again in a moment.").catch(() => undefined);
+      return;
+    }
+    beginTask(text, id);
+    void agent.ask(text);
+  };
   const headsUpId = useRef(-1_000_000);
   const headsRef = useRef<(h: { title: string; at: string; minutes: number }) => void>(() => undefined);
   headsRef.current = (h) => {
@@ -310,6 +340,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
       const subs = await Promise.all([
         listen<{ kind: string; context: string }>("nexo-briefing", (e) => briefRef.current(e.payload.kind, e.payload.context)),
         listen<{ title: string; at: string; minutes: number }>("nexo-headsup", (e) => headsRef.current(e.payload)),
+        listen<{ id: string; text: string }>("remote-task", (e) => remoteRef.current(e.payload.id, e.payload.text)),
       ]);
       if (gone) subs.forEach((u) => u());
       else offs.push(...subs);
