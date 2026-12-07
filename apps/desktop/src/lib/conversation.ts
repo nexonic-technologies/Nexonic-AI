@@ -364,7 +364,7 @@ export function useConversation(
       // remember or learn from them.
       if (internal) return;
       // Explicit "remember that …" facts are kept always; the exchange only
-      // when the user turned on "Remember our conversations".
+      // unless the user turned off "Remember our conversations" (on by default, M99).
       const written = await ipc.rememberExchange(msg, replies).catch(() => 0);
       // Learning (only with its switch on; on this Mac, in the background).
       void ipc.learnNote(msg).catch(() => 0);

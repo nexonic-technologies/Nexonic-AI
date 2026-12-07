@@ -893,7 +893,7 @@ export const ipc = {
   memoryCorrect: (id: number, text: string) => call<MemoryView>("memory_correct", { id, text }),
   /** Writes every memory as readable JSON to Downloads; returns the file's path. */
   memoryExport: () => call<string>("memory_export"),
-  /** Whether conversations are remembered (off by default). */
+  /** Whether conversations are remembered (on unless the user turned it off). */
   memoryConsent: () => call<boolean>("memory_consent"),
   memorySetConsent: (on: boolean) => call<boolean>("memory_set_consent", { on }),
   /** Keeps "remember that …" facts, and the exchange itself when allowed. */
