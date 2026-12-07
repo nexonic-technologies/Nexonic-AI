@@ -33,16 +33,38 @@ export function McpCard() {
     }
   };
 
+  const signIn = async (id: string) => {
+    setBusy(id);
+    setErr(null);
+    try {
+      const l = await ipc.mcpSignIn(id);
+      if (l) setList(l);
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const signOut = async (id: string) => {
+    const l = await ipc.mcpSignOut(id).catch((e) => { setErr(String(e)); return null; });
+    if (l) setList(l);
+  };
+
   const save = async () => {
     if (!draft) return;
     setErr(null);
     const s: McpServer = { ...draft, id: draft.id || shortId(draft.name), args: draft.args.filter((a) => a !== "") };
+    const oauth = s.transport === "http" && s.auth === "oauth";
     try {
       const l = await ipc.mcpSave(s, secret ? secret : undefined);
       if (l) setList(l);
       setDraft(null);
       setSecret("");
-      await refresh(s.id);
+      // Sign-in connections open the browser; token ones connect straight away.
+      const saved = l?.find((x) => x.id === s.id);
+      if (oauth && !saved?.signedIn) await signIn(s.id);
+      else await refresh(s.id);
     } catch (e) {
       setErr(String(e));
     }
@@ -87,7 +109,7 @@ export function McpCard() {
         </span>
       </header>
       <p className="muted small" style={{ marginBottom: 8 }}>
-        Connect GitHub, Notion, Slack, databases and hundreds of other apps through their MCP server, the open standard AI assistants use for tools.
+        Connect GitHub, Notion, Linear, Slack, databases and hundreds of other apps through their MCP server, the open standard AI assistants use for tools. Many let you simply sign in with your account in the browser.
         {` ${ai()} `}can then use them when you ask. Tokens stay in your keychain. Reading (list, get, search) can run on its own; anything that sends, creates, changes or deletes asks you first.
       </p>
 
@@ -97,12 +119,18 @@ export function McpCard() {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <div>
                 <b>{s.name || s.id}</b> <small className="muted">({s.id} · {s.transport === "http" ? "web" : "local"})</small>
-                <div className="muted small">{busy === s.id ? "Connecting…" : s.status || "Not checked yet"}{s.hasSecret ? " · token saved" : ""}</div>
+                <div className="muted small">
+                  {busy === s.id ? (s.auth === "oauth" && !s.signedIn ? "Finish signing in in your browser…" : "Connecting…") : s.status || "Not checked yet"}
+                  {s.auth === "oauth" ? (s.signedIn ? " · signed in" : "") : s.hasSecret ? " · token saved" : ""}
+                </div>
               </div>
               <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                 {s.tools.length > 0 && (
                   <button type="button" className="ghost" onClick={() => setOpen(open === s.id ? null : s.id)}>{open === s.id ? "Hide tools" : `${s.tools.length} tools`}</button>
                 )}
+                {s.transport === "http" && s.auth === "oauth" && (s.signedIn
+                  ? <button type="button" className="ghost" onClick={() => void signOut(s.id)}>Sign out</button>
+                  : <button type="button" className="primary-btn" disabled={busy === s.id} onClick={() => void signIn(s.id)}>Sign in</button>)}
                 <button type="button" className="ghost" disabled={busy === s.id} onClick={() => void refresh(s.id)}>Reconnect</button>
                 <button type="button" className="ghost" onClick={() => { setDraft(s); setSecret(""); }}>Edit</button>
                 <button type="button" className="ghost danger" onClick={() => void remove(s)}>Remove</button>
@@ -159,16 +187,34 @@ export function McpCard() {
               <input className="field" placeholder="Arguments, separated by spaces" aria-label="Arguments" value={draft.args.join(" ")} onChange={(e) => setDraft({ ...draft, args: e.target.value.split(" ") })} style={{ flex: "1 1 260px" }} />
             </div>
           ) : (
-            <input className="field" type="url" placeholder="https://…/mcp" aria-label="Server address" value={draft.url} onChange={(e) => setDraft({ ...draft, url: e.target.value })} />
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <input className="field" type="url" placeholder="https://…/mcp" aria-label="Server address" value={draft.url} onChange={(e) => setDraft({ ...draft, url: e.target.value })} style={{ flex: "1 1 280px" }} />
+              <select className="field" aria-label="How to connect" value={draft.auth === "oauth" ? "oauth" : "token"} onChange={(e) => setDraft({ ...draft, auth: e.target.value })}>
+                <option value="oauth">Sign in with my account</option>
+                <option value="token">Paste a token</option>
+              </select>
+            </div>
           )}
+          {draft.transport === "http" && draft.auth === "oauth" ? (
+            <details>
+              <summary className="muted small">Own app credentials (only if the service asks, e.g. Google)</summary>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                <input className="field" placeholder="Client ID" aria-label="Client ID" value={draft.clientId} onChange={(e) => setDraft({ ...draft, clientId: e.target.value })} style={{ flex: "1 1 220px" }} />
+                <input className="field" type="password" placeholder={draft.hasSecret ? "Client secret saved — type to replace" : "Client secret (if any, kept in your keychain)"} aria-label="Client secret"
+                  value={secret} onChange={(e) => setSecret(e.target.value)} style={{ flex: "1 1 220px" }} />
+              </div>
+              <p className="muted small">Use a “Desktop app” OAuth client; Nexonic AI signs in through a one-time address on 127.0.0.1.</p>
+            </details>
+          ) : (
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             <input className="field" placeholder={draft.transport === "stdio" ? "Token variable (e.g. GITHUB_TOKEN)" : "Header (Authorization)"} aria-label="Secret name"
               value={draft.secretName} onChange={(e) => setDraft({ ...draft, secretName: e.target.value })} style={{ flex: "0 1 220px" }} />
             <input className="field" type="password" placeholder={draft.hasSecret ? "Token saved — type to replace" : "Token (kept in your keychain)"} aria-label="Token"
               value={secret} onChange={(e) => setSecret(e.target.value)} style={{ flex: "1 1 220px" }} />
           </div>
+          )}
           <div style={{ display: "flex", gap: 6 }}>
-            <button type="button" className="primary-btn" onClick={() => void save()}>Save &amp; connect</button>
+            <button type="button" className="primary-btn" onClick={() => void save()}>{draft.transport === "http" && draft.auth === "oauth" ? "Save & sign in" : "Save & connect"}</button>
             <button type="button" className="ghost" onClick={() => setDraft(null)}>Cancel</button>
           </div>
         </div>

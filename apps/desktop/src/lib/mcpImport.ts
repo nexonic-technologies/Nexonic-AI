@@ -15,6 +15,9 @@ const blank = (id: string, name: string): McpServer => ({
   url: "",
   secretName: "",
   hasSecret: false,
+  auth: "token",
+  clientId: "",
+  signedIn: false,
   enabled: true,
   tools: [],
   status: "",
@@ -97,6 +100,16 @@ export const MCP_TEMPLATES: { label: string; note: string; server: McpServer }[]
   },
   {
     label: "Notion",
+    note: "Search, read and update your Notion pages. Sign in with your Notion account.",
+    server: { ...blank("notion", "Notion"), transport: "http", url: "https://mcp.notion.com/mcp", auth: "oauth" },
+  },
+  {
+    label: "Linear",
+    note: "Issues, projects and cycles. Sign in with your Linear account.",
+    server: { ...blank("linear", "Linear"), transport: "http", url: "https://mcp.linear.app/mcp", auth: "oauth" },
+  },
+  {
+    label: "Notion (token)",
     note: "Search and read pages and databases. Needs Node.js and a Notion integration token.",
     server: { ...blank("notion", "Notion"), command: "npx", args: ["-y", "@notionhq/notion-mcp-server"], secretName: "NOTION_TOKEN" },
   },
@@ -109,5 +122,10 @@ export const MCP_TEMPLATES: { label: string; note: string; server: McpServer }[]
     label: "Custom (web address)",
     note: "Any MCP server at an https address that takes a token.",
     server: { ...blank("", ""), transport: "http", url: "https://", secretName: "Authorization" },
+  },
+  {
+    label: "Custom (sign-in)",
+    note: "Any MCP server at an https address where you sign in with your account (Slack, Atlassian, Asana, Sentry, or Google with your own client ID…).",
+    server: { ...blank("", ""), transport: "http", url: "https://", auth: "oauth" },
   },
 ];

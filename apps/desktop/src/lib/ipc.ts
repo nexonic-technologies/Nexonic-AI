@@ -396,6 +396,11 @@ export interface McpServer {
   url: string;
   secretName: string;
   hasSecret: boolean;
+  /** "token" or "oauth" (sign in with the browser). */
+  auth: string;
+  /** OAuth: your own client ID (e.g. Google); its secret goes in the token field. */
+  clientId: string;
+  signedIn: boolean;
   enabled: boolean;
   tools: McpTool[];
   status: string;
@@ -1105,6 +1110,9 @@ export const ipc = {
   mcpSave: (server: McpServer, secret?: string) => call<McpServer[]>("mcp_save", { server, secret: secret ?? null }),
   mcpRemove: (id: string) => call<McpServer[]>("mcp_remove", { id }),
   mcpRefresh: (id: string) => call<McpServer[]>("mcp_refresh", { id }),
+  /** Opens the browser to sign in, then lists the tools. */
+  mcpSignIn: (id: string) => call<McpServer[]>("mcp_sign_in", { id }),
+  mcpSignOut: (id: string) => call<McpServer[]>("mcp_sign_out", { id }),
   /** Turn "Hey Nexo" on or off; `locale` is the on-device listening language. */
   wakeSet: (enabled: boolean, locale?: string | null) => call<WakeStatus>("wake_set", { enabled, locale: locale ?? null }),
   /** The conversation a wake started is over: listen for "Hey Nexo" again now. */
