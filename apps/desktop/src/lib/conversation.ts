@@ -290,6 +290,7 @@ export function useConversation(
   const [waiting, setWaiting] = useState<Agent | null>(null);
   const [activeBrain, setActiveBrain] = useState<string | null>(null);
   const busy = useRef(false);
+  const [sending, setSending] = useState(false);
   const textSink = useRef(onText);
   textSink.current = onText;
   const nextId = useRef(1);
@@ -306,6 +307,7 @@ export function useConversation(
     const msg = text.trim();
     if (!msg || busy.current) return;
     busy.current = true;
+    setSending(true);
     const internal = opts?.internal === true;
     commit([
       ...log.current,
@@ -373,6 +375,7 @@ export function useConversation(
       }
     } finally {
       busy.current = false;
+      setSending(false);
     }
   }, [onSaved]);
 
@@ -396,5 +399,5 @@ export function useConversation(
     [],
   );
 
-  return { turns, send, stop, clear, settle, settleTool, speaking, waiting, activeBrain, busy: speaking !== null || waiting !== null };
+  return { turns, send, stop, clear, settle, settleTool, speaking, waiting, activeBrain, busy: sending || speaking !== null || waiting !== null };
 }

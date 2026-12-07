@@ -87,8 +87,9 @@ button:disabled { cursor: default; }
 .access-pill.on.ro { background: rgb(56 189 248 / 0.2); color: #38bdf8; font-weight: 600; }
 [data-theme="light"] .access-pill.on.ro { color: #0284c7; background: rgb(2 132 199 / 0.14); }
 .access-pill.on.off { background: rgb(148 163 184 / 0.18); color: var(--text); font-weight: 600; }
-@media (max-width: 1480px) { .search { width: min(220px, 17vw); } .title { min-width: 170px; } .title p { display: none; } }
-@media (max-width: 1280px) { .access-bar { display: none; } }
+@media (max-width: 1480px) { .search { width: min(210px, 16vw); } .title { min-width: 160px; } .title p { display: none; } }
+@media (max-width: 1320px) { .access-pill { padding: 0 8px; font-size: 11px; } .search { width: min(176px, 14vw); } }
+@media (max-width: 1120px) { .access-bar { display: none; } }
 .icon-btn { position: relative; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; color: var(--text); }
 .icon-btn.plain:hover { background: rgb(148 163 184 / 0.10); }
 .upd-dot { position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--core-glow); box-shadow: 0 0 8px var(--core-glow); }
@@ -1039,7 +1040,9 @@ html[data-theme="light"] .stage .modes { margin-bottom: var(--sp-2); }
 .email-account-card select { width: 100%; }
 
 /* M91 Watch mode */
-.watch-toggle { margin-right: 8px; cursor: pointer; }
+.watch-wrap { display: inline-flex; align-items: center; gap: 6px; margin-right: 8px; cursor: pointer; }
+.watch-label { font: 500 10.5px/1 var(--font-mono); letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-muted); }
+.watch-toggle { margin-right: 0; cursor: pointer; }
 .chat-turn.watch-banner { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 10px; border: 1px solid rgb(249 115 22 / 0.45); background: rgb(249 115 22 / 0.1); }
 .chat-turn.watch-banner .dot { width: 8px; height: 8px; border-radius: 50%; background: #f97316; animation: watch-pulse 1.2s ease-in-out infinite; }
 .chat-turn.watch-banner small { flex: 1; }

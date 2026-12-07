@@ -113,3 +113,22 @@ test("watch mode: bigger step budget, operating guide and per-step prompts", asy
   assert.match(p, /attached/);
   assert.match(watchPrompt(20, 20, "", { kind: "press", target: "cmd+s", state: "done" }, false), /last step/);
 });
+
+test("M95 audit fixes: conversation busy lock stays synced, Watch finishes in mascot, and glass CSS preserves contrast & tilt", async () => {
+  const { readFileSync } = await import("node:fs");
+  const convo = readFileSync(new URL("../src/lib/conversation.ts", import.meta.url), "utf8");
+  const mascot = readFileSync(new URL("../src/components/NexoMascot.tsx", import.meta.url), "utf8");
+  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  const skin = readFileSync(new URL("../src/styles/skin.css", import.meta.url), "utf8");
+  const screensCss = readFileSync(new URL("../src/screens/screens.css", import.meta.url), "utf8");
+
+  assert.match(convo, /busy:\s*sending\s*\|\|\s*speaking !== null\s*\|\|\s*waiting !== null/);
+  assert.match(mascot, /if \(!lastMascotTurn\.action && !pendingTool\) agent\.finish\(\)/);
+  assert.match(mascot, /window\.innerHeight - 580/);
+  assert.ok(!app.includes('className="c-core">S<'), "no legacy S initial in empty state");
+  assert.match(app, /className="watch-wrap"/);
+  assert.match(skin, /color:\s*var\(--on-core,\s*#fff\)/);
+  assert.match(skin, /animation:\s*gl-in var\(--gl-med\) var\(--gl-ease\) backwards/);
+  assert.match(skin, /\.pill:not\(\[role="switch"\],\s*\.on\)/);
+  assert.match(screensCss, /\.seg\s*\{[^}]*justify-self:\s*start/);
+});

@@ -131,6 +131,12 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
   const speaker = useSpeaker(prefsVoice, () => undefined, () => undefined, () => undefined, () => true);
   const convo = useConversation(undefined, speaker.feed);
   const agent = useAgentChain(convo.send);
+  const lastMascotTurn = convo.turns[convo.turns.length - 1];
+  useEffect(() => {
+    if (!agent.operating || !lastMascotTurn || lastMascotTurn.who === "You" || lastMascotTurn.streaming) return;
+    const pendingTool = lastMascotTurn.tools?.some((t) => t.state === "ask" || t.state === "done");
+    if (!lastMascotTurn.action && !pendingTool) agent.finish();
+  }, [agent, lastMascotTurn]);
   // Real growth (memories, learning, skills, completed tasks) colours the orb; refresh after each reply.
   const growth = useGrowth(convo.turns.length);
 
@@ -577,8 +583,8 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const x = typeof window !== "undefined" ? Math.min(window.innerWidth - 228, Math.max(8, e.clientX)) : e.clientX;
-    const y = typeof window !== "undefined" ? Math.min(window.innerHeight - 450, Math.max(12, e.clientY)) : e.clientY;
+    const x = typeof window !== "undefined" ? Math.min(window.innerWidth - 240, Math.max(8, e.clientX)) : e.clientX;
+    const y = typeof window !== "undefined" ? Math.min(Math.max(12, window.innerHeight - 580), Math.max(12, e.clientY)) : e.clientY;
     setCtxMenu({ x, y });
   };
 
