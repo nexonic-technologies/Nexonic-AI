@@ -38,6 +38,7 @@ import { useConversation, type Turn, type TurnAction, type TurnTool } from "./li
 import { useAgentChain } from "./lib/useAgentChain";
 import { usePersisted, useReducedMotion } from "./lib/store";
 import { DEFAULT_VOICE_PREFS, useSpeaker, withDefaults, type VoicePrefs } from "./lib/voice";
+import { isConversationEnd, useVoiceConversation } from "./lib/voiceConversation";
 import { useListening, type ListenPhase } from "./lib/listen";
 import { setLevel } from "./lib/levels";
 import { useInteractions } from "./lib/interact";
@@ -275,12 +276,20 @@ export function App() {
     if (!lastTurn.action && !pendingTool) agent.finish();
   }, [agent, lastTurn]);
   const [heard, setHeard] = useState<{ text: string; at: number }>({ text: "", at: 0 });
+  const voiceRef = useRef<ReturnType<typeof useVoiceConversation> | null>(null);
   const listening = useListening({
     locale: voicePrefs.listenLocale,
     autoSend: voicePrefs.autoSend,
     onHeard: (text) => setHeard({ text, at: performance.now() }),
     onFinal: (text) => {
+      // M101: "thanks, that's all" ends the voice conversation.
+      if (isConversationEnd(text)) {
+        voiceRef.current?.end();
+        setHeard({ text: "", at: performance.now() });
+        return;
+      }
       if (voicePrefs.autoSend && brain?.ready && !convo.busy) {
+        voiceRef.current?.heardSomething();
         setHeard({ text: "", at: performance.now() });
         setSentAt(performance.now());
         void agent.ask(text);
@@ -409,11 +418,21 @@ export function App() {
       void ipc.outcomeRecord(tool.kind, tool.target, tool.state, tool.output?.title ?? tool.error ?? "").catch(() => undefined);
     }
   };
+  // M101: after a spoken question, the mic reopens for follow-ups until you say thanks or stay quiet.
+  const voice = useVoiceConversation({
+    busy: convo.busy || agent.operating,
+    talking: !!speaker.talking,
+    phase: listening.phase,
+    start: () => void listening.start(),
+    enabled: voicePrefs.autoSend,
+  });
+  voiceRef.current = voice;
   const hearing = listening.phase === "listening" || listening.phase === "finishing";
   const micGranted = granted("Microphone");
   const talk = useCallback(async () => {
-    if (listening.phase !== "idle") { listening.stop(); return; }
+    if (listening.phase !== "idle" || voice.active) { voice.end(); listening.stop(); return; }
     speaker.stop();
+    voice.begin();
     setNotice(null);
     listening.clearError();
     if (!micGranted && inDesktop()) {
@@ -425,7 +444,7 @@ export function App() {
       return;
     }
     await listening.start();
-  }, [listening, speaker, micGranted, perms]);
+  }, [listening, speaker, micGranted, perms, voice]);
 
   // Context (Phase D): only when the user asks, each behind its own switch in
   // Awareness & System. The user sees and edits everything before it is sent.
