@@ -10,6 +10,7 @@ import { ToolBatch } from "./ToolChip";
 import { useAgentChain } from "../lib/useAgentChain";
 import { NexoOrb3D } from "./NexoOrb3D";
 import { useGrowth } from "../lib/growth";
+import { buildReport, collectSteps, reportHeadline, reportMemoryNote, type TaskReport } from "../lib/report";
 import { asTurnContext, readActiveWork, refersToWork, workMemoryNote, type WorkContext } from "../lib/workContext";
 import { ai } from "../lib/assistant";
 import { useConversation, type TurnAction, type TurnTool } from "../lib/conversation";
@@ -147,6 +148,41 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     if (!inDesktop()) return;
     void ipc.memoryConsent().then((on) => setMemoryOn(!!on)).catch(() => undefined);
   }, []);
+  // M100: the orb is Nexonic AI's sub-agent. Agent mode (on by default in the floating orb)
+  // lets it operate apps step by step; it shows live activity and a report when done.
+  const [agentMode, setAgentMode] = usePersisted<boolean>("orb-agent-mode", true);
+  useEffect(() => {
+    if (standalone && agent.watch !== agentMode) agent.setWatch(agentMode);
+  }, [standalone, agentMode, agent]);
+  const [task, setTask] = useState<{ goal: string; from: number; at: number } | null>(null);
+  const [report, setReport] = useState<TaskReport | null>(null);
+  const taskTurns = task ? convo.turns.slice(task.from) : [];
+  const liveSteps = collectSteps(taskTurns);
+  const waitingStep = liveSteps.some((x) => x.state === "ask");
+  const taskBusy = !!task && (agent.operating || convo.busy || waitingStep);
+  const beginTask = (goal: string) => {
+    setReport(null);
+    setTask({ goal, from: convo.turns.length, at: Date.now() });
+  };
+  // A step that needs your OK opens the chat so you can approve it.
+  useEffect(() => {
+    if (waitingStep && !drawerOpen) setDrawerOpen(true);
+  }, [waitingStep, drawerOpen]);
+  // When the task settles, write the report (only for tasks that did something).
+  useEffect(() => {
+    if (!task || taskBusy) return;
+    const t = window.setTimeout(() => {
+      const turns = convo.turns.slice(task.from);
+      const r = buildReport(task.goal, turns, task.at);
+      setTask(null);
+      if (!r.steps.length) return;
+      setReport(r);
+      setSay({ kind: "Report", text: reportHeadline(r) });
+      if (memoryOn !== false) void ipc.rememberNote(reportMemoryNote(r), "nexo", "episodic").catch(() => undefined);
+    }, 1500);
+    return () => window.clearTimeout(t);
+  }, [task, taskBusy, convo.turns, memoryOn]);
+
 
   const settleAction = useCallback((id: number, a: TurnAction) => {
     convo.settle(id, a);
@@ -581,6 +617,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     }
     setDraft("");
     setDrawerOpen(true);
+    beginTask(q);
     // The floating orb answers about the app you're working in: a browser page, a
     // document, code, an email… Only questions that point at it read the screen.
     if (standalone && inDesktop() && prefs.screenAccess !== "off" && !perms?.stopped && refersToWork(q)) {
@@ -608,7 +645,8 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
   };
 
   // The desktop orb window is only as big as the orb; it grows for the chat, a speech bubble or the menu.
-  const expanded = drawerOpen || !!ctxMenu || !!say;
+  const liveVisible = !drawerOpen && !!task && liveSteps.length > 0;
+  const expanded = drawerOpen || !!ctxMenu || !!say || liveVisible;
   useEffect(() => {
     if (!standalone || !inDesktop()) return;
     void ipc.mascotSetExpanded(expanded).catch(() => undefined);
@@ -673,8 +711,24 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
       <aside className={shellClass} style={style} aria-label={`${ai()} 3D Desktop Mascot`}>
         {/* The desktop orb is just the orb: Open/Hide live in the right-click menu. */}
 
-        {!drawerOpen && (say || lastReply?.streaming) && (
-          <div className="nexo-say" role="status">
+        {liveVisible && (
+          <div className="nexo-live" role="status" aria-live="polite">
+            <div className="nexo-live-h">
+              <span className="nexo-live-dot" />
+              <b>Working</b>
+              <small>step {Math.max(agent.step, liveSteps.length)}{agent.operating ? ` of ${agent.max}` : ""}</small>
+              <button type="button" className="nexo-qpill" onClick={() => { agent.halt(); convo.stop(); }}>Stop</button>
+            </div>
+            <ol>
+              {liveSteps.slice(-4).map((st, i) => (
+                <li key={i} className={`st-${st.state}`}>{st.label}</li>
+              ))}
+            </ol>
+          </div>
+        )}
+
+        {!drawerOpen && !liveVisible && (say || lastReply?.streaming) && (
+          <div className="nexo-say" role="status" onClick={() => { if (say?.kind === "Report") setDrawerOpen(true); }}>
             <span className="nexo-say-k">{lastReply?.streaming ? `${ai()} thinking…` : say?.kind ?? ai()}</span>
             <button type="button" className="nexo-say-close" aria-label="Dismiss speech" onClick={() => setSay(null)}>×</button>
             <div>{lastReply?.streaming ? (lastReply.text || "Thinking…") : say?.text}</div>
@@ -740,6 +794,24 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
               )}
             </ul>
             <div className="nexo-drawer-foot">
+              {report && (
+                <div className="nexo-report" role="region" aria-label="Task report">
+                  <div className="nexo-report-h">
+                    <b>Report</b>
+                    <small>{reportHeadline(report)}</small>
+                    <button type="button" className="mascot-icon-btn" aria-label="Close report" onClick={() => setReport(null)}>
+                      <Icon name="x" size={11} />
+                    </button>
+                  </div>
+                  <p className="nexo-report-goal">“{report.goal}”</p>
+                  <ol>
+                    {report.steps.map((st, i) => (
+                      <li key={i} className={`st-${st.state}`} title={st.detail}>{st.label}</li>
+                    ))}
+                  </ol>
+                  {report.outcome && <p className="nexo-report-out">{report.outcome}</p>}
+                </div>
+              )}
               {pendingRead && (
                 <div className="nexo-read-ask" role="group" aria-label="Read the app you're working in?">
                   <small>Read the app you're working in to answer this?</small>
@@ -769,10 +841,10 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
                   className={`nexo-qpill ${agent.watch ? "on" : ""}`}
                   role="switch"
                   aria-checked={agent.watch}
-                  title="Let Nexo click, type and open apps step by step while you watch"
-                  onClick={() => agent.setWatch(!agent.watch)}
+                  title="Agent mode: Nexo opens apps and settings, clicks and types for you step by step while you watch, then reports what it did"
+                  onClick={() => { const v = !agent.watch; agent.setWatch(v); if (standalone) setAgentMode(v); }}
                 >
-                  Watch mode {agent.watch ? "on" : "off"}
+                  Agent mode {agent.watch ? "on" : "off"}
                 </button>
                 <button type="button" className="nexo-qpill" disabled={prefs.screenAccess === "off"} onClick={() => void askAboutScreen()}>
                   Screen ({prefs.screenAccess})

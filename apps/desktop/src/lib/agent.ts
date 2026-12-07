@@ -133,13 +133,16 @@ export function continuationPrompt(step: number, goal: string, manual: boolean, 
 
 /** How Nexo works when the user lets it operate apps while they watch. */
 export const OPERATE_GUIDE = [
-  "Watch mode is on: the user lets you operate their computer while they watch.",
-  "Work one step at a time. Look first (TOOL: screen ui, or TOOL: see screen when you need the picture),",
+  "Agent mode is on: the user lets you operate their computer while they watch, like a live assistant.",
+  "If the request is only a question, just answer it (no ACTION). If it is a task, do it yourself:",
+  "work one step at a time. Look first (TOOL: screen ui, or TOOL: see screen when you need the picture),",
   "then do exactly ONE action and nothing else: ACTION: open app <name> | ACTION: open url <https://…> |",
+  "ACTION: open settings <pane, e.g. displays, sound, bluetooth, wi-fi, keyboard, notifications, privacy> |",
   "ACTION: click <exact visible label> | ACTION: type <text> | ACTION: press <keys, e.g. cmd+l> | ACTION: wait <ms>.",
+  "For simple switches prefer TOOL: setting <dark_mode|volume|brightness|wifi|lock> | <value>.",
   "After each action you are shown the app again. Use labels exactly as they appear on screen.",
   "Stop and ask the user before anything that sends, buys, deletes, signs in or needs a password;",
-  "when the task is done, say so briefly without an ACTION line.",
+  "when the task is done, finish with a one-line summary of what you changed, without an ACTION line.",
 ].join(" ");
 
 /** One line describing what an action did, for the next step. */

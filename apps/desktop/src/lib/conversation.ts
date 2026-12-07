@@ -64,7 +64,7 @@ export interface Turn {
   action?: TurnAction;
 }
 
-export type StepKind = "app" | "url" | "file" | "folder" | "type" | "press" | "click" | "wait";
+export type StepKind = "app" | "url" | "file" | "folder" | "settings" | "type" | "press" | "click" | "wait";
 
 export interface WorkflowStepItem {
   kind: StepKind;
@@ -197,7 +197,7 @@ export function splitReply(
       return;
     }
     const m =
-      /^ACTION:\s*open\s+(app|url|file|folder)\s+(.+)$/i.exec(l) ??
+      /^ACTION:\s*open\s+(app|url|file|folder|settings)\s+(.+)$/i.exec(l) ??
       /^ACTION:\s*(type|press|click|wait)\s+(.+)$/i.exec(l);
     if (m) {
       if (steps.length < 8) {
