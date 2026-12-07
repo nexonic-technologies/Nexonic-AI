@@ -520,20 +520,17 @@ mod tests {
 
     #[test]
     fn run_recorded_handles_paths_containing_to() {
-        let home = temp_home();
-        std::fs::create_dir_all(home.join("Documents/to review")).unwrap();
+        let home = temp_home().canonicalize().unwrap();
+        let review = home.join("Documents").join("to review");
+        std::fs::create_dir_all(&review).unwrap();
+        let src = home.join("Documents").join("note to self.md");
+        let dst = review.join("note to self.md");
         let out = run_recorded(
             &parse("write_file | ~/Documents/note to self.md | hello").unwrap(),
             &home,
         )
         .unwrap();
-        assert_eq!(
-            out.inverse,
-            Some(format!(
-                "trash | {}",
-                home.join("Documents/note to self.md").display()
-            ))
-        );
+        assert_eq!(out.inverse, Some(format!("trash | {}", src.display())));
         let moved = run_recorded(
             &parse("move | ~/Documents/note to self.md | ~/Documents/to review/note to self.md")
                 .unwrap(),
@@ -542,12 +539,10 @@ mod tests {
         .unwrap();
         assert_eq!(
             moved.inverse,
-            Some(format!(
-                "move | {} | {}",
-                home.join("Documents/to review/note to self.md").display(),
-                home.join("Documents/note to self.md").display()
-            ))
+            Some(format!("move | {} | {}", dst.display(), src.display()))
         );
+        run(&parse(moved.inverse.as_deref().unwrap()).unwrap(), &home).unwrap();
+        assert!(src.is_file() && !dst.exists());
         let _ = std::fs::remove_dir_all(&home);
     }
 
