@@ -22,6 +22,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -43,6 +44,10 @@ const CLIENT_SLOT: &str = "remote-client";
 const PAIR_WINDOW: Duration = Duration::from_secs(120);
 const PBKDF2_ROUNDS: u32 = 100_000;
 const MAX_BODY: usize = 64 * 1024;
+const MAX_HEADER_LINE: usize = 8 * 1024;
+const MAX_HEADERS: usize = 64;
+const MAX_CONNS: usize = 32;
+const MAX_SEEN_NONCES: usize = 4096;
 const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 // ---------- crypto ----------
@@ -180,19 +185,24 @@ struct Pairing {
 static PAIRING: Mutex<Option<Pairing>> = Mutex::new(None);
 static TASKS: Mutex<Option<HashMap<String, RemoteTask>>> = Mutex::new(None);
 static RUNNING: Mutex<bool> = Mutex::new(false);
+static ENABLED: AtomicBool = AtomicBool::new(false);
+static ACTIVE_CONNS: AtomicUsize = AtomicUsize::new(0);
 static NOTE: Mutex<String> = Mutex::new(String::new());
 /// Nonces of recent tasks, so a recorded task can't be sent again.
 static SEEN: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
 
 /// A task is fresh: sent within 2 minutes and not seen before.
 pub fn fresh_task(nonce: &str, ts: u64, now: u64) -> bool {
-    if ts + 120 < now || ts > now + 120 {
+    if now.abs_diff(ts) > 120 {
         return false;
     }
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    seen.retain(|(_, at)| *at + 300 > now);
+    seen.retain(|(_, at)| now.saturating_sub(*at) < 300);
     if seen.iter().any(|(n, _)| n == nonce) {
         return false;
+    }
+    if seen.len() >= MAX_SEEN_NONCES {
+        seen.remove(0);
     }
     seen.push((nonce.to_string(), now));
     true
@@ -254,18 +264,33 @@ fn reply(stream: &mut TcpStream, status: u16, body: &Value) {
     );
 }
 
+fn read_bounded_line(r: &mut impl BufRead, max: usize) -> Result<String, String> {
+    let mut line = String::new();
+    let n = r
+        .take((max + 1) as u64)
+        .read_line(&mut line)
+        .map_err(|e| e.to_string())?;
+    if n > max || line.len() > max {
+        return Err("header too large".into());
+    }
+    Ok(line)
+}
+
 /// Reads one HTTP request: (method, path, body).
 fn read_request(stream: &TcpStream) -> Result<(String, String, Vec<u8>), String> {
     let mut r = BufReader::new(stream);
-    let mut line = String::new();
-    r.read_line(&mut line).map_err(|e| e.to_string())?;
+    let line = read_bounded_line(&mut r, MAX_HEADER_LINE)?;
     let mut parts = line.split_whitespace();
     let method = parts.next().unwrap_or("").to_string();
     let path = parts.next().unwrap_or("").to_string();
     let mut len = 0usize;
+    let mut count = 0usize;
     loop {
-        let mut h = String::new();
-        r.read_line(&mut h).map_err(|e| e.to_string())?;
+        count += 1;
+        if count > MAX_HEADERS {
+            return Err("too many headers".into());
+        }
+        let h = read_bounded_line(&mut r, MAX_HEADER_LINE)?;
         let h = h.trim_end();
         if h.is_empty() {
             break;
@@ -430,8 +455,7 @@ fn handle(app: &AppHandle, mut stream: TcpStream) {
                     .unwrap_or_else(|e| e.into_inner())
                     .get_or_insert_with(HashMap::new)
                     .insert(id.clone(), task);
-                let target = crate::mascot::show_for_wake(app);
-                let _ = app.emit_to(target, "remote-task", json!({"id": id, "text": text}));
+                crate::mascot::emit_to_orb(app, "remote-task", json!({"id": id, "text": text}));
                 json!({"id": id})
             } else {
                 let id = msg.get("id").and_then(Value::as_str).unwrap_or("");
@@ -454,9 +478,27 @@ fn handle(app: &AppHandle, mut stream: TcpStream) {
     }
 }
 
+struct ConnGuard;
+impl Drop for ConnGuard {
+    fn drop(&mut self) {
+        ACTIVE_CONNS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn try_acquire_conn() -> Option<ConnGuard> {
+    ACTIVE_CONNS
+        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            (n < MAX_CONNS).then_some(n + 1)
+        })
+        .ok()
+        .map(|_| ConnGuard)
+}
+
 /// Starts the server once, if turned on (at launch and when switched on).
 pub fn ensure_running(app: &AppHandle) {
-    if !prefs(&app.state::<AppState>()).enabled {
+    let on = prefs(&app.state::<AppState>()).enabled;
+    ENABLED.store(on, Ordering::Release);
+    if !on {
         return;
     }
     {
@@ -480,14 +522,21 @@ pub fn ensure_running(app: &AppHandle) {
         *NOTE.lock().unwrap_or_else(|e| e.into_inner()) = String::new();
         let _ = listener.set_nonblocking(true);
         loop {
-            if !prefs(&app.state::<AppState>()).enabled {
+            if !ENABLED.load(Ordering::Acquire) {
                 break;
             }
             match listener.accept() {
-                Ok((s, _)) => {
+                Ok((mut s, _)) => {
+                    let Some(_guard) = try_acquire_conn() else {
+                        reply(&mut s, 503, &json!({"error": "busy"}));
+                        continue;
+                    };
                     let _ = s.set_nonblocking(false);
                     let app2 = app.clone();
-                    std::thread::spawn(move || handle(&app2, s));
+                    std::thread::spawn(move || {
+                        let _conn = _guard;
+                        handle(&app2, s);
+                    });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                     std::thread::sleep(Duration::from_millis(200))
@@ -535,6 +584,7 @@ pub fn remote_set(
         let mut m = state.memory.lock().map_err(|e| e.to_string())?;
         crate::learn::store_kv(&mut m, PREFS_KEY, &RemotePrefs { enabled })?;
     }
+    ENABLED.store(enabled, Ordering::Release);
     if enabled {
         ensure_running(&app);
         std::thread::sleep(Duration::from_millis(250));
@@ -783,6 +833,10 @@ mod tests {
         assert!(!fresh_task("n-a", 1_000, 1_011), "replayed");
         assert!(!fresh_task("n-b", 1_000, 1_200), "too old");
         assert!(!fresh_task("n-c", 2_000, 1_000), "from the future");
+        assert!(
+            !fresh_task("n-overflow", u64::MAX, 1_000),
+            "extreme timestamp"
+        );
     }
 
     #[test]

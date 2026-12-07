@@ -164,13 +164,22 @@ pub fn valid_name(n: &str) -> bool {
             .any(|c| matches!(c, '/' | '\\' | ':' | '\0') || c.is_control())
 }
 
-/// Runs a parsed operation and describes what happened.
-pub fn run(op: &FileOp, home: &Path) -> Result<String, String> {
+/// Summary + structured undo inverse resolved from actual canonicalized paths.
+pub struct FileOutcome {
+    pub summary: String,
+    pub inverse: Option<String>,
+}
+
+/// Runs a parsed operation and returns both the summary and exact undo inverse.
+pub fn run_recorded(op: &FileOp, home: &Path) -> Result<FileOutcome, String> {
     match op {
         FileOp::CreateFolder(p) => {
             let dir = fresh(p, home)?;
             std::fs::create_dir(&dir).map_err(|e| format!("Could not create the folder: {e}"))?;
-            Ok(format!("Created folder {}.", dir.display()))
+            Ok(FileOutcome {
+                summary: format!("Created folder {}.", dir.display()),
+                inverse: Some(format!("trash | {}", dir.display())),
+            })
         }
         FileOp::WriteFile(p, text) => {
             if text.len() > MAX_WRITE_BYTES {
@@ -183,11 +192,14 @@ pub fn run(op: &FileOp, home: &Path) -> Result<String, String> {
                 .open(&file)
                 .and_then(|mut f| std::io::Write::write_all(&mut f, text.as_bytes()))
                 .map_err(|e| format!("Could not write the file: {e}"))?;
-            Ok(format!(
-                "Wrote {} ({} characters).",
-                file.display(),
-                text.chars().count()
-            ))
+            Ok(FileOutcome {
+                summary: format!(
+                    "Wrote {} ({} characters).",
+                    file.display(),
+                    text.chars().count()
+                ),
+                inverse: Some(format!("trash | {}", file.display())),
+            })
         }
         FileOp::AppendFile(p, text) => {
             if text.len() > MAX_WRITE_BYTES {
@@ -207,11 +219,14 @@ pub fn run(op: &FileOp, home: &Path) -> Result<String, String> {
                 .map_err(|e| format!("Could not open the file: {e}"))?;
             std::io::Write::write_all(&mut f, format!("\n{text}").as_bytes())
                 .map_err(|e| format!("Could not add to the file: {e}"))?;
-            Ok(format!(
-                "Added {} characters to {}.",
-                text.chars().count(),
-                file.display()
-            ))
+            Ok(FileOutcome {
+                summary: format!(
+                    "Added {} characters to {}.",
+                    text.chars().count(),
+                    file.display()
+                ),
+                inverse: None,
+            })
         }
         FileOp::Move(src, dst) | FileOp::Copy(src, dst) => {
             let from = existing(src, home)?;
@@ -227,10 +242,16 @@ pub fn run(op: &FileOp, home: &Path) -> Result<String, String> {
             }
             if matches!(op, FileOp::Move(..)) {
                 std::fs::rename(&from, &to).map_err(|e| format!("Could not move it: {e}"))?;
-                Ok(format!("Moved {} to {}.", from.display(), to.display()))
+                Ok(FileOutcome {
+                    summary: format!("Moved {} to {}.", from.display(), to.display()),
+                    inverse: Some(format!("move | {} | {}", to.display(), from.display())),
+                })
             } else {
                 copy_recursive(&from, &to)?;
-                Ok(format!("Copied {} to {}.", from.display(), to.display()))
+                Ok(FileOutcome {
+                    summary: format!("Copied {} to {}.", from.display(), to.display()),
+                    inverse: Some(format!("trash | {}", to.display())),
+                })
             }
         }
         FileOp::Rename(src, name) => {
@@ -241,17 +262,31 @@ pub fn run(op: &FileOp, home: &Path) -> Result<String, String> {
             let parent = from.parent().ok_or("That item has no folder.")?;
             let to = fresh(&parent.join(name.trim()).to_string_lossy(), home)?;
             std::fs::rename(&from, &to).map_err(|e| format!("Could not rename it: {e}"))?;
-            Ok(format!("Renamed to {}.", to.display()))
+            let inverse = from
+                .file_name()
+                .map(|old| format!("rename | {} | {}", to.display(), old.to_string_lossy()));
+            Ok(FileOutcome {
+                summary: format!("Renamed to {}.", to.display()),
+                inverse,
+            })
         }
         FileOp::Trash(p) => {
             let item = existing(p, home)?;
             move_to_trash(&item, home)?;
-            Ok(format!(
-                "Moved {} to the Trash (you can restore it from there).",
-                item.display()
-            ))
+            Ok(FileOutcome {
+                summary: format!(
+                    "Moved {} to the Trash (you can restore it from there).",
+                    item.display()
+                ),
+                inverse: None,
+            })
         }
     }
+}
+
+/// Runs a parsed operation and describes what happened.
+pub fn run(op: &FileOp, home: &Path) -> Result<String, String> {
+    run_recorded(op, home).map(|o| o.summary)
 }
 
 fn copy_recursive(from: &Path, to: &Path) -> Result<(), String> {
@@ -480,6 +515,39 @@ mod tests {
         assert!(say("rename | ~/Documents | ../Escaped").is_err());
         assert!(say("create_folder | ~/Documents/.hidden").is_err());
         assert!(say("append_file | ~/Documents | x").is_err());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn run_recorded_handles_paths_containing_to() {
+        let home = temp_home();
+        std::fs::create_dir_all(home.join("Documents/to review")).unwrap();
+        let out = run_recorded(
+            &parse("write_file | ~/Documents/note to self.md | hello").unwrap(),
+            &home,
+        )
+        .unwrap();
+        assert_eq!(
+            out.inverse,
+            Some(format!(
+                "trash | {}",
+                home.join("Documents/note to self.md").display()
+            ))
+        );
+        let moved = run_recorded(
+            &parse("move | ~/Documents/note to self.md | ~/Documents/to review/note to self.md")
+                .unwrap(),
+            &home,
+        )
+        .unwrap();
+        assert_eq!(
+            moved.inverse,
+            Some(format!(
+                "move | {} | {}",
+                home.join("Documents/to review/note to self.md").display(),
+                home.join("Documents/note to self.md").display()
+            ))
+        );
         let _ = std::fs::remove_dir_all(&home);
     }
 

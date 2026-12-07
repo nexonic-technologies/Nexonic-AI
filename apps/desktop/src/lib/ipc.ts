@@ -1172,6 +1172,8 @@ export const ipc = {
   mascotHide: () => call<void>("mascot_hide"),
   /** Grow the floating orb window for the chat, or shrink it back to just the orb. */
   mascotSetExpanded: (expanded: boolean) => call<void>("mascot_set_expanded", { expanded }),
+  /** Signal from the standalone floating orb that its wake/briefing/remote listeners are mounted. */
+  mascotReady: () => call<void>("mascot_ready"),
   wakeStatus: () => call<WakeStatus>("wake_status"),
   briefingGet: () => call<BriefingPrefs>("briefing_get"),
   knowledgeGet: () => call<KnowledgePrefs>("knowledge_get"),

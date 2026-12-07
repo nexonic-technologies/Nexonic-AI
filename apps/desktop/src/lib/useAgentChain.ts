@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { Turn, TurnAction, TurnTool } from "./conversation";
 import {
   AGENT_MAX_STEPS,
@@ -148,5 +148,8 @@ export function useAgentChain(send: Sender) {
     setOperating(false);
   }, []);
 
-  return { ask, continueWith, continueAfterAction, halt, finish, note, step, watch, setWatch, operating, max: chain.current.max };
+  return useMemo(
+    () => ({ ask, continueWith, continueAfterAction, halt, finish, note, step, watch, setWatch, operating, max: chain.current.max }),
+    [ask, continueWith, continueAfterAction, halt, finish, note, step, watch, setWatch, operating],
+  );
 }

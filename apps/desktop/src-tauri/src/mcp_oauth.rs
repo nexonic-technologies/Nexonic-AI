@@ -9,7 +9,7 @@
 //! loopback redirect on 127.0.0.1. Tokens are kept in the OS keychain and
 //! refreshed automatically; signing out deletes them.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
@@ -91,11 +91,49 @@ pub fn challenge(verifier: &str) -> String {
 fn client() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| e.to_string())
 }
 
-fn get_json(url: &str) -> Option<Value> {
+fn is_loopback_url(u: &reqwest::Url) -> bool {
+    matches!(
+        u.host_str(),
+        Some("127.0.0.1" | "localhost" | "::1" | "[::1]")
+    ) && matches!(u.scheme(), "http" | "https")
+}
+
+fn server_allows_loopback(raw: &str) -> bool {
+    reqwest::Url::parse(raw.trim())
+        .ok()
+        .is_some_and(|u| is_loopback_url(&u))
+}
+
+fn validate_oauth_url(raw: &str, allow_loopback: bool) -> Result<(), String> {
+    let u = reqwest::Url::parse(raw.trim())
+        .map_err(|_| "The sign-in server address is not valid.".to_string())?;
+    if !u.username().is_empty() || u.password().is_some() {
+        return Err("Sign-in addresses cannot include credentials.".into());
+    }
+    if is_loopback_url(&u) {
+        return if allow_loopback {
+            Ok(())
+        } else {
+            Err("Remote sign-in servers cannot point to this computer.".into())
+        };
+    }
+    if u.scheme() != "https" {
+        return Err("The sign-in server must use https.".into());
+    }
+    let host = u.host_str().unwrap_or("");
+    if !crate::context::is_public_host(host) {
+        return Err("Private or internal network addresses cannot be used for sign-in.".into());
+    }
+    crate::context::resolve_public_host(&u)
+}
+
+fn get_json(url: &str, allow_loopback: bool) -> Option<Value> {
+    validate_oauth_url(url, allow_loopback).ok()?;
     let r = client()
         .ok()?
         .get(url)
@@ -136,6 +174,8 @@ pub fn well_known(base: &str, name: &str) -> Vec<String> {
 
 /// Finds the authorization server for an MCP server address.
 pub fn discover(server_url: &str) -> Result<(AuthServer, String), String> {
+    let allow_loopback = server_allows_loopback(server_url);
+    validate_oauth_url(server_url, allow_loopback)?;
     // 1. Ask the server: an unauthenticated request should answer 401 with a hint.
     let hint = client()
         .ok()
@@ -152,7 +192,7 @@ pub fn discover(server_url: &str) -> Result<(AuthServer, String), String> {
     // 2. Protected Resource Metadata (RFC 9728).
     let mut prm_urls: Vec<String> = hint.into_iter().collect();
     prm_urls.extend(well_known(server_url, "oauth-protected-resource"));
-    let prm = prm_urls.iter().find_map(|u| get_json(u));
+    let prm = prm_urls.iter().find_map(|u| get_json(u, allow_loopback));
     let resource = prm
         .as_ref()
         .and_then(|p| p.get("resource").and_then(Value::as_str))
@@ -167,6 +207,7 @@ pub fn discover(server_url: &str) -> Result<(AuthServer, String), String> {
                 .map(|u| u.origin().ascii_serialization())
                 .unwrap_or_default()
         });
+    validate_oauth_url(&issuer, allow_loopback)?;
     let scopes: Vec<String> = prm
         .as_ref()
         .and_then(|p| p.get("scopes_supported").and_then(Value::as_array))
@@ -184,7 +225,7 @@ pub fn discover(server_url: &str) -> Result<(AuthServer, String), String> {
         "{}/.well-known/openid-configuration",
         issuer.trim_end_matches('/')
     ));
-    let meta = as_urls.iter().find_map(|u| get_json(u));
+    let meta = as_urls.iter().find_map(|u| get_json(u, allow_loopback));
     let s = |k: &str| {
         meta.as_ref()
             .and_then(|m| m.get(k).and_then(Value::as_str))
@@ -199,19 +240,21 @@ pub fn discover(server_url: &str) -> Result<(AuthServer, String), String> {
             .or_else(|| meta.is_none().then(|| format!("{base}/register"))),
         scopes,
     };
-    for e in [&auth.authorization_endpoint, &auth.token_endpoint] {
-        if !e.starts_with("https://")
-            && !e.starts_with("http://127.0.0.1")
-            && !e.starts_with("http://localhost")
-        {
-            return Err("The sign-in server must use https.".into());
-        }
+    validate_oauth_url(&auth.authorization_endpoint, allow_loopback)?;
+    validate_oauth_url(&auth.token_endpoint, allow_loopback)?;
+    if let Some(reg) = &auth.registration_endpoint {
+        validate_oauth_url(reg, allow_loopback)?;
     }
     Ok((auth, resource))
 }
 
 /// Dynamic Client Registration (RFC 7591) as a public client.
-fn register(endpoint: &str, redirect: &str) -> Result<(String, Option<String>), String> {
+fn register(
+    endpoint: &str,
+    redirect: &str,
+    allow_loopback: bool,
+) -> Result<(String, Option<String>), String> {
+    validate_oauth_url(endpoint, allow_loopback)?;
     let body = serde_json::json!({
         "client_name": "Nexonic AI",
         "redirect_uris": [redirect],
@@ -273,7 +316,12 @@ fn respond(stream: &mut std::net::TcpStream, ok: bool) {
     );
 }
 
-fn token_request(endpoint: &str, form: &[(&str, &str)]) -> Result<Value, String> {
+fn token_request(
+    endpoint: &str,
+    form: &[(&str, &str)],
+    allow_loopback: bool,
+) -> Result<Value, String> {
+    validate_oauth_url(endpoint, allow_loopback)?;
     let body: String = form
         .iter()
         .map(|(k, v)| format!("{}={}", enc(k), enc(v)))
@@ -349,6 +397,7 @@ pub fn authorize(
     own_client: Option<(String, Option<String>)>,
     open: impl Fn(&str) -> Result<(), String>,
 ) -> Result<TokenSet, String> {
+    let allow_loopback = server_allows_loopback(server_url);
     let (auth, resource) = discover(server_url)?;
     let listener = TcpListener::bind("127.0.0.1:0")
         .map_err(|e| format!("Could not open the sign-in return address: {e}"))?;
@@ -358,7 +407,7 @@ pub fn authorize(
         match own_client {
             Some(c) => c,
             None => match &auth.registration_endpoint {
-                Some(r) => register(r, &redirect)?,
+                Some(r) => register(r, &redirect, allow_loopback)?,
                 None => return Err(
                     "This server needs your own client ID (from the service's developer console)."
                         .into(),
@@ -394,7 +443,7 @@ pub fn authorize(
                 let _ = stream.set_nonblocking(false);
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
                 let mut line = String::new();
-                let _ = BufReader::new(&stream).read_line(&mut line);
+                let _ = BufReader::new((&stream).take(8192)).read_line(&mut line);
                 match parse_callback(&line) {
                     Some((Some(code), Some(st), None)) if st == state => {
                         respond(&mut stream, true);
@@ -431,7 +480,7 @@ pub fn authorize(
     if let Some(sec) = client_secret.as_deref() {
         form.push(("client_secret", sec));
     }
-    let v = token_request(&auth.token_endpoint, &form)?;
+    let v = token_request(&auth.token_endpoint, &form, allow_loopback)?;
     let base = TokenSet {
         access_token: String::new(),
         refresh_token: None,
@@ -484,8 +533,12 @@ pub fn access_token(id: &str, force_refresh: bool) -> Result<String, String> {
     if let Some(sec) = t.client_secret.as_deref() {
         form.push(("client_secret", sec));
     }
-    let v = token_request(&t.token_endpoint, &form)
-        .map_err(|_| "The sign-in expired. Press Sign in again.".to_string())?;
+    let v = token_request(
+        &t.token_endpoint,
+        &form,
+        server_allows_loopback(&t.resource),
+    )
+    .map_err(|_| "The sign-in expired. Press Sign in again.".to_string())?;
     let next = tokens_from(&v, &t);
     save(id, &next)?;
     Ok(next.access_token)
@@ -633,5 +686,16 @@ s.serve_forever()
     #[test]
     fn form_encodes() {
         assert_eq!(enc("a b/c"), "a%20b%2Fc");
+    }
+
+    #[test]
+    fn rejects_ssrf_and_non_https_endpoints() {
+        assert!(validate_oauth_url("https://auth.example.com/token", false).is_ok());
+        assert!(validate_oauth_url("http://127.0.0.1:8080/token", false).is_err());
+        assert!(validate_oauth_url("http://localhost:8080/token", false).is_err());
+        assert!(validate_oauth_url("http://127.0.0.1:8080/token", true).is_ok());
+        assert!(validate_oauth_url("https://169.254.169.254/latest", false).is_err());
+        assert!(validate_oauth_url("https://10.0.0.1/token", false).is_err());
+        assert!(validate_oauth_url("http://auth.example.com/token", false).is_err());
     }
 }

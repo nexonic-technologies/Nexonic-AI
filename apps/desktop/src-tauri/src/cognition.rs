@@ -124,13 +124,8 @@ fn experience_text(faculty: &str, label: &str) -> String {
     format!("{verb}: {label}")
 }
 
-fn load_counts(state: &AppState) -> [u64; 6] {
-    state
-        .memory
-        .lock()
-        .ok()
-        .and_then(|m| m.get_value(COUNTS_KEY).ok().flatten())
-        .and_then(|s| serde_json::from_str::<Vec<u64>>(&s).ok())
+fn parse_counts(raw: Option<String>) -> [u64; 6] {
+    raw.and_then(|s| serde_json::from_str::<Vec<u64>>(&s).ok())
         .map(|v| {
             let mut out = [0u64; 6];
             for (i, n) in v.into_iter().take(6).enumerate() {
@@ -139,6 +134,16 @@ fn load_counts(state: &AppState) -> [u64; 6] {
             out
         })
         .unwrap_or_default()
+}
+
+fn load_counts(state: &AppState) -> [u64; 6] {
+    parse_counts(
+        state
+            .memory
+            .lock()
+            .ok()
+            .and_then(|m| m.get_value(COUNTS_KEY).ok().flatten()),
+    )
 }
 
 /// Record one pulse of real work (never fails the work it describes).
@@ -160,13 +165,9 @@ pub fn pulse_with(app: &AppHandle, faculty: &str, label: &str, keep: bool) {
             .map(|r| !recently_journaled(&r, faculty, &label, now))
             .unwrap_or(false);
     let mut stored = false;
-    let mut counts = load_counts(&state);
-    counts[i] = counts[i].saturating_add(1);
     if let Ok(mut m) = state.memory.lock() {
-        let _ = m.put(
-            COUNTS_KEY,
-            &serde_json::to_string(&counts.to_vec()).unwrap_or_default(),
-        );
+        let mut counts = parse_counts(m.get_value(COUNTS_KEY).ok().flatten());
+        counts[i] = counts[i].saturating_add(1);
         if journal && crate::recall::consent(&m) {
             stored = m
                 .remember(NewMemory {
@@ -178,7 +179,14 @@ pub fn pulse_with(app: &AppHandle, faculty: &str, label: &str, keep: bool) {
                     never_share_with: Default::default(),
                 })
                 .is_ok();
+            if stored {
+                counts[4] = counts[4].saturating_add(1);
+            }
         }
+        let _ = m.put(
+            COUNTS_KEY,
+            &serde_json::to_string(&counts.to_vec()).unwrap_or_default(),
+        );
     }
     let p = Pulse {
         faculty: faculty.to_string(),
@@ -199,13 +207,6 @@ pub fn pulse_with(app: &AppHandle, faculty: &str, label: &str, keep: bool) {
             at: now,
             stored: true,
         };
-        counts[4] = counts[4].saturating_add(1);
-        if let Ok(mut mem) = state.memory.lock() {
-            let _ = mem.put(
-                COUNTS_KEY,
-                &serde_json::to_string(&counts.to_vec()).unwrap_or_default(),
-            );
-        }
         if let Ok(mut r) = RECENT.lock() {
             r.push_front(m.clone());
             r.truncate(RECENT_MAX);

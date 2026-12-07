@@ -288,9 +288,8 @@ fn run_loop(app: AppHandle, wake: WakeState) {
             if let Ok(mut g) = wake.inner.lock() {
                 g.hold_until = Some(Instant::now() + Duration::from_secs(25));
             }
-            let target = crate::mascot::show_for_wake(&app);
             crate::cognition::pulse_later(&app, "Perception", "Heard “Hey Nexo”".into(), false);
-            let _ = app.emit_to(target, "nexo-wake", WakeHeard { rest });
+            crate::mascot::emit_to_orb(&app, "nexo-wake", WakeHeard { rest });
         } else if errored {
             failures += 1;
             std::thread::sleep(Duration::from_secs((2 * failures).min(30) as u64));

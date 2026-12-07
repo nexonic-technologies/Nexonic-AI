@@ -286,9 +286,8 @@ fn deliver(app: &AppHandle, kind: &str, context: String) {
         "Your morning briefing is ready."
     };
     let _ = app.notification().builder().title(ai).body(body).show();
-    let target = crate::mascot::show_for_wake(app);
-    let _ = app.emit_to(
-        target,
+    crate::mascot::emit_to_orb(
+        app,
         "nexo-briefing",
         BriefingEvent {
             kind: kind.into(),
@@ -352,8 +351,7 @@ pub fn tick(app: &AppHandle) {
                 .title(format!("In {minutes} min · {at}"))
                 .body(&title)
                 .show();
-            let target = crate::mascot::show_for_wake(app);
-            let _ = app.emit_to(target, "nexo-headsup", HeadsUp { title, at, minutes });
+            crate::mascot::emit_to_orb(app, "nexo-headsup", HeadsUp { title, at, minutes });
         }
         if let (Ok(json), Ok(mut m)) = (serde_json::to_string(&sent), state.memory.lock()) {
             let _ = m.put(SENT_KEY, &json);

@@ -131,3 +131,21 @@ export function reportMemoryNote(r: TaskReport): string {
     .join("; ");
   return `[${when}] Task: "${short(r.goal, 160)}". ${reportHeadline(r)}. Steps: ${did}.${r.outcome ? ` Result: ${short(r.outcome.replace(/\s+/g, " "), 300)}` : ""}`;
 }
+
+export function formatStepList(steps: LiveStep[]): string[] {
+  return steps.map((x) => `${x.state === "done" ? "✓" : x.state === "failed" ? "✗" : x.state === "ask" ? "…" : "–"} ${x.label}`);
+}
+
+export function briefingQuery(kind: string): string {
+  return kind === "weekly"
+    ? "Give me my weekly summary in a few short spoken paragraphs: what I worked on and finished this week, meetings, anything still open, and the top three things to focus on next week."
+    : "Give me my morning briefing. Greet me, then in a few short spoken sentences: today's meetings with times, my open tasks, today's reminders, and one helpful suggestion for the day. No lists or headings.";
+}
+
+export function briefingContextLabel(kind: string): string {
+  return kind === "weekly" ? "Weekly summary" : "Morning briefing";
+}
+
+export function headsUpMessage(h: { title: string; at: string; minutes: number }): string {
+  return `Heads up: ${h.title} starts in ${h.minutes} minute${h.minutes === 1 ? "" : "s"}, at ${h.at}.`;
+}
