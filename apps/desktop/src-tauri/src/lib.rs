@@ -33,6 +33,7 @@ mod parallel;
 mod personalize;
 mod proactive;
 mod recall;
+mod remote;
 mod research;
 mod rules;
 mod sandbox;
@@ -976,6 +977,8 @@ pub fn run() {
             background::start(app.handle());
             // M98: listen for "Hey Nexo" if the user turned it on.
             wake::ensure_running(app.handle());
+            // M108: let the paired phone send tasks (only when turned on).
+            remote::ensure_running(app.handle());
             // M105: keep the private file index fresh (only when turned on).
             knowledge::start(app.handle());
             Ok(())
@@ -1082,6 +1085,16 @@ pub fn run() {
             undo::undo_list,
             undo::undo_run,
             brain::brain_set_auto_route,
+            remote::remote_status,
+            remote::remote_set,
+            remote::remote_pair_start,
+            remote::remote_forget,
+            remote::remote_report,
+            remote::remote_client_pair,
+            remote::remote_client_info,
+            remote::remote_client_forget,
+            remote::remote_client_send,
+            remote::remote_client_status,
             background::background_settings,
             background::background_set,
             triggers::triggers_state,
