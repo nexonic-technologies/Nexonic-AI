@@ -486,12 +486,15 @@ impl Drop for ConnGuard {
 }
 
 fn try_acquire_conn() -> Option<ConnGuard> {
-    ACTIVE_CONNS
-        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-            (n < MAX_CONNS).then_some(n + 1)
-        })
-        .ok()
-        .map(|_| ConnGuard)
+    let mut cur = ACTIVE_CONNS.load(Ordering::Acquire);
+    while cur < MAX_CONNS {
+        match ACTIVE_CONNS.compare_exchange_weak(cur, cur + 1, Ordering::AcqRel, Ordering::Acquire)
+        {
+            Ok(_) => return Some(ConnGuard),
+            Err(next) => cur = next,
+        }
+    }
+    None
 }
 
 /// Starts the server once, if turned on (at launch and when switched on).
