@@ -1071,6 +1071,8 @@ export const ipc = {
   mascotToggle: () => call<boolean>("mascot_toggle"),
   mascotShow: () => call<boolean>("mascot_show"),
   mascotHide: () => call<void>("mascot_hide"),
+  /** Grow the floating orb window for the chat, or shrink it back to just the orb. */
+  mascotSetExpanded: (expanded: boolean) => call<void>("mascot_set_expanded", { expanded }),
   /** M70: Event-Driven Triggers, Background Watcher & Activity View Timeline. */
   triggersState: () => call<TriggersState>("triggers_state"),
   triggersAdd: (title: string, kind: TriggerKind, target: string, actionPrompt: string) =>

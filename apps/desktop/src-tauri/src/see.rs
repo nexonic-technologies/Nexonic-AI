@@ -147,13 +147,12 @@ fn encode_base64(bytes: &[u8]) -> String {
 
 #[cfg(target_os = "windows")]
 fn capture_windows_screen_blocking() -> Result<Seen, String> {
+    // M97: read the app the user was working in (frontmost window that is not
+    // Nexonic AI or the Nexo orb), and capture only that window.
     let ps = r#"
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-Add-Type -Namespace Win32 -Name Native -MemberDefinition '
-[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);
-'
-$bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+$r = $win.Current.BoundingRectangle
+$bounds = New-Object System.Drawing.Rectangle([int]$r.X, [int]$r.Y, [int][Math]::Max(1, $r.Width), [int][Math]::Max(1, $r.Height))
 $bmp = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
@@ -161,9 +160,8 @@ $ms = New-Object System.IO.MemoryStream
 $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg)
 $bytes = $ms.ToArray()
 $b64 = [Convert]::ToBase64String($bytes)
-$sb = New-Object System.Text.StringBuilder 256
-[void][Win32.Native]::GetWindowText([Win32.Native]::GetForegroundWindow(), $sb, 256)
-$title = $sb.ToString()
+$title = [string]$win.Current.Name
+$proc = try { (Get-Process -Id $win.Current.ProcessId).ProcessName } catch { "Windows" }
 $text = ""
 try {
   Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -186,13 +184,15 @@ try {
   }
 } catch {}
 $lines = if ([string]::IsNullOrEmpty($text)) { 0 } else { ($text -split "`n").Count }
-$obj = @{ type = "seen"; app = "Windows"; title = $title; text = $text; lines = $lines; truncated = $false; preview = "data:image/jpeg;base64,$b64" }
+$obj = @{ type = "seen"; app = $proc; title = $title; text = $text; lines = $lines; truncated = $false; preview = "data:image/jpeg;base64,$b64" }
 $obj | ConvertTo-Json -Compress
 "#;
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let full = format!("{}{ps}", crate::computer::WIN_TARGET_PRELUDE);
     let out = Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", ps])
+        .args(["-NoProfile", "-NonInteractive", "-Command", &full])
+        .env("NEXO_PID", std::process::id().to_string())
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|e| format!("Windows screen OCR helper failed: {e}"))?;

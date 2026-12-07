@@ -10,6 +10,7 @@ import { ToolBatch } from "./ToolChip";
 import { useAgentChain } from "../lib/useAgentChain";
 import { NexoOrb3D } from "./NexoOrb3D";
 import { useGrowth } from "../lib/growth";
+import { asTurnContext, readActiveWork, refersToWork, workMemoryNote, type WorkContext } from "../lib/workContext";
 import { ai } from "../lib/assistant";
 import { useConversation, type TurnAction, type TurnTool } from "../lib/conversation";
 import { inDesktop, ipc, type BrainStatus, type MascotPrefs, type PermissionsView } from "../lib/ipc";
@@ -139,6 +140,13 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
   }, [agent, lastMascotTurn]);
   // Real growth (memories, learning, skills, completed tasks) colours the orb; refresh after each reply.
   const growth = useGrowth(convo.turns.length);
+  // M97: questions about "this" page/document/app read the app you're in (per Screen access).
+  const [pendingRead, setPendingRead] = useState<string | null>(null);
+  const [memoryOn, setMemoryOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!inDesktop()) return;
+    void ipc.memoryConsent().then((on) => setMemoryOn(!!on)).catch(() => undefined);
+  }, []);
 
   const settleAction = useCallback((id: number, a: TurnAction) => {
     convo.settle(id, a);
@@ -537,8 +545,38 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     }
     setDraft("");
     setDrawerOpen(true);
+    // The floating orb answers about the app you're working in: a browser page, a
+    // document, code, an email… Only questions that point at it read the screen.
+    if (standalone && inDesktop() && prefs.screenAccess !== "off" && !perms?.stopped && refersToWork(q)) {
+      if (prefs.screenAccess === "ask") {
+        setPendingRead(q);
+        return;
+      }
+      await askWithWork(q);
+      return;
+    }
     await agent.ask(q);
   };
+
+  /** Reads the app you were working in, asks with it attached, and (if memory is on) keeps a dated note. */
+  const askWithWork = async (q: string) => {
+    setPendingRead(null);
+    const work: WorkContext | null = await readActiveWork();
+    if (!work) {
+      setSay({ kind: "Screen", text: "I couldn't read the app you're in. Check Screen permission in Awareness, then ask again." });
+      await agent.ask(q);
+      return;
+    }
+    await agent.ask(q, asTurnContext(work));
+    if (memoryOn) void ipc.rememberNote(workMemoryNote(work, q), "nexo", "episodic").catch(() => undefined);
+  };
+
+  // The desktop orb window is only as big as the orb; it grows for the chat, a speech bubble or the menu.
+  const expanded = drawerOpen || !!ctxMenu || !!say;
+  useEffect(() => {
+    if (!standalone || !inDesktop()) return;
+    void ipc.mascotSetExpanded(expanded).catch(() => undefined);
+  }, [standalone, expanded]);
 
   const askAboutScreen = async () => {
     setCtxMenu(null);
@@ -566,11 +604,13 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
       return;
     }
     setDrawerOpen(true);
-    await agent.ask("Explain what is on my active screen and suggest the best next step.", {
+    const q = "Explain what is on my active screen and suggest the best next step.";
+    await agent.ask(q, {
       label: seen.app || "Active window",
       text: seen.text,
       image: seen.preview ?? undefined,
     });
+    if (memoryOn) void ipc.rememberNote(workMemoryNote({ app: seen.app || "Active window", title: seen.title, text: seen.text }, q), "nexo", "episodic").catch(() => undefined);
   };
 
   const toggleSound = () => {
@@ -590,28 +630,12 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
 
   const shellClass = standalone ? `mascot-shell mascot-shell--${prefs.side}` : "mascot-float";
   const style = standalone ? undefined : { left: `${pos.x}px`, top: `${pos.y}px` };
-  const visorBusy = face === "thinking" || face === "speaking" || face === "listening";
   const lastReply = [...convo.turns].reverse().find((t) => t.who !== "You" && (t.text || t.error));
 
   return (
     <>
       <aside className={shellClass} style={style} aria-label={`${ai()} 3D Desktop Mascot`}>
-        {standalone && (
-          <div className="mascot-topbar" data-tauri-drag-region>
-            <span className="mascot-status-pill" data-tauri-drag-region>
-              <span className={`mascot-status-dot ${visorBusy ? "busy" : prefs.cameraGaze ? "gaze" : ""}`} />
-              {ai()} · {prefs.cameraGaze ? "Camera gaze" : "3D Companion"}
-            </span>
-            <span className="mascot-win-btns">
-              <button type="button" className="mascot-icon-btn" title="Open Nexonic AI" aria-label="Open Nexonic AI" onClick={() => void ipc.ambientOpenMain()}>
-                <Icon name="external" size={13} />
-              </button>
-              <button type="button" className="mascot-icon-btn" title="Hide mascot" aria-label="Hide mascot" onClick={() => void ipc.mascotHide()}>
-                <Icon name="x" size={13} />
-              </button>
-            </span>
-          </div>
-        )}
+        {/* The desktop orb is just the orb: Open/Hide live in the right-click menu. */}
 
         {!drawerOpen && (say || lastReply?.streaming) && (
           <div className="nexo-say" role="status">
@@ -680,6 +704,23 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
               )}
             </ul>
             <div className="nexo-drawer-foot">
+              {pendingRead && (
+                <div className="nexo-read-ask" role="group" aria-label="Read the app you're working in?">
+                  <small>Read the app you're working in to answer this?</small>
+                  <span>
+                    <button type="button" className="nexo-qpill on" onClick={() => void askWithWork(pendingRead)}>Read and answer</button>
+                    <button type="button" className="nexo-qpill" onClick={() => { const q = pendingRead; setPendingRead(null); void agent.ask(q); }}>Answer without</button>
+                  </span>
+                </div>
+              )}
+              {memoryOn === false && (
+                <div className="nexo-read-ask" role="group" aria-label="Memory">
+                  <small>{ai()} forgets our chats and what you worked on. Keep them (encrypted, on this device) so you can ask about them any time?</small>
+                  <span>
+                    <button type="button" className="nexo-qpill on" onClick={() => void ipc.memorySetConsent(true).then((on) => setMemoryOn(!!on)).catch(() => undefined)}>Remember everything</button>
+                  </span>
+                </div>
+              )}
               {agent.operating && (
                 <div className="nexo-watch-banner" role="status">
                   <small>Operating · step {agent.step} of {agent.max}</small>
@@ -843,6 +884,11 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
           {!standalone && onNavigate && (
             <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => { setCtxMenu(null); onNavigate("privacy"); }}>
               <span>Mascot access settings</span><small>Privacy</small>
+            </button>
+          )}
+          {standalone && (
+            <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => { setCtxMenu(null); void ipc.ambientOpenMain(); }}>
+              <span>Open Nexonic AI</span><small>App</small>
             </button>
           )}
           <button

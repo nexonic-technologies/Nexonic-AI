@@ -927,6 +927,11 @@ pub fn run() {
                         mascot::on_main_backgrounded(w.app_handle(), true);
                     }
                 }
+                // M97: as soon as you switch to another app (or minimise), Nexo's orb
+                // stays on screen so you can ask about what you're working on.
+                tauri::WindowEvent::Focused(false) => {
+                    mascot::on_main_backgrounded(w.app_handle(), true);
+                }
                 tauri::WindowEvent::Focused(true) => {
                     if !w.is_minimized().unwrap_or(false) && w.is_visible().unwrap_or(true) {
                         mascot::on_main_backgrounded(w.app_handle(), false);
@@ -1041,6 +1046,7 @@ pub fn run() {
             mascot::mascot_toggle,
             mascot::mascot_show,
             mascot::mascot_hide,
+            mascot::mascot_set_expanded,
             background::background_settings,
             background::background_set,
             triggers::triggers_state,
