@@ -33,7 +33,9 @@ export type ToolKind =
   | "search_files"
   | "browser"
   | "document"
-  | "sheet";
+  | "sheet"
+  | "research"
+  | "undo";
 
 export interface TurnTool {
   kind: ToolKind;
@@ -163,6 +165,10 @@ export function splitReply(
     const tl =
       /^TOOL:\s*mcp\s+(.+)$/i.exec(l)
         ? { kind: "mcp" as const, target: l.replace(/^TOOL:\s*mcp\s+/i, "") }
+        : /^TOOL:\s*research\s+(.+)$/i.exec(l)
+          ? { kind: "research" as const, target: l.replace(/^TOOL:\s*research\s+/i, "") }
+        : /^TOOL:\s*undo(?:\s+(?:last|that|it))?\s*$/i.test(l)
+          ? { kind: "undo" as const, target: "last" }
         : /^TOOL:\s*search\s+(?:my\s+)?(?:files|documents|docs)\s+(.+)$/i.exec(l)
           ? { kind: "search_files" as const, target: l.replace(/^TOOL:\s*search\s+(?:my\s+)?(?:files|documents|docs)\s+/i, "") }
         : /^TOOL:\s*(browser|document|sheet)\s+(.+)$/i.exec(l)

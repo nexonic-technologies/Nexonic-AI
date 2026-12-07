@@ -43,6 +43,8 @@ const TOOL_LABEL: Partial<Record<TurnTool["kind"], string>> = {
   browser: "Browser:",
   document: "Document:",
   sheet: "Spreadsheet:",
+  research: "Researched",
+  undo: "Undid",
 };
 
 export function toolLabel(t: Pick<TurnTool, "kind" | "target">): string {

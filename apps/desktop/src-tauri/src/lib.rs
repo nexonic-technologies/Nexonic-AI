@@ -33,6 +33,7 @@ mod parallel;
 mod personalize;
 mod proactive;
 mod recall;
+mod research;
 mod rules;
 mod sandbox;
 mod see;
@@ -44,6 +45,7 @@ mod speech_prep;
 mod supertonic;
 mod tools;
 mod triggers;
+mod undo;
 mod updater;
 mod voice;
 mod wake;
@@ -1077,6 +1079,9 @@ pub fn run() {
             learn::people_projects,
             learn::people_projects_forget,
             see::see_last_picture,
+            undo::undo_list,
+            undo::undo_run,
+            brain::brain_set_auto_route,
             background::background_settings,
             background::background_set,
             triggers::triggers_state,

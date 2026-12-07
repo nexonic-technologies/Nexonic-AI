@@ -303,7 +303,37 @@ pub fn parse_setting_spec(target: &str) -> Result<(String, String), String> {
     Ok((key, val))
 }
 
-fn apply_os_setting(key: &str, value: &str) -> Result<String, String> {
+/// M107: the current value of a macOS setting, so a change can be undone.
+pub(crate) fn read_os_setting(key: &str) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        let script = match key {
+            "dark_mode" | "os_theme" => {
+                "tell application \"System Events\" to tell appearance preferences to get dark mode"
+            }
+            "volume" => "output volume of (get volume settings)",
+            _ => return None,
+        };
+        let out = std::process::Command::new("osascript")
+            .args(["-e", script])
+            .output()
+            .ok()?;
+        let v = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        match (key, v.as_str()) {
+            ("volume", n) if n.parse::<u32>().is_ok() => Some(n.to_string()),
+            (_, "true") => Some("on".into()),
+            (_, "false") => Some("off".into()),
+            _ => None,
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = key;
+        None
+    }
+}
+
+pub(crate) fn apply_os_setting(key: &str, value: &str) -> Result<String, String> {
     let val_lower = value.trim().to_ascii_lowercase();
     match key {
         "dark_mode" | "os_theme" => {
@@ -886,11 +916,16 @@ pub async fn tool_run(
                 _ => {
                     let k_clone = key.clone();
                     let v_clone = val.clone();
-                    tauri::async_runtime::spawn_blocking(move || {
-                        apply_os_setting(&k_clone, &v_clone)
+                    let (summary, before) = tauri::async_runtime::spawn_blocking(move || {
+                        let before = read_os_setting(&k_clone);
+                        apply_os_setting(&k_clone, &v_clone).map(|s| (s, before))
                     })
                     .await
-                    .map_err(|e| e.to_string())??
+                    .map_err(|e| e.to_string())??;
+                    if let Some(prev) = before {
+                        crate::undo::record(&app, &summary, "os_setting", &format!("{key}|{prev}"));
+                    }
+                    summary
                 }
             };
             Ok(ToolOutput {
@@ -913,10 +948,14 @@ pub async fn tool_run(
             )?;
             let op = crate::fileops::parse(&target)?;
             let home = home_dir()?;
+            let op2 = op.clone();
             let summary =
-                tauri::async_runtime::spawn_blocking(move || crate::fileops::run(&op, &home))
+                tauri::async_runtime::spawn_blocking(move || crate::fileops::run(&op2, &home))
                     .await
                     .map_err(|e| e.to_string())??;
+            if let Some(inverse) = crate::undo::file_inverse(&op, &summary) {
+                crate::undo::record(&app, &summary, "file_op", &inverse);
+            }
             Ok(ToolOutput {
                 kind,
                 target,
@@ -942,6 +981,42 @@ pub async fn tool_run(
                 truncated: false,
             })
         }
+        "undo" => {
+            // M107: "undo that" — the newest change Nexo made, put back.
+            allowed(
+                &state,
+                Capability::ComputerAutomation,
+                "Computer automation",
+            )?;
+            let app2 = app.clone();
+            let content =
+                tauri::async_runtime::spawn_blocking(move || crate::undo::undo_last(&app2))
+                    .await
+                    .map_err(|e| e.to_string())??;
+            Ok(ToolOutput {
+                kind,
+                target,
+                title: "Undo".into(),
+                content,
+                truncated: false,
+            })
+        }
+        "research" => {
+            // M107: research helper — search, read the top sources in parallel, compare.
+            allowed(&state, Capability::WebsiteContext, "Website context")?;
+            let q = target.clone();
+            let (title, content) =
+                tauri::async_runtime::spawn_blocking(move || crate::research::research(&q))
+                    .await
+                    .map_err(|e| e.to_string())??;
+            Ok(ToolOutput {
+                kind,
+                target,
+                title,
+                content,
+                truncated: false,
+            })
+        }
         "browser" | "document" | "sheet" => {
             // M106: your real browser, Word/Pages/TextEdit and Excel/Numbers (macOS).
             allowed(&state, Capability::Applications, "Applications")?;
@@ -954,14 +1029,38 @@ pub async fn tool_run(
                 )?;
             }
             let (k2, t2) = (kind.clone(), target.clone());
-            let (title, content) =
-                tauri::async_runtime::spawn_blocking(move || match k2.as_str() {
+            let (title, content, inverse) = tauri::async_runtime::spawn_blocking(move || {
+                let (verb, args) = crate::appctl::split(&t2);
+                // M107: keep how to put a change back.
+                let inverse = match (k2.as_str(), verb.as_str()) {
+                    ("document", "replace") if args.len() == 2 && !args[1].is_empty() => {
+                        Some(format!("replace | {} | {}", args[1], args[0]))
+                    }
+                    ("sheet", "set") if !args.is_empty() => {
+                        crate::appctl::sheet(&format!("read | {}", args[0]))
+                            .ok()
+                            .map(|(_, before)| {
+                                format!(
+                                    "set | {} | {}",
+                                    args[0],
+                                    crate::appctl::first_value(&before)
+                                )
+                            })
+                    }
+                    _ => None,
+                };
+                let r = match k2.as_str() {
                     "browser" => crate::appctl::browser(&t2),
                     "document" => crate::appctl::document(&t2),
                     _ => crate::appctl::sheet(&t2),
-                })
-                .await
-                .map_err(|e| e.to_string())??;
+                };
+                r.map(|(t, c)| (t, c, inverse))
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            if let Some(inv) = inverse {
+                crate::undo::record(&app, &content, &kind, &inv);
+            }
             let truncated = content.chars().count() > 20_000;
             Ok(ToolOutput {
                 kind,

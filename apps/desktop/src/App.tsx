@@ -1893,6 +1893,14 @@ function IntelligenceModal({
           </div>
         </label>
         <label className="brain-card fallback">
+          <input type="checkbox" checked={!!status?.autoRoute} disabled={!status}
+            onChange={(e) => run(ipc.brainSetAutoRoute(e.target.checked))} />
+          <div>
+            <b>Pick the brain for each task</b>
+            <small>Quick questions are answered on this computer; long, complex or picture questions go to your connected cloud brain (when you saved a key). Each reply shows which brain answered.</small>
+          </div>
+        </label>
+        <label className="brain-card fallback">
           <input type="checkbox" checked={!!status?.fallbackAny} disabled={!status}
             onChange={(e) => run(ipc.brainSetFallback(e.target.checked))} />
           <div>

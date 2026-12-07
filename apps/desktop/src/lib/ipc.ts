@@ -350,6 +350,8 @@ export interface BrainStatus {
   openrouterAllowPaid: boolean;
   /** Show step-by-step reasoning and self-check steps on complex asks. */
   showReasoning: boolean;
+  /** M107: quick asks on this computer, complex or picture asks on the cloud brain. */
+  autoRoute: boolean;
 }
 
 /** Speech recognition on this Mac (services/listen). */
@@ -431,6 +433,8 @@ export interface KnowledgePrefs {
   status: string;
 }
 export interface PersonOrProject { kind: "person" | "project"; name: string; note: string; seen: number }
+
+export interface UndoEntry { id: string; at: number; title: string; kind: string; target: string; undone: boolean }
 
 export interface Seen {
   app: string;
@@ -1036,6 +1040,10 @@ export const ipc = {
   brainTestProvider: (id: string) => call<string>("brain_test_provider", { id }),
   brainStop: () => call<void>("brain_stop"),
   brainSetFallback: (any: boolean) => call<BrainStatus>("brain_set_fallback", { any }),
+  brainSetAutoRoute: (auto: boolean) => call<BrainStatus>("brain_set_auto_route", { auto }),
+  /** M107: changes Nexo made that can be put back (newest first). */
+  undoList: () => call<UndoEntry[]>("undo_list"),
+  undoRun: (id: string) => call<string>("undo_run", { id }),
   brainSetReasoning: (enabled: boolean) => call<BrainStatus>("brain_set_reasoning", { enabled }),
   /** Captures the window the user was working in once and reads its text (Screen permission). */
   seeScreen: () => call<Seen>("see_screen"),

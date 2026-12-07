@@ -1071,6 +1071,16 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
               <span>Mascot access settings</span><small>Privacy</small>
             </button>
           )}
+          <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => {
+            setCtxMenu(null);
+            void ipc.undoList().then((l) => {
+              const last = l?.find((e) => !e.undone);
+              if (!last) { setSay({ kind: "Undo", text: "Nothing to undo." }); return; }
+              void ipc.undoRun(last.id).then((m) => setSay({ kind: "Undo", text: m ?? "Done." })).catch((e) => setSay({ kind: "Undo", text: String(e) }));
+            });
+          }}>
+            <span>Undo last change</span><small>Undo</small>
+          </button>
           {standalone && (
             <button type="button" role="menuitem" className="nexo-ctx-item" onClick={() => { setCtxMenu(null); void ipc.ambientOpenMain(); }}>
               <span>Open Nexonic AI</span><small>App</small>

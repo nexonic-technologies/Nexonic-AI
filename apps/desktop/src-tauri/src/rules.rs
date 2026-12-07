@@ -249,8 +249,8 @@ fn classify_action(kind: &str, target: &str) -> ActionCategory {
     }
     match lower_k.as_str() {
         "read_file" | "list_folder" | "find_file" | "search_files" | "fetch_web" | "web_search"
-        | "web_find" | "browse_web" | "calendar" | "see_screen" | "screen_ui" | "camera_detect"
-        | "background" | "proactive" => ActionCategory::ReadOnly,
+        | "web_find" | "research" | "browse_web" | "calendar" | "see_screen" | "screen_ui"
+        | "camera_detect" | "background" | "proactive" => ActionCategory::ReadOnly,
         _ => ActionCategory::Mutating,
     }
 }
@@ -320,12 +320,14 @@ fn required_capability(kind: &str, mode: ExecutionMode) -> Option<nexonic_permis
         "read_file" | "list_folder" | "find_file" | "search_files" => {
             Some(Capability::FilesAndFolders)
         }
-        "fetch_web" | "web_search" | "web_find" | "browse_web" => Some(Capability::WebsiteContext),
+        "fetch_web" | "web_search" | "web_find" | "browse_web" | "research" => {
+            Some(Capability::WebsiteContext)
+        }
         "calendar" => Some(Capability::Applications),
         "see_screen" | "screen_ui" => Some(Capability::Screen),
         "camera_detect" => Some(Capability::Camera),
-        "send_email" | "system_setting" | "file_op" | "action" | "type" | "press" | "click"
-        | "app" | "url" | "file" | "folder" => Some(Capability::ComputerAutomation),
+        "send_email" | "system_setting" | "file_op" | "undo" | "action" | "type" | "press"
+        | "click" | "app" | "url" | "file" | "folder" => Some(Capability::ComputerAutomation),
         "clipboard" | "mcp" | "browser" | "document" | "sheet" => Some(Capability::Applications),
         "background" | "proactive" => Some(Capability::BackgroundReasoning),
         _ => None,

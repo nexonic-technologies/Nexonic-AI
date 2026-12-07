@@ -7,7 +7,7 @@ import type { PresenceState } from "@nexonic/design-system";
 import type { MotionLevel } from "@nexonic/design-system";
 import { Icon, type IconName } from "../components/Icon";
 import { describeStep } from "../components/ActionChip";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccessProfile, type AccountProfile, type AuthorityTier, type BackgroundSettings, type CustomRulesState, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MascotPrefs, type MemorySummary, type MemoryView, type PermissionsView, type Personalization, type ProactiveState, type RuleTargetKind, type SkillsState, type SystemInfo, type TimelineCategory, type TriggerKind, type TriggersState, type VoiceStatus, type WakeStatus, type BriefingPrefs, type KnowledgePrefs, type PersonOrProject, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccessProfile, type AccountProfile, type AuthorityTier, type BackgroundSettings, type CustomRulesState, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MascotPrefs, type MemorySummary, type MemoryView, type PermissionsView, type Personalization, type ProactiveState, type RuleTargetKind, type SkillsState, type SystemInfo, type TimelineCategory, type TriggerKind, type TriggersState, type VoiceStatus, type WakeStatus, type BriefingPrefs, type KnowledgePrefs, type PersonOrProject, type UndoEntry, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
 import { DEFAULT_MASCOT_PREFS, loadMascotPrefs, saveMascotPrefs } from "../lib/mascot";
 import { TRIGGER_KIND_LABEL, TRIGGER_PLACEHOLDER, WEB_EMPTY_TRIGGERS, createWebTrigger, filterTimelineEvents, validateWebTriggerInput } from "../lib/activityView";
 import type { Turn } from "../lib/conversation";
@@ -1926,6 +1926,40 @@ function KnowledgeCard() {
   );
 }
 
+/** M107: changes Nexo made that can be put back. */
+function UndoCard() {
+  const [list, setList] = useState<UndoEntry[]>([]);
+  const [msg, setMsg] = useState("");
+  const load = () => void ipc.undoList().then((v) => v && setList(v)).catch(() => undefined);
+  useEffect(() => {
+    load();
+    let off: (() => void) | undefined;
+    if (inDesktop()) void import("@tauri-apps/api/event").then(({ listen }) => listen("undo-changed", load).then((u) => { off = u; })).catch(() => undefined);
+    return () => off?.();
+  }, []);
+  const undo = (id: string) => {
+    setMsg("");
+    ipc.undoRun(id).then((m) => { if (m) setMsg(m); load(); }).catch((e) => setMsg(String(e)));
+  };
+  const open = list.filter((e) => !e.undone);
+  return (
+    <Card title="Undo" icon="refresh">
+      <p className="muted small">Changes {ai()} made that can be put back: files, document text, spreadsheet cells, Dark Mode and volume. You can also say “undo that”.</p>
+      {open.length === 0 ? <p className="muted small">Nothing to undo.</p> : (
+        <ul className="list">
+          {open.slice(0, 8).map((e) => (
+            <li key={e.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "4px 0" }}>
+              <span className="small">{e.title}</span>
+              <button type="button" className="ghost" onClick={() => undo(e.id)}>Undo</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {msg && <p className="muted small">{msg}</p>}
+    </Card>
+  );
+}
+
 /** M104: Nexo speaks up — morning briefing, meeting heads-ups, weekly summary. */
 function BriefingsCard() {
   const [p, setP] = useState<BriefingPrefs | null>(null);
@@ -2209,6 +2243,7 @@ function SettingsScreen({ ctx }: { ctx: ScreenCtx }) {
         </Card>
         <BackgroundCard />
         <BriefingsCard />
+        <UndoCard />
         <KnowledgeCard />
         <Suspense fallback={null}>
           <EmailAccountCard />
