@@ -9,6 +9,7 @@ import { ActionChip } from "./ActionChip";
 import { ToolBatch } from "./ToolChip";
 import { useAgentChain } from "../lib/useAgentChain";
 import { NexoOrb3D } from "./NexoOrb3D";
+import { useGrowth } from "../lib/growth";
 import { ai } from "../lib/assistant";
 import { useConversation, type TurnAction, type TurnTool } from "../lib/conversation";
 import { inDesktop, ipc, type BrainStatus, type MascotPrefs, type PermissionsView } from "../lib/ipc";
@@ -130,6 +131,8 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
   const speaker = useSpeaker(prefsVoice, () => undefined, () => undefined, () => undefined, () => true);
   const convo = useConversation(undefined, speaker.feed);
   const agent = useAgentChain(convo.send);
+  // Real growth (memories, learning, skills, completed tasks) colours the orb; refresh after each reply.
+  const growth = useGrowth(convo.turns.length);
 
   const settleAction = useCallback((id: number, a: TurnAction) => {
     convo.settle(id, a);
@@ -761,6 +764,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
               velocity={velocity}
               tapPulse={tapPulse}
               speaking={!!convo.speaking}
+              growth={growth}
               onZoneTap={handleZoneTap}
               onContextMenu={handleContextMenu}
               onPointerDownDrag={handlePointerDownDrag}
