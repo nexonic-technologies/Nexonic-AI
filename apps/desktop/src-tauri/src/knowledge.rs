@@ -430,6 +430,14 @@ fn run_scan(app: &AppHandle) -> Result<KnowledgePrefs, String> {
         p.passages = passages;
         p.last_scan = crate::now_secs();
         p.status = format!("{files} files indexed ({changed} new or changed)");
+        if changed > 0 {
+            crate::cognition::pulse_later(
+                app,
+                "Learning",
+                format!("Read {changed} new or changed documents"),
+                true,
+            );
+        }
         store(&state, &p)?;
         let _ = app.emit("knowledge-changed", &p);
         Ok(p)

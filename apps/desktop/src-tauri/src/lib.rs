@@ -12,6 +12,7 @@ mod brain_download;
 mod briefing;
 mod browse;
 mod clipboard;
+mod cognition;
 mod computer;
 mod connectors;
 mod context;
@@ -464,6 +465,7 @@ fn memories_recent(
 
 #[tauri::command]
 fn remember_note(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     text: String,
     domain: Option<String>,
@@ -494,7 +496,10 @@ fn remember_note(
         })
         .map_err(|e| e.to_string())?;
     let stored = m.get(Reader::User, id).map_err(|e| e.to_string())?;
-    Ok(memory_to_view(stored))
+    let view = memory_to_view(stored);
+    // M109: the Memory stream carries it into the core.
+    cognition::pulse_later(&app, "Memory", format!("Remembered: {trimmed}"), false);
+    Ok(view)
 }
 
 #[tauri::command]
@@ -625,6 +630,7 @@ pub struct ReplyNote {
 /// Returns how many records were written.
 #[tauri::command]
 fn remember_exchange(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     user_text: String,
     replies: Vec<ReplyNote>,
@@ -633,8 +639,19 @@ fn remember_exchange(
         .into_iter()
         .filter_map(|r| recall::agent_id(&r.agent).map(|a| (a, r.text)))
         .collect();
-    let mut m = state.memory.lock().map_err(|e| e.to_string())?;
-    recall::store_exchange(&mut m, &user_text, &replies)
+    let n = {
+        let mut m = state.memory.lock().map_err(|e| e.to_string())?;
+        recall::store_exchange(&mut m, &user_text, &replies)?
+    };
+    if n > 0 {
+        cognition::pulse_later(
+            &app,
+            "Memory",
+            "Saved this conversation into the core".into(),
+            false,
+        );
+    }
+    Ok(n)
 }
 
 #[tauri::command]
@@ -1085,6 +1102,8 @@ pub fn run() {
             undo::undo_list,
             undo::undo_run,
             brain::brain_set_auto_route,
+            cognition::cognition_state,
+            cognition::cognition_pulse,
             remote::remote_status,
             remote::remote_set,
             remote::remote_pair_start,

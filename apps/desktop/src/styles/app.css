@@ -185,6 +185,26 @@ button:disabled { cursor: default; }
 
 .links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
 .data-links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+/* M109: what a faculty just did, shown as it is carried into the core */
+.cog-ticker {
+  position: absolute; left: 50%; bottom: 4%; z-index: 4; transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 8px; max-width: min(520px, 80%);
+  padding: 6px 12px 6px 10px; border-radius: 999px; pointer-events: none;
+  font-size: 12.5px; line-height: 1.2; color: var(--text, #e8ecf6);
+  background: color-mix(in srgb, var(--node-c) 10%, rgba(14, 18, 32, 0.55));
+  border: 1px solid color-mix(in srgb, var(--node-c) 42%, transparent);
+  box-shadow: 0 0 22px -6px var(--node-c), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%);
+  animation: cog-ticker 4.2s cubic-bezier(.2,.7,.2,1) forwards;
+}
+.cog-ticker i { width: 7px; height: 7px; border-radius: 50%; background: var(--node-c); box-shadow: 0 0 10px var(--node-c); flex: none; animation: cog-dot 0.9s ease-in-out 3; }
+.cog-ticker b { font-weight: 600; color: var(--node-c); flex: none; }
+.cog-ticker span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.88; }
+[data-theme="light"] .cog-ticker { color: #1c2333; background: color-mix(in srgb, var(--node-c) 8%, rgba(255, 255, 255, 0.72)); }
+@keyframes cog-ticker { 0% { opacity: 0; transform: translate(-50%, 8px) scale(.97); } 8% { opacity: 1; transform: translate(-50%, 0) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -4px); } }
+@keyframes cog-dot { 50% { transform: scale(1.6); } }
+@media (prefers-reduced-motion: reduce) { .cog-ticker, .cog-ticker i { animation-duration: 0.01s; animation-iteration-count: 1; } .cog-ticker { animation: none; } }
+/* a node that just did real work glows in its colour */
 .links .hud-ring {
   fill: none; stroke: rgb(148 163 184 / 0.14); stroke-width: 1; stroke-dasharray: 4 6;
   vector-effect: non-scaling-stroke; transition: stroke 300ms;

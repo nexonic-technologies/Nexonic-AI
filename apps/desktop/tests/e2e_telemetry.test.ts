@@ -73,3 +73,20 @@ test("live subsystem activity drives active node focus in priority order without
   assert.match(stopped.Learning.status, /emergency stop/i);
   assert.match(stopped.Action.status, /emergency stop/i);
 });
+
+test("M109: a real pulse lights its node, says what it just did and becomes the focus", () => {
+  const now = 1_000_000_000;
+  const input: TelemetryInput = {
+    ...BASE,
+    live: { Memory: { count: 42, last: { label: "Saved this conversation into the core", at: now / 1000 - 1 } } },
+    nowMs: now,
+  };
+  const map = resolveNodeTelemetry(input);
+  assert.equal(map.Memory.active, true);
+  assert.match(map.Memory.status, /Saved this conversation into the core · just now · 42 so far/);
+  assert.equal(map.Learning.active, false);
+  assert.equal(activeTelemetryNode(input), "Memory");
+  const later = { ...input, nowMs: now + 10_000 };
+  assert.equal(resolveNodeTelemetry(later).Memory.active, false);
+  assert.equal(activeTelemetryNode(later), null);
+});

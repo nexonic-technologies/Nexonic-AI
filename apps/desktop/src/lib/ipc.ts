@@ -434,6 +434,9 @@ export interface KnowledgePrefs {
 }
 export interface PersonOrProject { kind: "person" | "project"; name: string; note: string; seen: number }
 
+/** M109: one pulse of real work on a faculty (Perception … Learning). */
+export interface CognitionPulse { faculty: string; label: string; at: number; stored: boolean }
+export interface CognitionState { counts: number[]; recent: CognitionPulse[]; coreMemories: number }
 export interface UndoEntry { id: string; at: number; title: string; kind: string; target: string; undone: boolean }
 
 /** M108: phone → computer tasks. */
@@ -1058,6 +1061,9 @@ export const ipc = {
   brainSetAutoRoute: (auto: boolean) => call<BrainStatus>("brain_set_auto_route", { auto }),
   /** M107: changes Nexo made that can be put back (newest first). */
   undoList: () => call<UndoEntry[]>("undo_list"),
+  /** M109: the six faculties at work, and how much the core holds. */
+  cognitionState: () => call<CognitionState>("cognition_state"),
+  cognitionPulse: (faculty: string, label: string) => call<null>("cognition_pulse", { faculty, label }),
   remoteStatus: () => call<RemoteStatus>("remote_status"),
   remoteSet: (enabled: boolean) => call<RemoteStatus>("remote_set", { enabled }),
   remotePairStart: () => call<RemoteStatus>("remote_pair_start"),

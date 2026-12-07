@@ -643,6 +643,29 @@ pub async fn tool_run(
     target: String,
     confirmed: Option<bool>,
 ) -> Result<ToolOutput, String> {
+    let app2 = app.clone();
+    let out = tool_run_inner(app, state, found, kind, target, confirmed).await;
+    if let Ok(o) = &out {
+        // M109: the step lights its faculty and, as an outcome, goes into the core.
+        let faculty = crate::cognition::faculty_for_tool(&o.kind, &o.target);
+        let what = if o.title.trim().is_empty() {
+            &o.target
+        } else {
+            &o.title
+        };
+        crate::cognition::pulse_later(&app2, faculty, what.to_string(), true);
+    }
+    out
+}
+
+async fn tool_run_inner(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    found: State<'_, Found>,
+    kind: String,
+    target: String,
+    confirmed: Option<bool>,
+) -> Result<ToolOutput, String> {
     {
         let st = {
             let mem = state.memory.lock().map_err(|e| e.to_string())?;

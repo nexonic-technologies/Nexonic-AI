@@ -122,6 +122,11 @@ fn tier_label(t: AuthorityTier) -> &'static str {
     }
 }
 
+/// M109: true when a step only looks or reads (Perception), not changes.
+pub(crate) fn is_read_only(kind: &str, target: &str) -> bool {
+    classify_action(kind, target) == ActionCategory::ReadOnly
+}
+
 fn classify_action(kind: &str, target: &str) -> ActionCategory {
     let lower_k = kind.trim().to_ascii_lowercase();
     let lower_t = target.trim().to_ascii_lowercase();

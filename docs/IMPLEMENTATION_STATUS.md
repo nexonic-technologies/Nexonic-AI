@@ -28,6 +28,18 @@ What works right now, what uses local models, and what is still a stub or deferr
 | Glass-orb mascot (M94) | **Real** | `NexoOrb3D.tsx` replaces the robot; mood, gaze, blink, speech, drag, hover and heartbeat drive it; colour and sparks come from real memory, learning, skills and completed-task counts. Not yet seen on a real Mac/Windows GPU |
 | Brand theme & synapse background (M52) | **Real** | Nexonic palette in `packages/design-system/src/tokens.css` (`classic` = brand, `cyan` = original); `components/NeuralField.tsx` canvas (cursor, click and page-change reactive; paused when hidden; still frame for Off / Reduce Motion) |
 | Interactive motion UI (M51) | **Real** | `lib/interact.ts` + `styles/motion.css`: page transitions, card cascade, 3D tilt + glare, magnetic controls, ripples, cursor aurora, springing nav marker, expanding rail; gated by motion intensity and Reduce Motion; unit-tested tilt maths |
+| Orb everywhere + work context (M97) | **Real · needs Mac check** | Orb window stays on screen when the app is minimised; questions about "this page/document" read the frontmost app (screen UI → OCR) |
+| "Hey Nexo" wake word (M98) | **Real · macOS only** | `wake.rs` over the on-device listen helper; off by default (Settings › Background) |
+| Remember by default (M99) | **Real** | Every chat saved to core memory unless the user turns it off |
+| Orb as sub-agent, live activity + report (M100) | **Real** | Agent mode, `ACTION: open settings <pane>`, live strip and report card; high-impact steps still ask |
+| Voice conversation (M101) | **Real · needs Mac check** | `lib/voiceConversation.ts`: mic reopens after replies, ends on closing phrase or silence |
+| Connections (MCP) + OAuth sign-in (M102–M103) | **Real · sign-in untested on hardware** | `mcp.rs` (stdio + HTTP), `mcp_oauth.rs` (discovery, DCR, PKCE, refresh); Notion/Linear templates |
+| Briefings and heads-ups (M104) | **Real** | `briefing.rs`: morning briefing, meeting heads-up, weekly summary |
+| Private document index + people/projects (M105) | **Real** | `knowledge.rs` SQLite FTS5 over chosen folders; `TOOL: search files`; people/projects need the local brain |
+| Sharper control (M106) | **Real · macOS for browser/docs** | Vision clicks on screenshot points; real browser, Word/Pages/TextEdit, Excel/Numbers via `appctl.rs` (needs Automation + "Allow JavaScript from Apple Events"); Windows equivalents not done |
+| Brain per task, research, undo (M107) | **Real** | `brain::route`, `research.rs`, `undo.rs` (files, doc text, cells, Dark Mode, volume) |
+| Phone → computer tasks (M108) | **Real · needs device test** | `remote.rs` port 47800, one-time code pairing, AES-256-GCM sealed tasks; same LAN or VPN (Tailscale) |
+| Six faculties feed the core (M109) | **Real** | `cognition.rs`: every real step pulses Perception/Reasoning/Planning/Action/Memory/Learning (chosen from what ran, via the Auto-review classifier); outcomes journaled into core memory; packets, sector flares, ticker, neural-web backdrop in `StageBackdrop.tsx` |
 | Ambient floating assistant | **Real** | Always-on-top compact window (`?ambient=1`) with live `Nexo` badge, quick voice/text input, context attachment pills, and action execution |
 
 ## What Is Still Partial, Platform-Scoped, or Deferred
