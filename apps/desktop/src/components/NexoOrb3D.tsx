@@ -26,6 +26,8 @@ interface Props {
   onZoneTap: (zone: MascotZone) => void;
   onContextMenu: (e: React.MouseEvent) => void;
   onPointerDownDrag: (e: React.PointerEvent) => void;
+  /** Double-click: open the conversation. */
+  onOpen?: () => void;
 }
 
 class Spring {
@@ -84,6 +86,7 @@ export function NexoOrb3D({
   onZoneTap,
   onContextMenu,
   onPointerDownDrag,
+  onOpen,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [webglFailed, setWebglFailed] = useState(false);
@@ -159,58 +162,72 @@ export function NexoOrb3D({
       uHover: { value: 0 },
       uHoverDir: { value: new THREE.Vector3(0, 0, 1) },
     };
-    const coreGeo = new THREE.IcosahedronGeometry(RADIUS * 0.6, 24);
+    // Volumetric core: every pixel marches a ray through the sphere and gathers glowing
+    // gas, so the light has real depth and parallax as the orb turns (no painted surface).
+    const coreUni = { ...coreUniforms, uCamObj: { value: new THREE.Vector3(0, 0, 5) }, uSteps: { value: reduced ? 18 : 34 } };
+    const coreGeo = new THREE.SphereGeometry(RADIUS * 0.985, 64, 48);
     const coreMat = new THREE.ShaderMaterial({
-      uniforms: coreUniforms,
+      uniforms: coreUni,
       vertexShader: /* glsl */ `
-        ${NOISE_GLSL}
-        uniform float uTime, uEnergy, uSwirl, uVoice, uHeart, uHover;
-        uniform vec3 uHoverDir;
-        varying vec3 vN; varying vec3 vP; varying vec3 vView; varying float vF;
-        void main(){
-          vec3 p = position;
-          // heartbeat swell, and a bulge reaching toward the cursor while hovered
-          p *= 1.0 + uHeart * 0.06;
-          p += normal * uHover * 0.06 * pow(max(dot(normalize(position), uHoverDir), 0.0), 3.0);
-          float t = uTime * (0.25 + uSwirl * 0.5);
-          float n = fbm(normalize(p) * 1.6 + vec3(t, t * 0.7, -t * 0.5));
-          float disp = n * (0.05 + uEnergy * 0.07) + uVoice * 0.05 * sin(p.y * 14.0 - uTime * 10.0);
-          p += normal * disp;
-          vF = n;
-          vP = position;
-          vec4 wp = modelMatrix * vec4(p, 1.0);
-          vN = normalize(mat3(modelMatrix) * normal);
-          vView = normalize(cameraPosition - wp.xyz);
-          gl_Position = projectionMatrix * viewMatrix * wp;
-        }`,
+        varying vec3 vObj;
+        void main(){ vObj = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: /* glsl */ `
         ${NOISE_GLSL}
-        uniform float uTime, uEnergy, uSwirl, uDim, uMem, uKnow, uExp, uHeart, uHover;
-        uniform vec3 uA, uB, uC;
-        varying vec3 vN; varying vec3 vP; varying vec3 vView; varying float vF;
+        uniform float uTime, uEnergy, uSwirl, uDim, uMem, uKnow, uExp, uHeart, uHover, uVoice, uSteps;
+        uniform vec3 uA, uB, uC, uHoverDir, uCamObj;
+        varying vec3 vObj;
+        const float R = ${(RADIUS * 0.985).toFixed(4)};
+        float ridge(vec3 p){ return 1.0 - abs(noise(p)); }
         void main(){
-          float t = uTime * (0.2 + uSwirl * 0.6);
-          vec3 q = normalize(vP) * 2.2;
-          // domain-warped flow: bands of light that curl through the core
-          float w = fbm(q + vec3(0.0, t, t * 0.5));
-          float f = fbm(q * 1.4 + w * 2.2 + vec3(t * 0.6, -t * 0.4, 0.0));
-          // deep shadowed folds, luminous mid flow, thin hot filaments
-          vec3 col = mix(uA * 0.18, uA, smoothstep(-0.45, -0.05, f));
-          col = mix(col, uB, smoothstep(-0.05, 0.3, f));
-          float fil = pow(smoothstep(0.18, 0.5, f + vF * 0.35), 3.0);
-          col += uC * fil * (0.9 + uEnergy * 1.2);
-          // growth veins: each kind of growth paints its own band of the flow
-          float g1 = fbm(q * 1.9 + vec3(-t * 0.5, t * 0.3, 3.1));
-          float g2 = fbm(q * 2.3 + vec3(t * 0.4, 5.7, -t * 0.35));
-          float g3 = fbm(q * 1.6 + vec3(9.2, -t * 0.45, t * 0.3));
-          col += vec3(1.0, 0.37, 0.66) * pow(smoothstep(0.05, 0.35, g1), 1.6) * uMem * 1.9;
-          col += vec3(1.0, 0.82, 0.29) * pow(smoothstep(0.07, 0.37, g2), 1.6) * uKnow * 1.9;
-          col += vec3(1.0, 0.48, 0.27) * pow(smoothstep(0.09, 0.39, g3), 1.6) * uExp * 1.7;
-          col *= 1.0 + uHeart * 0.35 + uHover * 0.25 + uExp * 0.15;
-          float fres = pow(1.0 - max(dot(normalize(vN), vView), 0.0), 3.0);
-          col += uB * fres * 0.45;
-          col *= (0.85 + uEnergy * 0.55) * (1.0 - uDim * 0.6);
-          gl_FragColor = vec4(col, 1.0);
+          vec3 ro = uCamObj;
+          vec3 rd = normalize(vObj - ro);
+          float b = dot(ro, rd);
+          float c = dot(ro, ro) - R * R;
+          float h = b * b - c;
+          if (h < 0.0) discard;
+          h = sqrt(h);
+          float t0 = max(-b - h, 0.0), t1 = -b + h;
+          float dt = (t1 - t0) / uSteps;
+          float t = uTime * (0.18 + uSwirl * 0.55);
+          vec3 acc = vec3(0.0);
+          float T = 1.0;
+          float jitter = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+          for (int i = 0; i < 40; i++) {
+            if (float(i) >= uSteps || T < 0.03) break;
+            vec3 p = ro + rd * (t0 + (float(i) + jitter) * dt);
+            float r = length(p) / R;
+            vec3 q = p * 2.4;
+            // domain-warped gas with thin ridged filaments
+            vec3 w = vec3(noise(q + vec3(0.0, t, 0.0)), noise(q + vec3(5.2, -t, 1.3)), noise(q + vec3(-t, 2.8, 7.1)));
+            vec3 qw = q + w * (0.9 + uSwirl * 0.5);
+            float gas = fbm(qw * 0.9 + vec3(0.0, -t * 0.5, t * 0.3));
+            float fil = pow(ridge(qw * 1.7 + vec3(t * 0.4, 0.0, -t * 0.3)), 6.0);
+            float shell = smoothstep(1.0, 0.82, r);
+            float d = (smoothstep(0.12, 0.6, gas) * 0.5 + fil * (0.45 + uEnergy * 0.7)) * shell;
+            // heartbeat and voice push waves through the gas; hover draws it toward the cursor
+            d *= 1.0 + uHeart * 0.8 * (1.0 - r) + uVoice * 0.5 * sin(r * 18.0 - uTime * 10.0);
+            d += uHover * 0.5 * pow(max(dot(normalize(p), uHoverDir), 0.0), 4.0) * shell;
+            vec3 col = mix(uA * 0.7, uB, smoothstep(0.05, 0.6, d));
+            col += mix(uB, uC, 0.3 + uEnergy * 0.3) * fil * (0.9 + uEnergy * 1.2);
+            float g1 = fbm(qw * 1.3 + 3.1), g2 = fbm(qw * 1.5 + 5.7), g3 = fbm(qw * 1.1 + 9.2);
+            col += vec3(1.0, 0.37, 0.66) * smoothstep(0.3, 0.5, g1) * uMem * 0.55;
+            col += vec3(1.0, 0.82, 0.29) * smoothstep(0.32, 0.52, g2) * uKnow * 0.55;
+            col += vec3(1.0, 0.48, 0.27) * smoothstep(0.34, 0.54, g3) * uExp * 0.5;
+            // a hot heart of light in the middle that beats
+            float core = exp(-r * r * 14.0) * (0.5 + uHeart * 1.6 + uEnergy * 0.5);
+            col += mix(uB, vec3(1.0), 0.45) * core;
+            float dens = (d * 2.0 + core * 1.2) * dt * 3.2;
+            acc += T * col * dens;
+            T *= exp(-dens * 1.25);
+          }
+          // smoked-glass interior where the gas is thin, and light gathering at the lower rim
+          vec3 n = normalize(vObj);
+          float fres = pow(1.0 - abs(dot(n, -rd)), 2.5);
+          vec3 interior = uA * 0.06;
+          vec3 rim = mix(uB, uC, 0.35) * fres * smoothstep(0.2, -0.8, n.y) * (0.6 + uEnergy);
+          vec3 outc = (acc + T * interior + rim) * (1.0 - uDim * 0.65);
+          outc = outc / (1.0 + outc * 0.55); // soft highlight roll-off so bright gas never clips to flat white
+          gl_FragColor = vec4(outc, 1.0);
         }`,
     });
     const core = new THREE.Mesh(coreGeo, coreMat);
@@ -218,31 +235,39 @@ export function NexoOrb3D({
 
     // ---- Eyes: two soft lights floating just behind the front of the glass ----
     // Drawn after the glass, without depth testing, so the eyes stay crisp instead of going through the blurred refraction buffer.
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xf4f7ff, toneMapped: false, transparent: true, depthTest: false, depthWrite: false });
-    const eyeGeo = new THREE.CapsuleGeometry(0.042, 0.08, 8, 20);
-    const arcGeo = new THREE.TorusGeometry(0.056, 0.02, 12, 32, Math.PI);
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xd8f0ff, toneMapped: false, transparent: true, depthTest: false, depthWrite: false });
+    const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, transparent: true, depthTest: false, depthWrite: false });
+    const glintGeo = new THREE.CircleGeometry(0.019, 20);
+    const eyeGeo = new THREE.CapsuleGeometry(0.06, 0.1, 10, 28);
+    const arcGeo = new THREE.TorusGeometry(0.075, 0.034, 14, 40, Math.PI);
     // soft bloom behind each eye so they read as light, not stickers
     const haloCanvas = document.createElement("canvas");
     haloCanvas.width = haloCanvas.height = 64;
     const hCtx = haloCanvas.getContext("2d")!;
     const hg = hCtx.createRadialGradient(32, 32, 0, 32, 32, 32);
-    hg.addColorStop(0, "rgba(220,230,255,0.55)");
+    hg.addColorStop(0, "rgba(200,232,255,0.45)");
+    hg.addColorStop(0.45, "rgba(170,210,255,0.12)");
     hg.addColorStop(1, "rgba(220,230,255,0)");
     hCtx.fillStyle = hg;
     hCtx.fillRect(0, 0, 64, 64);
     const haloTex = new THREE.CanvasTexture(haloCanvas);
     const haloMat = new THREE.MeshBasicMaterial({ map: haloTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, toneMapped: false });
-    const haloGeo = new THREE.PlaneGeometry(0.22, 0.26);
+    const haloGeo = new THREE.PlaneGeometry(0.4, 0.46);
     const eyesGroup = new THREE.Group();
-    eyesGroup.position.set(0, 0.04, RADIUS * 0.66);
+    eyesGroup.position.set(0, 0.05, RADIUS * 0.86);
     body.add(eyesGroup);
     eyesGroup.renderOrder = 11;
     const eyes = [-1, 1].map((side) => {
       const g = new THREE.Group();
-      g.position.x = side * 0.115;
+      g.position.x = side * 0.155;
+      g.rotation.y = side * 0.28; // follow the curve of the glass
       const open = new THREE.Mesh(eyeGeo, eyeMat);
+      // catchlight: a small bright reflection that makes the eye read as alive
+      const glint = new THREE.Mesh(glintGeo, glintMat);
+      glint.position.set(-0.022, 0.05, 0.062);
+      open.add(glint);
       const arc = new THREE.Mesh(arcGeo, eyeMat);
-      arc.position.y = -0.02;
+      arc.position.y = -0.03;
       const halo = new THREE.Mesh(haloGeo, haloMat);
       halo.position.z = -0.01;
       halo.renderOrder = 9;
@@ -250,16 +275,16 @@ export function NexoOrb3D({
       eyesGroup.add(g);
       return { g, open, arc };
     });
-    const mouthGeo = new THREE.CapsuleGeometry(0.014, 0.07, 6, 12);
+    const mouthGeo = new THREE.CapsuleGeometry(0.02, 0.1, 6, 14);
     const mouth = new THREE.Mesh(mouthGeo, eyeMat);
     mouth.rotation.z = Math.PI / 2;
-    mouth.position.y = -0.12;
+    mouth.position.y = -0.19;
     eyesGroup.add(mouth);
     const cheekMat = new THREE.MeshBasicMaterial({ color: 0xff7aa8, transparent: true, opacity: 0, toneMapped: false, depthWrite: false, depthTest: false });
-    const cheekGeo = new THREE.CircleGeometry(0.04, 24);
+    const cheekGeo = new THREE.CircleGeometry(0.055, 24);
     const cheeks = [-1, 1].map((side) => {
       const c = new THREE.Mesh(cheekGeo, cheekMat);
-      c.position.set(side * 0.21, -0.07, 0.01);
+      c.position.set(side * 0.27, -0.11, 0.01);
       eyesGroup.add(c);
       return c;
     });
@@ -328,27 +353,34 @@ export function NexoOrb3D({
     sparks.frustumCulled = false;
     body.add(sparks);
 
-    eyesGroup.traverse((o) => { if (o !== eyesGroup) o.renderOrder = (o as THREE.Mesh).material === haloMat ? 9 : 11; });
+    eyesGroup.traverse((o) => {
+      if (o === eyesGroup) return;
+      const m = (o as THREE.Mesh).material;
+      o.renderOrder = m === haloMat ? 9 : m === glintMat ? 12 : 11;
+    });
 
     // ---- Glass shell ----
     const glassGeo = new THREE.SphereGeometry(RADIUS, 96, 64);
+    // (the volume above fills the glass; the glass adds reflections on top)
+    // Thin clear glass: only its reflections are added over the glowing interior, strongest at the
+    // edges (Fresnel), with a sharp key-light highlight from the clearcoat.
     const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff,
-      roughness: 0.04,
+      color: 0x000000,
+      roughness: 0.02,
       metalness: 0,
-      transmission: 1,
-      thickness: 0.55,
-      ior: 1.45,
-      attenuationColor: new THREE.Color(0xf2f3ff),
-      attenuationDistance: 6,
+      ior: 1.5,
       clearcoat: 1,
-      clearcoatRoughness: 0.02,
-      iridescence: 0.25,
+      clearcoatRoughness: 0.01,
+      iridescence: 0.3,
       iridescenceIOR: 1.3,
       specularIntensity: 1,
-      envMapIntensity: 1.1,
+      envMapIntensity: 1.6,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
     });
     const glass = new THREE.Mesh(glassGeo, glassMat);
+    glass.renderOrder = 8;
     body.add(glass);
 
     // ---- Soft contact shadow on the floor ----
@@ -375,6 +407,14 @@ export function NexoOrb3D({
     pool.position.y = 0.025;
     pool.scale.setScalar(0.8);
     root.add(pool);
+    // caustic: a glass sphere focuses its inner light into a bright spot on the floor,
+    // offset away from the key light
+    const causticMat = new THREE.MeshBasicMaterial({ map: shTex, color: 0x8b7cff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const caustic = new THREE.Mesh(shadowGeo, causticMat);
+    caustic.rotation.x = -Math.PI / 2;
+    caustic.position.set(0.12, 0.03, 0.18);
+    caustic.scale.set(0.22, 0.16, 1);
+    root.add(caustic);
 
     const sp = {
       yaw: new Spring(0, 60, 13),
@@ -421,6 +461,7 @@ export function NexoOrb3D({
     const KNOW_COL = new THREE.Color(0xffd24a);
     const EXP_COL = new THREE.Color(0xff7a45);
     const part = new THREE.Color();
+    const WHITE = new THREE.Color(0xffffff);
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
@@ -471,6 +512,7 @@ export function NexoOrb3D({
         growthCol.lerp(tmpCol, Math.min(0.6, gsum / 3));
       }
       poolMat.color.copy(growthCol);
+      causticMat.color.copy(growthCol).lerp(WHITE, 0.35);
       auraMat.color.copy(growthCol);
 
       // Heartbeat (lub-dub): calm at rest, quicker while thinking or talking.
@@ -524,14 +566,17 @@ export function NexoOrb3D({
       body.rotation.x = sp.pitch.step(dt);
       spin += dt * (0.15 + coreUniforms.uSwirl.value * 0.35) * slow;
       core.rotation.y = spin;
+      core.updateMatrixWorld();
+      coreUni.uCamObj.value.copy(camera.position);
+      core.worldToLocal(coreUni.uCamObj.value);
       if (cur.face === "dizzy") eyesGroup.rotation.z = Math.sin(now / 120) * 0.35;
       else eyesGroup.rotation.z = THREE.MathUtils.clamp(-cur.gaze.tilt * 0.015, -0.15, 0.15);
 
       // Eyes: look, blink, and change shape with the mood.
-      sp.eyeX.t = (THREE.MathUtils.clamp(cur.gaze.ex / 6, -1, 1) * (1 - hk) + THREE.MathUtils.clamp(hoverX, -1, 1) * hk) * 0.05;
-      sp.eyeY.t = (THREE.MathUtils.clamp(-cur.gaze.ey / 4.5, -1, 1) * (1 - hk) + THREE.MathUtils.clamp(hoverY, -1, 1) * hk) * 0.035;
+      sp.eyeX.t = 1.6 * (THREE.MathUtils.clamp(cur.gaze.ex / 6, -1, 1) * (1 - hk) + THREE.MathUtils.clamp(hoverX, -1, 1) * hk) * 0.05;
+      sp.eyeY.t = 1.6 * (THREE.MathUtils.clamp(-cur.gaze.ey / 4.5, -1, 1) * (1 - hk) + THREE.MathUtils.clamp(hoverY, -1, 1) * hk) * 0.035;
       eyesGroup.position.x = sp.eyeX.step(dt);
-      eyesGroup.position.y = 0.04 + sp.eyeY.step(dt);
+      eyesGroup.position.y = 0.05 + sp.eyeY.step(dt);
       if (now > nextBlink && blinkT < 0) {
         blinkT = 0;
         nextBlink = now + 2200 + Math.random() * 3800;
@@ -562,6 +607,8 @@ export function NexoOrb3D({
       shadow.visible = pool.visible = !cur.dragging;
       shadow.scale.setScalar(1 - lift * 0.9);
       shadowMat.opacity = 0.9 - lift * 1.5;
+      causticMat.opacity = (0.35 + coreUniforms.uHeart.value * 0.6 + coreUniforms.uEnergy.value * 0.2) * (1 - coreUniforms.uDim.value * 0.7) * Math.max(0, 1 - lift * 2);
+      caustic.visible = !cur.dragging;
       poolMat.opacity = (0.18 + coreUniforms.uEnergy.value * 0.15) * (1 - coreUniforms.uDim.value * 0.7);
 
       renderer.render(scene, camera);
@@ -574,8 +621,8 @@ export function NexoOrb3D({
       canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerleave", onLeave);
       haloOuterTex.dispose();
-      for (const g of [auraGeo, sparkGeo, haloGeo, coreGeo, eyeGeo, arcGeo, mouthGeo, cheekGeo, glassGeo, shadowGeo]) g.dispose();
-      for (const m of [auraMat, sparkMat, haloMat, coreMat, eyeMat, cheekMat, glassMat, shadowMat, poolMat]) m.dispose();
+      for (const g of [glintGeo, auraGeo, sparkGeo, haloGeo, coreGeo, eyeGeo, arcGeo, mouthGeo, cheekGeo, glassGeo, shadowGeo]) g.dispose();
+      for (const m of [causticMat, glintMat, auraMat, sparkMat, haloMat, coreMat, eyeMat, cheekMat, glassMat, shadowMat, poolMat]) m.dispose();
       shTex.dispose();
       haloTex.dispose();
       envTex.dispose();
@@ -613,9 +660,10 @@ export function NexoOrb3D({
       width={180}
       height={210}
       aria-label={`Nexo — ${describeGrowth(growth)}`}
-      title={`${describeGrowth(growth)}\nPink veins: memory · gold: knowledge · ember: experience`}
+      title={`Double-click to talk · right-click for more\n${describeGrowth(growth)}\nPink veins: memory · gold: knowledge · ember: experience`}
       onPointerDown={onPointerDownDrag}
       onClick={handleClickZone}
+      onDoubleClick={onOpen}
       onContextMenu={onContextMenu}
     />
   );
