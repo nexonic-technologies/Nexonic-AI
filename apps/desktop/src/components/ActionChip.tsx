@@ -6,7 +6,7 @@ import { Icon } from "./Icon";
 import { inDesktop, ipc, type WorkflowStep } from "../lib/ipc";
 import type { StepKind, TurnAction, WorkflowStepItem } from "../lib/conversation";
 
-const OPEN: Partial<Record<StepKind, string>> = { app: "the app", url: "the website", file: "the file", folder: "the folder" };
+const OPEN: Partial<Record<StepKind, string>> = { app: "the app", url: "the website", file: "the file", folder: "the folder", settings: "settings:" };
 
 /** Short readable description of a single action or step. */
 export function describeStep(a: Pick<WorkflowStepItem, "kind" | "target">) {

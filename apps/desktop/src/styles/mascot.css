@@ -453,3 +453,42 @@ html.mascot-mode, body.mascot-body {
 .nexo-read-ask small { color: var(--muted, #b6bdd6); line-height: 1.35; }
 .nexo-read-ask span { display: flex; gap: 6px; flex-wrap: wrap; }
 [data-theme="light"] .nexo-read-ask { background: rgb(15 20 50 / 0.04); border-color: rgb(15 20 50 / 0.1); }
+
+/* M100: live activity strip and task report (glass, calm) */
+.nexo-live, .nexo-report {
+  border-radius: 14px;
+  background: rgb(18 22 50 / 0.72);
+  border: 1px solid rgb(255 255 255 / 0.1);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07), 0 12px 30px -16px rgb(0 0 0 / 0.6);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  color: var(--text, #eef2ff);
+  font-size: 12px;
+}
+.nexo-live { width: min(300px, 100%); padding: 8px 10px; margin-bottom: 6px; }
+.nexo-live-h, .nexo-report-h { display: flex; align-items: center; gap: 6px; }
+.nexo-live-h small, .nexo-report-h small { color: var(--muted, #b6bdd6); flex: 1; }
+.nexo-live-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--core, #8b5cf6);
+  box-shadow: 0 0 0 0 rgb(139 92 246 / 0.6);
+  animation: nexo-live-pulse 1.4s ease-out infinite;
+}
+@keyframes nexo-live-pulse { to { box-shadow: 0 0 0 7px rgb(139 92 246 / 0); } }
+.nexo-live ol, .nexo-report ol { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; }
+.nexo-live li, .nexo-report li { padding-left: 18px; position: relative; line-height: 1.35; }
+.nexo-live li::before, .nexo-report li::before { position: absolute; left: 0; width: 14px; text-align: center; }
+li.st-done::before { content: "✓"; color: #34d399; }
+li.st-failed::before { content: "✗"; color: #f87171; }
+li.st-ask::before { content: "…"; color: #fbbf24; }
+li.st-declined::before { content: "–"; color: #94a3b8; }
+.nexo-live li:last-child { font-weight: 600; }
+.nexo-report { padding: 10px 12px; margin-bottom: 8px; max-height: 220px; overflow: auto; }
+.nexo-report-goal { margin: 6px 0 0; color: var(--muted, #b6bdd6); font-style: italic; }
+.nexo-report-out { margin: 8px 0 0; line-height: 1.4; }
+[data-theme="light"] .nexo-live, [data-theme="light"] .nexo-report {
+  background: rgb(255 255 255 / 0.78);
+  border-color: rgb(15 20 50 / 0.1);
+  color: var(--text, #0a0e24);
+}
+@media (prefers-reduced-motion: reduce) { .nexo-live-dot { animation: none; } }

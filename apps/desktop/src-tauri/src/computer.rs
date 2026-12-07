@@ -193,8 +193,249 @@ pub fn computer_open(
                 .into(),
         );
     }
+    if kind == "settings" {
+        let uri = settings_uri(&target, cfg!(target_os = "windows"));
+        open_external_scheme(&uri)?;
+        return Ok(settings_label(&target));
+    }
     let home = home_dir()?;
     open_with_dirs(&kind, &target, &home, &app_dirs())
+}
+
+/// M100: settings panes Nexo can open directly (macOS System Settings ids,
+/// Windows ms-settings pages). Unknown names open the Settings app itself.
+const SETTINGS_PANES: &[(&[&str], &str, &str)] = &[
+    (
+        &[
+            "display",
+            "displays",
+            "brightness",
+            "night shift",
+            "resolution",
+        ],
+        "com.apple.Displays-Settings.extension",
+        "display",
+    ),
+    (
+        &[
+            "sound",
+            "volume",
+            "audio",
+            "output",
+            "input",
+            "microphone level",
+        ],
+        "com.apple.Sound-Settings.extension",
+        "sound",
+    ),
+    (
+        &["wi-fi", "wifi", "wireless"],
+        "com.apple.wifi-settings-extension",
+        "network-wifi",
+    ),
+    (
+        &["network", "ethernet", "vpn", "proxy"],
+        "com.apple.Network-Settings.extension",
+        "network",
+    ),
+    (&["bluetooth"], "com.apple.BluetoothSettings", "bluetooth"),
+    (
+        &["battery", "power", "energy", "power mode"],
+        "com.apple.Battery-Settings.extension",
+        "batterysaver",
+    ),
+    (
+        &["notifications", "notification"],
+        "com.apple.Notifications-Settings.extension",
+        "notifications",
+    ),
+    (
+        &["focus", "do not disturb", "dnd"],
+        "com.apple.Focus-Settings.extension",
+        "quiethours",
+    ),
+    (
+        &[
+            "appearance",
+            "dark mode",
+            "light mode",
+            "accent colour",
+            "accent color",
+            "colors",
+            "colours",
+        ],
+        "com.apple.Appearance-Settings.extension",
+        "colors",
+    ),
+    (
+        &[
+            "desktop",
+            "dock",
+            "desktop & dock",
+            "taskbar",
+            "menu bar",
+            "stage manager",
+            "hot corners",
+        ],
+        "com.apple.Desktop-Settings.extension",
+        "taskbar",
+    ),
+    (
+        &["wallpaper", "background"],
+        "com.apple.Wallpaper-Settings.extension",
+        "personalization-background",
+    ),
+    (
+        &["screen saver", "screensaver"],
+        "com.apple.ScreenSaver-Settings.extension",
+        "lockscreen",
+    ),
+    (
+        &["lock screen", "screen lock", "sleep"],
+        "com.apple.Lock-Screen-Settings.extension",
+        "lockscreen",
+    ),
+    (
+        &[
+            "keyboard",
+            "shortcuts",
+            "keyboard shortcuts",
+            "input sources",
+            "dictation",
+        ],
+        "com.apple.Keyboard-Settings.extension",
+        "keyboard",
+    ),
+    (
+        &["trackpad", "touchpad"],
+        "com.apple.Trackpad-Settings.extension",
+        "devices-touchpad",
+    ),
+    (
+        &["mouse"],
+        "com.apple.Mouse-Settings.extension",
+        "mousetouchpad",
+    ),
+    (
+        &[
+            "privacy",
+            "security",
+            "privacy & security",
+            "permissions",
+            "location services",
+            "screen recording",
+            "accessibility permission",
+        ],
+        "com.apple.settings.PrivacySecurity.extension",
+        "privacy",
+    ),
+    (
+        &[
+            "accessibility",
+            "zoom",
+            "voiceover",
+            "narrator",
+            "text size",
+        ],
+        "com.apple.Accessibility-Settings.extension",
+        "easeofaccess",
+    ),
+    (
+        &["users", "users & groups", "accounts", "account"],
+        "com.apple.Users-Groups-Settings.extension",
+        "yourinfo",
+    ),
+    (
+        &["general", "about", "about this mac"],
+        "com.apple.systempreferences.GeneralSettings",
+        "about",
+    ),
+    (
+        &["software update", "update", "updates", "windows update"],
+        "com.apple.Software-Update-Settings.extension",
+        "windowsupdate",
+    ),
+    (
+        &["storage", "disk space"],
+        "com.apple.settings.Storage",
+        "storagesense",
+    ),
+    (
+        &[
+            "date & time",
+            "date and time",
+            "time zone",
+            "timezone",
+            "clock",
+        ],
+        "com.apple.Date-Time-Settings.extension",
+        "dateandtime",
+    ),
+    (
+        &["sharing", "airdrop", "remote login", "file sharing"],
+        "com.apple.Sharing-Settings.extension",
+        "crossdevice",
+    ),
+    (
+        &["printers", "printer", "scanners", "print"],
+        "com.apple.Print-Scan-Settings.extension",
+        "printers",
+    ),
+    (
+        &["control center", "control centre"],
+        "com.apple.ControlCenter-Settings.extension",
+        "taskbar",
+    ),
+    (
+        &["siri", "cortana", "voice assistant"],
+        "com.apple.Siri-Settings.extension",
+        "privacy-speech",
+    ),
+    (
+        &["login items", "startup apps", "open at login"],
+        "com.apple.LoginItems-Settings.extension",
+        "startupapps",
+    ),
+    (
+        &["language", "language & region", "region"],
+        "com.apple.Localization-Settings.extension",
+        "regionlanguage",
+    ),
+];
+
+fn settings_entry(
+    name: &str,
+) -> Option<&'static (&'static [&'static str], &'static str, &'static str)> {
+    let n = name
+        .trim()
+        .trim_end_matches(" settings")
+        .trim()
+        .to_lowercase();
+    SETTINGS_PANES
+        .iter()
+        .find(|(names, _, _)| names.iter().any(|x| *x == n))
+        .or_else(|| {
+            SETTINGS_PANES
+                .iter()
+                .find(|(names, _, _)| names.iter().any(|x| x.len() > 3 && n.contains(x)))
+        })
+}
+
+/// The system URI for a settings pane; the Settings app itself when unknown.
+pub fn settings_uri(name: &str, windows: bool) -> String {
+    match (settings_entry(name), windows) {
+        (Some((_, _, win)), true) => format!("ms-settings:{win}"),
+        (Some((_, mac, _)), false) => format!("x-apple.systempreferences:{mac}"),
+        (None, true) => "ms-settings:".into(),
+        (None, false) => "x-apple.systempreferences:".into(),
+    }
+}
+
+fn settings_label(name: &str) -> String {
+    match settings_entry(name) {
+        Some((names, _, _)) => format!("{} settings", names[0]),
+        None => "Settings".into(),
+    }
 }
 
 fn open_with_dirs(
@@ -701,6 +942,10 @@ pub fn validate_step(
             kind: "url".into(),
             target: web_link(clean_target)?,
         }),
+        "settings" => Ok(WorkflowStep {
+            kind: "settings".into(),
+            target: clean_target.chars().take(80).collect(),
+        }),
         "file" | "folder" | "reveal" => {
             let want_dir = match clean_kind {
                 "file" => Some(false),
@@ -890,6 +1135,14 @@ pub async fn computer_workflow(
                     }
                     res
                 }
+                "settings" => {
+                    let uri = settings_uri(&step.target, cfg!(target_os = "windows"));
+                    let res = open_external_scheme(&uri).map(|_| settings_label(&step.target));
+                    if res.is_ok() {
+                        std::thread::sleep(Duration::from_millis(600));
+                    }
+                    res
+                }
                 "type" | "keys" | "click" => run_act_blocking(&app, &step.kind, &step.target),
                 "wait" => {
                     let ms = parse_wait_ms(&step.target).unwrap_or(300);
@@ -979,6 +1232,24 @@ mod tests {
             "https://nexonictechnologies.com/"
         );
         assert!(web_link("http://example.com/a?b=1").is_ok());
+        // M100: settings panes
+        assert_eq!(
+            settings_uri("Displays", false),
+            "x-apple.systempreferences:com.apple.Displays-Settings.extension"
+        );
+        assert_eq!(
+            settings_uri("bluetooth settings", true),
+            "ms-settings:bluetooth"
+        );
+        assert_eq!(
+            settings_uri("turn on night shift", false),
+            "x-apple.systempreferences:com.apple.Displays-Settings.extension"
+        );
+        assert_eq!(
+            settings_uri("something unknown", false),
+            "x-apple.systempreferences:"
+        );
+        assert_eq!(settings_uri("Wi-Fi", true), "ms-settings:network-wifi");
         assert!(web_link("file:///etc/passwd").is_err());
         assert!(web_link("javascript:alert(1)").is_err());
         assert!(web_link("localhost").is_err());

@@ -105,7 +105,7 @@ export interface SkillsState {
 }
 
 export interface WorkflowStep {
-  kind: "app" | "url" | "file" | "folder" | "reveal" | "type" | "keys" | "press" | "click" | "wait";
+  kind: "app" | "url" | "file" | "folder" | "reveal" | "settings" | "type" | "keys" | "press" | "click" | "wait";
   target: string;
 }
 
@@ -904,7 +904,7 @@ export const ipc = {
   /** Installed apps (Computer Control). */
   computerApps: () => call<string[]>("computer_apps"),
   /** Opens an app, web link, file or folder, or shows a file in Finder; needs Computer automation. */
-  computerOpen: (kind: "app" | "url" | "file" | "folder" | "reveal", target: string) =>
+  computerOpen: (kind: "app" | "url" | "file" | "folder" | "reveal" | "settings", target: string) =>
     call<string>("computer_open", { kind, target }),
   /** Types text, presses keys or clicks a named button in the app the user was using; needs Computer automation. */
   computerAct: (kind: "type" | "keys" | "click", value: string) => call<string>("computer_act", { kind, value }),
