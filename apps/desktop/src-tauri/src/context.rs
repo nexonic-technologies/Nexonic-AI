@@ -944,11 +944,15 @@ pub async fn context_selection(
     state: State<'_, AppState>,
 ) -> Result<ContextText, String> {
     allowed(&state, Capability::Applications, "Applications")?;
-    run(
+    let out = run(
         &app,
         vec!["selection".into(), std::process::id().to_string()],
     )
-    .await
+    .await;
+    if let Ok(c) = &out {
+        crate::cognition::pulse_later(&app, "Perception", format!("Read {}", c.label), true);
+    }
+    out
 }
 
 /// One photo from the camera when the user asks; its text read on the Mac.
@@ -958,7 +962,16 @@ pub async fn context_camera(
     state: State<'_, AppState>,
 ) -> Result<ContextText, String> {
     allowed(&state, Capability::Camera, "Camera")?;
-    run(&app, vec!["camera".into()]).await
+    let out = run(&app, vec!["camera".into()]).await;
+    if out.is_ok() {
+        crate::cognition::pulse_later(
+            &app,
+            "Perception",
+            "Looked through the camera".into(),
+            false,
+        );
+    }
+    out
 }
 
 /// A document the user picked (raw body; header `x-name`). The copy is deleted after reading.

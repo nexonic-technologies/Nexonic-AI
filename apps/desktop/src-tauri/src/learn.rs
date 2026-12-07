@@ -794,9 +794,32 @@ fn note_blocking(app: &AppHandle, text: String) -> Result<usize, String> {
     };
     if learned_added + immediate_added > 0 {
         let _ = app.emit("learned-changed", ());
+        crate::cognition::pulse_later(
+            app,
+            "Learning",
+            format!(
+                "Learned {} new thing{}",
+                learned_added + immediate_added,
+                if learned_added + immediate_added == 1 {
+                    ""
+                } else {
+                    "s"
+                }
+            ),
+            true,
+        );
     }
     if skills_added > 0 {
         let _ = app.emit("skills-changed", ());
+        crate::cognition::pulse_later(
+            app,
+            "Learning",
+            format!(
+                "Picked up {skills_added} new skill{}",
+                if skills_added == 1 { "" } else { "s" }
+            ),
+            true,
+        );
     }
     Ok(learned_added + skills_added + immediate_added)
 }

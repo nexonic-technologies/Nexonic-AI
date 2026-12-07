@@ -269,6 +269,16 @@ fn weekly_context(state: &AppState, now: &Now) -> String {
 }
 
 fn deliver(app: &AppHandle, kind: &str, context: String) {
+    crate::cognition::pulse_later(
+        app,
+        "Planning",
+        match kind {
+            "weekly" => "Weekly summary prepared".into(),
+            "headsup" => "Meeting heads-up prepared".into(),
+            _ => "Morning briefing prepared".into(),
+        },
+        true,
+    );
     let ai = crate::personalize::assistant_name(&app.state::<AppState>());
     let body = if kind == "weekly" {
         "Your weekly summary is ready."

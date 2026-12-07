@@ -53,6 +53,8 @@ export function NeuralCore({
   reduced = false,
   focus = null,
   state = "idle",
+  feed = null,
+  mass = 0,
 }: {
   activity?: number;
   motion?: MotionLevel;
@@ -60,6 +62,10 @@ export function NeuralCore({
   focus?: string | null;
   /** Nexo's real presence state: shapes the orb and drives the heartbeat. */
   state?: PresenceState;
+  /** M109: a faculty's work arriving in the core (bump `at`). Real events only. */
+  feed?: { id: string; at: number } | null;
+  /** M109: 0–1, how much the core holds (from the real memory count). */
+  mass?: number;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const activityRef = useRef(activity);
@@ -68,6 +74,10 @@ export function NeuralCore({
   activityRef.current = activity;
   focusRef.current = focus;
   stateRef.current = state;
+  const feedRef = useRef(feed);
+  const massRef = useRef(mass);
+  feedRef.current = feed;
+  massRef.current = mass;
 
   useEffect(() => {
     const el = host.current;
@@ -134,6 +144,11 @@ export function NeuralCore({
       // Living layer (M93): slow idle breath, and a flash that fires when Nexo's state changes.
       uBreath: { value: 0 },
       uPulse: { value: 0 },
+      // M109: work fed in by each faculty charges its sector of the ring (decays),
+      // and the nucleus grows denser and brighter with what the core holds.
+      uCharge: { value: [0, 0, 0, 0, 0, 0] },
+      uChargeA: { value: NODE_ORDER.map((n) => NODE_ANGLES[n]!) },
+      uMass: { value: 0 },
     };
 
     const bandGLSL = /* glsl */ `
@@ -146,9 +161,18 @@ export function NeuralCore({
         return p * (uBeat * 0.2 * wave);
       }
       float wrapd(float a, float b){ float d = mod(a - b + 3.14159265, 6.2831853) - 3.14159265; return abs(d); }
+      uniform float uCharge[6];
+      uniform float uChargeA[6];
+      uniform float uMass;
+      // M109: a sector flares (brighter, longer spikes) while its faculty feeds the core.
+      float charge(float theta){
+        float c = 0.0;
+        for (int i = 0; i < 6; i++) c += uCharge[i] * exp(-pow(wrapd(theta, uChargeA[i]) / 0.42, 2.0));
+        return c;
+      }
       vec2 bands(float theta){
         float w = 0.55 + uActivity * 0.25;
-        float s = exp(-pow(wrapd(theta, uBand) / w, 2.0));
+        float s = exp(-pow(wrapd(theta, uBand) / w, 2.0)) + charge(theta) * 1.25;
         float n = exp(-pow(wrapd(theta, uBand + 3.14159265) / w, 2.0));
         return vec2(s, n);
       }
@@ -456,9 +480,9 @@ export function NeuralCore({
           vec3 lightCol = pow(clamp(c * (0.55 + 0.52 * front), 0.0, 1.0), vec3(1.6)) * 0.84
                + c * (hi * 0.45 + uHeart * 0.2) + vec3(0.15, 0.22, 0.35) * g;
           vCol = mix(darkCol, lightCol, uLight);
-          vA = clamp((0.22 + 0.78 * pow(front, 1.2) + hi * 0.4 + g * 0.6) * (1.0 - uDim * 0.55) * mix(1.0, 1.22, uLight), 0.0, 1.0);
+          vA = clamp((0.22 + uMass * 0.18 + 0.78 * pow(front, 1.2) + hi * 0.4 + g * 0.6) * (1.0 - uDim * 0.55) * mix(1.0, 1.22, uLight), 0.0, 1.0);
           vec4 mv = viewMatrix * vec4(wp, 1.0);
-          gl_PointSize = (1.7 + 4.4 * f2 + hi * 2.6 + uHeart * 1.8 + g * 3.0) * uPixel * (7.4 / -mv.z);
+          gl_PointSize = (1.7 + 4.4 * f2 + hi * 2.6 + uHeart * 1.8 + g * 3.0 + uPulse * 1.6) * (1.0 + uMass * 0.35) * uPixel * (7.4 / -mv.z);
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
@@ -479,11 +503,11 @@ export function NeuralCore({
       blending: THREE.AdditiveBlending,
       vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: /* glsl */ `
-        uniform vec3 uCore, uFocusCol; uniform float uHeart, uDim, uThink, uSpeak, uFocusK, uLight, uBreath, uPulse;
+        uniform vec3 uCore, uFocusCol; uniform float uHeart, uDim, uThink, uSpeak, uFocusK, uLight, uBreath, uPulse, uMass;
         varying vec2 vUv;
         void main(){
           float r = length(vUv - 0.5) * 2.0;
-          float g = exp(-r * r * 6.0) * (0.26 + 0.38 * uHeart + 0.08 * (uThink + uSpeak) + 0.07 * uBreath + 0.45 * uPulse) * (1.0 - uDim * 0.6);
+          float g = exp(-r * r * 6.0) * (0.26 + 0.2 * uMass + 0.38 * uHeart + 0.08 * (uThink + uSpeak) + 0.07 * uBreath + 0.45 * uPulse) * (1.0 - uDim * 0.6);
           // cool white-violet glow in dark mode; soft vivid halo in light mode
           vec3 col = mix(mix(uCore, vec3(0.62, 0.74, 1.0), 0.55), uFocusCol, uFocusK * 0.6);
           vec3 lightHalo = mix(uCore, uFocusCol, uFocusK * 0.65);
@@ -772,6 +796,8 @@ export function NeuralCore({
     let auraT = 0;
     let lastState: PresenceState = stateRef.current;
     let pulse = 0;
+    let lastFeed = feedRef.current?.at ?? 0;
+    const charge = shared.uCharge.value as number[];
 
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
@@ -813,6 +839,22 @@ export function NeuralCore({
           ripIndex++;
         }
       }
+      // M109: work arriving from a faculty: its sector flares, a wave runs out
+      // from where it entered, and the nucleus takes a beat.
+      const fd = feedRef.current;
+      if (fd && fd.at !== lastFeed) {
+        lastFeed = fd.at;
+        const i = NODE_ORDER.indexOf(fd.id as (typeof NODE_ORDER)[number]);
+        if (i >= 0) {
+          charge[i] = Math.min(1.6, charge[i]! + (reduced ? 0.4 : 1));
+          const a = NODE_ANGLES[fd.id]!;
+          shared.uRip.value[ripIndex % 4]!.set(Math.cos(a) * R, Math.sin(a) * R, shared.uClock.value, reduced ? 0.25 : 0.7);
+          ripIndex++;
+          pulse = Math.max(pulse, reduced ? 0.25 : 0.65);
+        }
+      }
+      for (let i = 0; i < 6; i++) charge[i] = charge[i]! * Math.exp(-dt * 1.1);
+      shared.uMass.value += (Math.min(Math.max(massRef.current, 0), 1) - shared.uMass.value) * Math.min(dt * 1.5, 1);
       pulse *= Math.exp(-dt * 3.2);
       shared.uPulse.value = pulse;
       const auraSpeed = 0.35 + shared.uThink.value * 1.5 + shared.uWork.value * 1.1 + shared.uSpeak.value * (0.5 + voiceEnv) + shared.uListen.value * 0.6 + pulse * 2;

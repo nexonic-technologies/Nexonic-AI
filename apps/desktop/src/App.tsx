@@ -52,6 +52,7 @@ import { ai, DEFAULT_ASSISTANT_NAME, setAssistantName } from "./lib/assistant";
 import { buildFallbackChain, describeActiveBrain } from "./lib/brainUi";
 import { chipShort, isAppleOs, systemTooltip } from "./lib/systemChip";
 import { trapDialogTabKey, useDialogFocusTrap } from "./lib/a11y";
+import { ageSecs, coreMass, useCognition } from "./lib/cognition";
 
 const MemoryReview = lazy(() => import("./components/MemoryReview").then((m) => ({ default: m.MemoryReview })));
 const LocalRuntimesPanel = lazy(() => import("./components/LocalRuntimesPanel").then((m) => ({ default: m.LocalRuntimesPanel })));
@@ -212,6 +213,20 @@ export function App() {
   const nodeDrag = useRef<{ id: Node; sx: number; sy: number; moved: boolean } | null>(null);
   const [hoverNode, setHoverNode] = useState<Node | null>(null);
   const [burst, setBurst] = useState<{ id: string; at: number } | null>(null);
+  // M109: real work from the six faculties, carried into the core.
+  const cognition = useCognition();
+  const [coreFeed, setCoreFeed] = useState<{ id: string; at: number } | null>(null);
+  const [clock, setClock] = useState(() => Date.now());
+  const newestPulse = cognition.recent[0] ?? null;
+  useEffect(() => {
+    // tick only while something happened recently, so node states expire on time
+    if (ageSecs(newestPulse) > 95) return;
+    const id = window.setInterval(() => {
+      setClock(Date.now());
+      if (ageSecs(newestPulse) > 95) window.clearInterval(id);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [newestPulse]);
   const [draft, setDraft] = useState("");
   const [, setSentAt] = useState(0);
   const [palette, setPalette] = useState(false);
@@ -282,6 +297,7 @@ export function App() {
     autoSend: voicePrefs.autoSend,
     onHeard: (text) => setHeard({ text, at: performance.now() }),
     onFinal: (text) => {
+      if (text.trim()) void ipc.cognitionPulse("Perception", "Heard you").catch(() => undefined);
       // M101: "thanks, that's all" ends the voice conversation.
       if (isConversationEnd(text)) {
         voiceRef.current?.end();
@@ -468,8 +484,10 @@ export function App() {
       hearing,
       reading,
       actionActive,
+      live: cognition.faculties,
+      nowMs: clock,
     }),
-    [brain, perms, memoryInfo, memConsent, activeRoutines, convo.busy, convo.waiting, convo.speaking, convo.activeBrain, hearing, reading, actionActive],
+    [brain, perms, memoryInfo, memConsent, activeRoutines, convo.busy, convo.waiting, convo.speaking, convo.activeBrain, hearing, reading, actionActive, cognition.faculties, clock],
   );
   const nodeTelemetry = useMemo(() => resolveNodeTelemetry(telemetryInput), [telemetryInput]);
   const liveTelemetryFocus = useMemo(() => activeTelemetryNode(telemetryInput), [telemetryInput]);
@@ -712,6 +730,8 @@ export function App() {
   const orbState: PresenceState = awaitingApproval && coreState !== "speaking" ? "attention" : coreState;
   const activeMode = MODES.find((m) => m.id === mode) ?? MODES[0]!;
   const coreFocus = hoverNode ?? node ?? liveTelemetryFocus;
+  const mass = coreMass(Math.max(cognition.coreMemories, memoryInfo?.userVisible ?? 0));
+  const onArrive = useCallback((id: string) => setCoreFeed({ id, at: performance.now() }), []);
   // Voice drives the ring's energy bands; the core's heartbeat follows
   // Nexo's state (voice or text chat) inside NeuralCore.
   const coreActivity = speaker.talking || hearing ? 1 : 0;
@@ -919,10 +939,10 @@ export function App() {
         {section !== "presence" && <NeuralField motion={motion} reduced={reduced} pulse={section} />}
         {section !== "presence" ? <div className="page-shell" key={section}><Suspense fallback={null}><ScreenView screen={section} ctx={screenCtx} /></Suspense></div> : <>
         <section className="stage" aria-label={`${ai()} Presence`} data-theme={theme}>
-          <StageBackdrop motion={motion} reduced={reduced} activity={coreActivity} focus={coreFocus} theme={theme} />
+          <StageBackdrop motion={motion} reduced={reduced} activity={coreActivity} focus={coreFocus} theme={theme} feed={coreFeed} mass={mass} />
           <StageAura reduced={reduced} />
           <div className="core" ref={coreRef} data-active={coreActivity > 0} data-state={coreState}>
-            <NeuralCore motion={motion} reduced={reduced} activity={coreActivity} focus={coreFocus} state={orbState} />
+            <NeuralCore motion={motion} reduced={reduced} activity={coreActivity} focus={coreFocus} state={orbState} feed={coreFeed} mass={mass} />
             <svg className="links" viewBox="0 0 600 400" preserveAspectRatio="none" aria-hidden="true">
               <circle className="hud-ring" cx="300" cy="200" r="108" />
               {nodes.map((n) => {
@@ -938,7 +958,12 @@ export function App() {
                 );
               })}
             </svg>
-            <DataLinks colors={NODE_COLORS} focus={coreFocus} burst={burst} activity={coreActivity} reduced={reduced} layoutKey={`${live}-${narrow}-${traceTick}-${JSON.stringify(nodePos)}`} />
+            <DataLinks colors={NODE_COLORS} focus={coreFocus} burst={burst} activity={coreActivity} reduced={reduced} layoutKey={`${live}-${narrow}-${traceTick}-${JSON.stringify(nodePos)}`} feed={cognition.feed} onArrive={onArrive} />
+            {cognition.feed && (
+              <div className="cog-ticker" key={cognition.feed.at} role="status" style={{ ["--node-c" as string]: NODE_COLORS[cognition.feed.id] }}>
+                <i aria-hidden="true" /><b>{cognition.feed.id}</b><span>{cognition.feed.label}</span>
+              </div>
+            )}
             <span className="sr-only" role="status">Autonomous {ai()} · {coreActivity > 0 ? "voice heartbeat active" : "resting"}</span>
             {nodes.map((n) => {
               const rawPos = nodePos[n.id];
@@ -946,7 +971,7 @@ export function App() {
               return (
               <button key={n.id} className={`node ${n.pos} ${effPos ? "moved" : ""}`} data-node={n.id} data-live={n.active} data-ready={n.ready} data-spot aria-pressed={node === n.id}
                 style={{ ["--node-c" as string]: NODE_COLORS[n.id], ...(effPos ? { left: `${effPos.x}%`, top: `${effPos.y}%`, right: "auto", bottom: "auto" } : {}) }}
-                title="Drag to move · double-click to put back"
+                title={`${n.status}\nDrag to move · double-click to put back`}
                 onPointerDown={(e) => {
                   if (e.button !== 0) return;
                   e.stopPropagation();

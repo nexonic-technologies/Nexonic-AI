@@ -17,6 +17,8 @@ interface Pulse {
   speed: number; // path lengths per second
   size: number;
   life: number; // >0 for burst pulses: they fade out instead of looping
+  /** M109: real work being carried into the core; reports its arrival once. */
+  packet?: boolean;
 }
 
 interface Line {
@@ -26,6 +28,7 @@ interface Line {
   len: number;
   pulses: Pulse[];
   energy: number; // 0..1 smoothed
+  hot: number; // seconds left of real-work glow (M109)
 }
 
 const SAMPLES = 72;
@@ -72,6 +75,8 @@ export function DataLinks({
   activity,
   reduced,
   layoutKey,
+  feed = null,
+  onArrive,
 }: {
   colors: Record<string, string>;
   /** Hovered or selected node. */
@@ -83,11 +88,17 @@ export function DataLinks({
   reduced: boolean;
   /** Changes when node positions change, so paths are re-read. */
   layoutKey: string;
+  /** M109: real work from a faculty: a packet runs down its line into the core. */
+  feed?: { id: string; at: number; label?: string } | null;
+  /** Called when a fed packet reaches the core. */
+  onArrive?: (id: string) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const lines = useRef<Map<string, Line>>(new Map());
   const props = useRef({ focus, activity, reduced });
   props.current = { focus, activity, reduced };
+  const arriveRef = useRef(onArrive);
+  arriveRef.current = onArrive;
 
   // read and sample the SVG paths (in CSS pixels of the core box)
   useEffect(() => {
@@ -128,6 +139,7 @@ export function DataLinks({
           len,
           pulses: prev?.pulses ?? seed(),
           energy: prev?.energy ?? 0,
+          hot: prev?.hot ?? 0,
         });
       });
       for (const id of [...lines.current.keys()]) if (!seen.has(id)) lines.current.delete(id);
@@ -149,6 +161,24 @@ export function DataLinks({
     }
     line.energy = 1;
   }, [burst]);
+
+  // M109: real work: a bright packet with an escort runs into the core.
+  useEffect(() => {
+    if (!feed) return;
+    const line = lines.current.get(feed.id);
+    if (!line) {
+      arriveRef.current?.(feed.id);
+      return;
+    }
+    if (props.current.reduced) {
+      line.hot = 1.2;
+      arriveRef.current?.(feed.id);
+      return;
+    }
+    line.pulses.push({ t: 0, dir: 1, speed: 0.7, size: 2.8, life: 1, packet: true });
+    for (let i = 1; i <= 3; i++) line.pulses.push({ t: -i * 0.06, dir: 1, speed: 0.7, size: 1.4 - i * 0.2, life: 1 });
+    line.hot = 1.8;
+  }, [feed]);
 
   useEffect(() => {
     const cv = canvas.current;
@@ -197,7 +227,8 @@ export function DataLinks({
           }
           near = Math.max(0, 1 - best / 46);
         }
-        const want = Math.max(f === line.id ? 1 : 0, near, act * 0.7);
+        line.hot = Math.max(0, line.hot - dt);
+        const want = Math.max(f === line.id ? 1 : 0, near, act * 0.7, Math.min(1, line.hot));
         line.energy += (want - line.energy) * Math.min(dt * 5, 1);
         const e = line.energy;
         const [r, g, b] = isLight ? (LIGHT_LINE_RGB[line.id] ?? line.color) : line.color;
@@ -230,6 +261,10 @@ export function DataLinks({
         const keep: Pulse[] = [];
         for (const p of line.pulses) {
           p.t += p.dir * p.speed * speedK * dt;
+          if (p.packet && p.t >= 0.97) {
+            p.packet = false;
+            arriveRef.current?.(line.id);
+          }
           if (p.life > 0) {
             // burst pulses travel once, then disappear
             if ((p.dir === 1 && p.t > 1.05) || (p.dir === -1 && p.t < -0.05)) continue;
@@ -247,7 +282,9 @@ export function DataLinks({
           const cr = isLight ? r : inbound ? r : Math.round(r + (255 - r) * 0.6);
           const cg = isLight ? g : inbound ? g : Math.round(g + (255 - g) * 0.6);
           const cb = isLight ? b : inbound ? b : Math.round(b + (255 - b) * 0.6);
-          const alpha = (isLight ? 0.72 + e * 0.28 : 0.55 + e * 0.45) * fade;
+          // idle flow stays faint; real work (bursts and packets) is bright
+          const idleK = p.life > 0 ? 1 : 0.45 + e * 0.55;
+          const alpha = (isLight ? 0.72 + e * 0.28 : 0.55 + e * 0.45) * fade * idleK;
           const size = (1.1 + e * 1.1) * p.size;
           const grad = ctx.createLinearGradient(tail.x, tail.y, head.x, head.y);
           grad.addColorStop(0, `rgba(${cr},${cg},${cb},0)`);

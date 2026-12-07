@@ -156,6 +156,7 @@ fn tick(app: &AppHandle) {
         };
         let _ = app.notification().builder().title(title).body(body).show();
         let _ = app.emit("routine-due", r);
+        crate::cognition::pulse_later(app, "Planning", format!("Routine due: {}", r.text), true);
     }
     for r in &missed {
         let _ = app.emit("routine-missed", r);

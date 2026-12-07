@@ -9,6 +9,13 @@ import { levels } from "../lib/levels";
  * `--intelligence` tokens so Light/Dark modes and all 4 accent palettes harmonize
  * automatically while keeping the 3D Core and cognitive node labels razor-sharp.
  * Never fakes voice activity: motion stays calm until real audio or speech wakes it.
+ *
+ * M109: a living neural web behind the core. Drifting nodes link up into a
+ * constellation, tinted like the ring sector they sit behind; near the cursor
+ * the links light up and lean toward it, and a click sends a wave through the
+ * web. When a faculty's real work reaches the core, a wave in that faculty's
+ * colour runs out from the core across the web. The web grows a little
+ * brighter as the core holds more memories.
  */
 
 const NODE_HEX: Record<string, string> = {
@@ -18,6 +25,12 @@ const NODE_HEX: Record<string, string> = {
   Planning: "#9ef05a",
   Learning: "#ffd24a",
   Action: "#ff7a45",
+};
+
+const NODE_ORDER = ["Reasoning", "Perception", "Memory", "Planning", "Learning", "Action"] as const;
+/** Screen angles of each faculty's sector (match the ring in NeuralCore). */
+const NODE_ANGLES: Record<string, number> = {
+  Reasoning: 2.35, Perception: 0.8, Memory: 2.95, Planning: 0.2, Learning: 3.75, Action: -0.6,
 };
 
 const SPEED_SCALE: Record<MotionLevel, number> = {
@@ -75,6 +88,12 @@ const FRAG = /* glsl */ `
   uniform vec3 uCore;
   uniform vec3 uFocusCol;
   uniform float uFocusK;
+  uniform vec3 uNodeCol[6];
+  uniform float uNodeAng[6];
+  uniform vec3 uFeedCol;
+  uniform float uFeedAge; // 0..1 while a feed wave runs, else 0
+  uniform float uMass;
+  uniform float uWeb;     // 0 = web off (motion off)
 
   float hash(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -103,6 +122,63 @@ const FRAG = /* glsl */ `
       a *= 0.5;
     }
     return v;
+  }
+
+  // the ring's colour at an angle around the core
+  vec3 sectorCol(float th) {
+    vec3 acc = vec3(0.0); float ws = 0.0;
+    for (int i = 0; i < 6; i++) {
+      float d = atan(sin(th - uNodeAng[i]), cos(th - uNodeAng[i]));
+      float w = exp(-pow(d / 0.7, 2.0));
+      acc += uNodeCol[i] * w; ws += w;
+    }
+    return acc / max(ws, 1e-3);
+  }
+
+  vec2 cellPt(vec2 c) {
+    float h = hash(c);
+    float h2 = hash(c + 17.31);
+    float sp = 0.18 + 0.22 * h;
+    return c + 0.5 + 0.36 * vec2(sin(uTime * sp + h * 6.283), cos(uTime * sp * 0.9 + h2 * 6.283));
+  }
+
+  float segDist(vec2 p, vec2 a, vec2 b) {
+    vec2 pa = p - a, ba = b - a;
+    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
+    return length(pa - ba * h);
+  }
+
+  // Constellation web: returns x = link light, y = node light.
+  vec2 web(vec2 g, vec2 gPtr, float ptrK, float scale) {
+    vec2 id = floor(g);
+    vec2 pts[9];
+    for (int y = -1; y <= 1; y++) {
+      for (int x = -1; x <= 1; x++) {
+        vec2 c = id + vec2(float(x), float(y));
+        vec2 p = cellPt(c);
+        // nodes lean toward the cursor
+        vec2 tp = gPtr - p;
+        p += tp * 0.16 * ptrK * exp(-dot(tp, tp) / 6.0);
+        pts[(y + 1) * 3 + (x + 1)] = p;
+      }
+    }
+    float links = 0.0;
+    float nodes = 0.0;
+    for (int i = 0; i < 9; i++) {
+      float d = length(g - pts[i]);
+      float tw = 0.55 + 0.45 * sin(uTime * (1.3 + hash(floor(pts[i])) * 2.0) + hash(floor(pts[i]) + 3.1) * 6.283);
+      nodes += smoothstep(0.075, 0.0, d) * tw + exp(-d * d * 60.0) * 0.25 * tw;
+      if (i != 4) {
+        vec2 a = pts[4];
+        vec2 b = pts[i];
+        float len = length(b - a);
+        float fade = smoothstep(1.55, 0.7, len);
+        float near = exp(-dot((a + b) * 0.5 - gPtr, (a + b) * 0.5 - gPtr) / 5.5) * ptrK;
+        float w = 0.02 + near * 0.016;
+        links += smoothstep(w, 0.0, segDist(g, a, b)) * fade * (0.45 + near * 2.2);
+      }
+    }
+    return vec2(links, nodes);
   }
 
   float wisp(vec2 uv, vec2 center, float aspect, float r) {
@@ -174,12 +250,41 @@ const FRAG = /* glsl */ `
     vec2 pDiff = (uv - uPointer) * vec2(aspect, 1.0);
     float ptrGlow = exp(-dot(pDiff, pDiff) * 7.5) * 0.075 * (0.5 + 0.5 * silkA);
 
-    vec3 darkCol = silkCol * silkEnergy * baseGain * liveGain + wispGlow * liveGain + silkCol * ptrGlow;
-    float darkAlpha = clamp(silkEnergy * 0.62 + (w1 + w2 + w3 + w4 + w5) * 0.16 + ptrGlow, 0.0, 0.85);
+    // M109: neural web
+    vec2 cen = vec2(0.5, 0.46);
+    vec2 rel = (uv - cen) * vec2(aspect, 1.0);
+    float rr = length(rel);
+    float th = atan(rel.y, rel.x);
+    float scale = 9.0;
+    vec2 g = vec2(q.x * aspect, q.y) * scale;
+    vec2 gPtr = vec2(uPointer.x * aspect, uPointer.y) * scale;
+    vec2 pd2 = (uv - uPointer) * vec2(aspect, 1.0);
+    float ptrNear = exp(-dot(pd2, pd2) * 9.0);
+    vec2 wb = uWeb > 0.5 ? web(g, gPtr, 1.0, scale) : vec2(0.0);
+    // a wave from the core when a faculty's work arrives
+    float feedFront = uFeedAge > 0.0 ? exp(-pow((rr - uFeedAge * 0.95) * 9.0, 2.0)) * (1.0 - uFeedAge) : 0.0;
+    // click ripple also lights the web
+    float clickFront = 0.0;
+    if (uRipple.z > 0.001 && uRipple.z < 1.0) {
+      vec2 rd2 = (uv - uRipple.xy) * vec2(aspect, 1.0);
+      clickFront = exp(-pow((length(rd2) - uRipple.z * 0.85) * 10.0, 2.0)) * (1.0 - uRipple.z);
+    }
+    vec3 webCol = mix(sectorCol(th), uFeedCol, clamp(feedFront * 1.4, 0.0, 1.0));
+    float ring = smoothstep(0.17, 0.42, rr);              // keep the core itself clean
+    float webK = ring * edgeMask * (0.55 + uMass * 0.45 + uActivity * 0.5 + ptrNear * 1.2 + feedFront * 3.0 + clickFront * 2.0);
+    float webL = (wb.x * 0.55 + wb.y * 0.9) * webK;
+
+    vec3 darkCol = silkCol * silkEnergy * baseGain * liveGain + wispGlow * liveGain + silkCol * ptrGlow + webCol * webL * 0.95;
+    float darkAlpha = clamp(silkEnergy * 0.62 + (w1 + w2 + w3 + w4 + w5) * 0.16 + ptrGlow + webL * 0.8, 0.0, 0.92);
 
     // Light mode: avoid low-RGB alpha (which draws grey/soot corners) and paint airy luminous color washes instead.
     vec3 lightSilk = mix(vec3(0.98), min(vec3(1.0), silkCol * 1.18 + vec3(0.18)), 0.78);
     float lightAlpha = clamp(silkEnergy * 0.14 + (w1 + w2 + w3 + w4 + w5) * 0.11 + ptrGlow * 0.45, 0.0, 0.24);
+    // light mode: the web is drawn as soft ink in the sector colours
+    vec3 lightWeb = webCol * 0.75;
+    float lw = clamp(webL * 0.5, 0.0, 0.5);
+    lightSilk = mix(lightSilk, lightWeb, lw / max(lightAlpha + lw, 1e-3));
+    lightAlpha = clamp(lightAlpha + lw, 0.0, 0.6);
 
     vec3 col = mix(darkCol, lightSilk, step(0.5, uLight));
     float alpha = mix(darkAlpha, lightAlpha, step(0.5, uLight));
@@ -194,12 +299,18 @@ export function StageBackdrop({
   activity = 0,
   focus = null,
   theme = "dark",
+  feed = null,
+  mass = 0,
 }: {
   motion?: MotionLevel;
   reduced?: boolean;
   activity?: number;
   focus?: string | null;
   theme?: Theme;
+  /** M109: a faculty's real work arriving in the core (bump `at`). */
+  feed?: { id: string; at: number } | null;
+  /** M109: 0–1, how much the core holds. */
+  mass?: number;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const activityRef = useRef(activity);
@@ -208,6 +319,10 @@ export function StageBackdrop({
   activityRef.current = activity;
   focusRef.current = focus;
   themeRef.current = theme;
+  const feedRef = useRef(feed);
+  const massRef = useRef(mass);
+  feedRef.current = feed;
+  massRef.current = mass;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -244,7 +359,15 @@ export function StageBackdrop({
       uCore: { value: new THREE.Color(0xa78bfa) },
       uFocusCol: { value: new THREE.Color(0x9d7bff) },
       uFocusK: { value: 0 },
+      uNodeCol: { value: NODE_ORDER.map((n) => new THREE.Color(NODE_HEX[n]!)) },
+      uNodeAng: { value: NODE_ORDER.map((n) => NODE_ANGLES[n]!) },
+      uFeedCol: { value: new THREE.Color(0xffffff) },
+      uFeedAge: { value: 0 },
+      uMass: { value: 0 },
+      uWeb: { value: motion === "off" ? 0 : 1 },
     };
+    let feedStart = -1;
+    let lastFeed = feedRef.current?.at ?? 0;
 
     const mat = new THREE.ShaderMaterial({
       uniforms,
@@ -330,6 +453,24 @@ export function StageBackdrop({
         uniforms.uFocusCol.value.lerp(targetFocusCol, Math.min(1, dt * 7 + 0.15));
       }
       uniforms.uFocusK.value += ((hex ? 1 : 0) - uniforms.uFocusK.value) * Math.min(1, dt * 6 + 0.1);
+
+      const fd = feedRef.current;
+      if (fd && fd.at !== lastFeed) {
+        lastFeed = fd.at;
+        const hexF = NODE_HEX[fd.id];
+        if (hexF) {
+          uniforms.uFeedCol.value.set(hexF);
+          feedStart = now;
+        }
+      }
+      if (feedStart > 0) {
+        const fa = (now - feedStart) / (reduced ? 900 : 1700);
+        if (fa >= 1) {
+          feedStart = -1;
+          uniforms.uFeedAge.value = 0;
+        } else uniforms.uFeedAge.value = Math.max(0.001, fa);
+      }
+      uniforms.uMass.value += (Math.min(1, Math.max(0, massRef.current)) - uniforms.uMass.value) * Math.min(1, dt * 1.5);
 
       if (rippleStart > 0) {
         const age = (now - rippleStart) / 1400;

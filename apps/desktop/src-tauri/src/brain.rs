@@ -703,9 +703,39 @@ pub async fn agent_reply(
     history: Vec<HistoryItem>,
     on_event: Channel<ReplyEvent>,
 ) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || reply_blocking(&app, &agent, history, &on_event))
-        .await
-        .map_err(|e| format!("reply worker failed: {e}"))?
+    let asked = history
+        .iter()
+        .rev()
+        .find(|h| matches!(h.role, Role::User))
+        .map(|h| h.content.clone())
+        .unwrap_or_default();
+    let app2 = app.clone();
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        reply_blocking(&app, &agent, history, &on_event)
+    })
+    .await
+    .map_err(|e| format!("reply worker failed: {e}"))?;
+    if let Ok(reply) = &out {
+        // M109: a reply is Reasoning; proposed steps are Planning. The chat
+        // itself is saved as a conversation, so these are not journaled twice.
+        let q: String = asked.chars().take(90).collect();
+        crate::cognition::pulse_later(
+            &app2,
+            "Reasoning",
+            format!("Thought about “{}”", q.trim()),
+            false,
+        );
+        let steps = crate::cognition::plan_steps(reply);
+        if steps > 0 {
+            crate::cognition::pulse_later(
+                &app2,
+                "Planning",
+                format!("Planned {steps} step{}", if steps == 1 { "" } else { "s" }),
+                false,
+            );
+        }
+    }
+    out
 }
 
 /// The user's Personality Studio settings, active acquired skills, and, while

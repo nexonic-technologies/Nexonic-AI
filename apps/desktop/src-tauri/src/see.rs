@@ -316,8 +316,15 @@ fn capture_linux_screen_blocking() -> Result<Seen, String> {
 /// Captures the window the user was working in once and reads its text.
 #[tauri::command]
 pub async fn see_screen(app: AppHandle, state: State<'_, AppState>) -> Result<Seen, String> {
-    let seen = capture(app, state).await?;
+    let seen = capture(app.clone(), state).await?;
     remember(&seen);
+    // M109: Perception, fed into the core.
+    let what = if seen.title.trim().is_empty() {
+        seen.app.clone()
+    } else {
+        format!("{} — {}", seen.app, seen.title)
+    };
+    crate::cognition::pulse_later(&app, "Perception", format!("Looked at {what}"), true);
     Ok(seen)
 }
 

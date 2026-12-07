@@ -24,6 +24,34 @@ export interface TelemetryInput {
   hearing: boolean;
   reading: string | null;
   actionActive: boolean;
+  /** M109: real pulses per faculty (from the `cognition` stream). */
+  live?: Partial<Record<CognitiveNodeId, { count: number; last: { label: string; at: number } | null }>>;
+  /** Wall clock in ms, for pulse ages (tests pass a fixed value). */
+  nowMs?: number;
+}
+
+/** A pulse this recent lights its node as working. */
+export const LIVE_SECS = 4;
+/** A pulse this recent is what the node says it just did. */
+const RECENT_SECS = 90;
+
+function age(input: TelemetryInput, id: CognitiveNodeId): number {
+  const last = input.live?.[id]?.last;
+  return last ? Math.max(0, (input.nowMs ?? Date.now()) / 1000 - last.at) : Infinity;
+}
+
+/** M109: overlay what each faculty really just did on its summary. */
+function withLive(input: TelemetryInput, n: NodeTelemetryState): NodeTelemetryState {
+  const l = input.live?.[n.id];
+  if (!l) return n;
+  const a = age(input, n.id);
+  const lifetime = l.count > 0 ? ` · ${l.count.toLocaleString()} so far` : "";
+  return {
+    ...n,
+    active: n.active || a < LIVE_SECS,
+    ready: n.ready || l.count > 0,
+    status: a < RECENT_SECS && l.last ? `${l.last.label} · just now${lifetime}` : `${n.status}${lifetime}`,
+  };
 }
 
 const AWARENESS_CAPS: Capability[] = [
@@ -115,7 +143,7 @@ export function resolveNodeTelemetry(input: TelemetryInput): Record<CognitiveNod
         ? "Confirmed apps, typing, clicks & 1–8 step workflows ready"
         : "Computer automation is off";
 
-  return {
+  const out: Record<CognitiveNodeId, NodeTelemetryState> = {
     Reasoning: { id: "Reasoning", status: reasoningStatus, active: reasoningActive, ready: Boolean(brain?.ready) },
     Perception: { id: "Perception", status: perceptionStatus, active: perceptionActive, ready: perceptionGrants > 0 },
     Memory: { id: "Memory", status: memoryStatus, active: false, ready: Boolean(memoryInfo?.persistent) },
@@ -123,6 +151,8 @@ export function resolveNodeTelemetry(input: TelemetryInput): Record<CognitiveNod
     Learning: { id: "Learning", status: learningStatus, active: false, ready: learningCount > 0 },
     Action: { id: "Action", status: actionStatus, active: actionActive, ready: autoGranted },
   };
+  for (const k of Object.keys(out) as CognitiveNodeId[]) out[k] = withLive(input, out[k]);
+  return out;
 }
 
 /** Returns the highest-priority currently active cognitive node for Core focus bands. */
@@ -131,5 +161,12 @@ export function activeTelemetryNode(input: TelemetryInput): CognitiveNodeId | nu
   if (input.hearing || input.reading) return "Perception";
   if (input.convoWaiting) return "Reasoning";
   if (input.convoSpeaking || input.convoBusy) return "Planning";
-  return null;
+  // M109: otherwise the faculty that most recently did real work, briefly
+  let best: CognitiveNodeId | null = null;
+  let bestAge = 2.5;
+  for (const id of Object.keys(input.live ?? {}) as CognitiveNodeId[]) {
+    const a = age(input, id);
+    if (a < bestAge) { best = id; bestAge = a; }
+  }
+  return best;
 }

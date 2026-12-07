@@ -178,6 +178,7 @@ pub fn computer_apps() -> Vec<String> {
 /// `kind`: "app" | "url" | "file" | "folder" | "reveal". Returns what was opened.
 #[tauri::command]
 pub fn computer_open(
+    app: AppHandle,
     state: State<'_, AppState>,
     kind: String,
     target: String,
@@ -196,10 +197,16 @@ pub fn computer_open(
     if kind == "settings" {
         let uri = settings_uri(&target, cfg!(target_os = "windows"));
         open_external_scheme(&uri)?;
-        return Ok(settings_label(&target));
+        let label = settings_label(&target);
+        crate::cognition::pulse_later(&app, "Action", label.clone(), true);
+        return Ok(label);
     }
     let home = home_dir()?;
-    open_with_dirs(&kind, &target, &home, &app_dirs())
+    let out = open_with_dirs(&kind, &target, &home, &app_dirs());
+    if let Ok(msg) = &out {
+        crate::cognition::pulse_later(&app, "Action", msg.clone(), true);
+    }
+    out
 }
 
 /// M100: settings panes Nexo can open directly (macOS System Settings ids,
@@ -876,7 +883,23 @@ pub async fn computer_act(
         "Computer automation",
     )?;
     let value = check_act(&kind, &value)?;
-    run_act_helper(&app, &kind, &value).await
+    let out = run_act_helper(&app, &kind, &value).await;
+    if out.is_ok() {
+        crate::cognition::pulse_later(&app, "Action", describe_act(&kind, &value), true);
+    }
+    out
+}
+
+/// M109: a short line for the Action stream and the core.
+pub fn describe_act(kind: &str, value: &str) -> String {
+    let v: String = value.chars().take(60).collect();
+    match kind {
+        "type" => format!("Typed “{v}”"),
+        "press" => format!("Pressed {v}"),
+        "click" | "clickat" => format!("Clicked {v}"),
+        "scroll" => format!("Scrolled {v}"),
+        _ => format!("{kind} {v}"),
+    }
 }
 
 fn run_act_blocking(app: &AppHandle, kind: &str, value: &str) -> Result<String, String> {

@@ -289,6 +289,7 @@ fn run_loop(app: AppHandle, wake: WakeState) {
                 g.hold_until = Some(Instant::now() + Duration::from_secs(25));
             }
             let target = crate::mascot::show_for_wake(&app);
+            crate::cognition::pulse_later(&app, "Perception", "Heard “Hey Nexo”".into(), false);
             let _ = app.emit_to(target, "nexo-wake", WakeHeard { rest });
         } else if errored {
             failures += 1;
