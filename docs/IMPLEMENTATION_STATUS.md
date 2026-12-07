@@ -25,7 +25,7 @@ What works right now, what uses local models, and what is still a stub or deferr
 | Core orb & heartbeat (M53) | **Real** | `NeuralCore.tsx` dotted orb driven by `PresenceState` (cube while an `ACTION` awaits approval) and a state-driven lub-dub heartbeat across ring, orb and glow |
 | Glass skin (M92) | **Real** | `styles/skin.css` scoped by `data-skin="glass"`; checked in dark and light themes |
 | Living core (M93) | **Real** | Idle breath, state-change pulse and comet aura in `NeuralCore.tsx`, driven by real `PresenceState` and voice level |
-| Glass-orb mascot (M94) | **Real** | `NexoOrb3D.tsx` replaces the robot; mood, gaze, blink, speech and drag drive it. Not yet seen on a real Mac/Windows GPU |
+| Glass-orb mascot (M94) | **Real** | `NexoOrb3D.tsx` replaces the robot; mood, gaze, blink, speech, drag, hover and heartbeat drive it; colour and sparks come from real memory, learning, skills and completed-task counts. Not yet seen on a real Mac/Windows GPU |
 | Brand theme & synapse background (M52) | **Real** | Nexonic palette in `packages/design-system/src/tokens.css` (`classic` = brand, `cyan` = original); `components/NeuralField.tsx` canvas (cursor, click and page-change reactive; paused when hidden; still frame for Off / Reduce Motion) |
 | Interactive motion UI (M51) | **Real** | `lib/interact.ts` + `styles/motion.css`: page transitions, card cascade, 3D tilt + glare, magnetic controls, ripples, cursor aurora, springing nav marker, expanding rail; gated by motion intensity and Reduce Motion; unit-tested tilt maths |
 | Ambient floating assistant | **Real** | Always-on-top compact window (`?ambient=1`) with live `Nexo` badge, quick voice/text input, context attachment pills, and action execution |
