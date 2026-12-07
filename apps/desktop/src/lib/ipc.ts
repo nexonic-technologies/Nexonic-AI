@@ -376,6 +376,15 @@ export type ListenEvent =
   | { type: "end" };
 
 /** What was on screen (services/see): the window the user worked in, read on the Mac. */
+/** "Hey Nexo" wake word (M98). */
+export interface WakeStatus {
+  enabled: boolean;
+  locale: string;
+  active: boolean;
+  available: boolean;
+  reason: string | null;
+}
+
 export interface Seen {
   app: string;
   title: string;
@@ -1073,6 +1082,11 @@ export const ipc = {
   mascotHide: () => call<void>("mascot_hide"),
   /** Grow the floating orb window for the chat, or shrink it back to just the orb. */
   mascotSetExpanded: (expanded: boolean) => call<void>("mascot_set_expanded", { expanded }),
+  wakeStatus: () => call<WakeStatus>("wake_status"),
+  /** Turn "Hey Nexo" on or off; `locale` is the on-device listening language. */
+  wakeSet: (enabled: boolean, locale?: string | null) => call<WakeStatus>("wake_set", { enabled, locale: locale ?? null }),
+  /** The conversation a wake started is over: listen for "Hey Nexo" again now. */
+  wakeResume: () => call<void>("wake_resume"),
   /** M70: Event-Driven Triggers, Background Watcher & Activity View Timeline. */
   triggersState: () => call<TriggersState>("triggers_state"),
   triggersAdd: (title: string, kind: TriggerKind, target: string, actionPrompt: string) =>

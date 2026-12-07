@@ -140,6 +140,11 @@ impl ListenState {
     }
 }
 
+/// The bundled on-device listening helper (also used by the wake word).
+pub(crate) fn helper(app: &AppHandle) -> Option<PathBuf> {
+    helper_path(app)
+}
+
 fn helper_path(app: &AppHandle) -> Option<PathBuf> {
     if let Ok(p) = std::env::var("NEXONIC_LISTEN_HELPER") {
         let p = PathBuf::from(p);
@@ -270,6 +275,8 @@ pub async fn listen_start(
     }
     let helper = helper_path(&app).ok_or("Listening is not included in this build.")?;
     listen.cancel();
+    // M98: the wake word gives the microphone to this session and waits.
+    crate::wake::pause(&app);
 
     let mut child = Command::new(helper)
         .args(["listen", &locale])
@@ -284,6 +291,7 @@ pub async fn listen_start(
     *listen.session.lock().map_err(|e| e.to_string())? = Some(Session { id, child, input });
 
     let session = Arc::clone(&listen.session);
+    let app_end = app.clone();
     std::thread::spawn(move || {
         let mut ended = false;
         for line in BufReader::new(stdout).lines() {
@@ -303,6 +311,7 @@ pub async fn listen_start(
                 }
             }
         }
+        crate::wake::resume(&app_end);
     });
     Ok(())
 }

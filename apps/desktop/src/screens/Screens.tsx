@@ -7,11 +7,12 @@ import type { PresenceState } from "@nexonic/design-system";
 import type { MotionLevel } from "@nexonic/design-system";
 import { Icon, type IconName } from "../components/Icon";
 import { describeStep } from "../components/ActionChip";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccessProfile, type AccountProfile, type AuthorityTier, type BackgroundSettings, type CustomRulesState, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MascotPrefs, type MemorySummary, type MemoryView, type PermissionsView, type Personalization, type ProactiveState, type RuleTargetKind, type SkillsState, type SystemInfo, type TimelineCategory, type TriggerKind, type TriggersState, type VoiceStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccessProfile, type AccountProfile, type AuthorityTier, type BackgroundSettings, type CustomRulesState, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MascotPrefs, type MemorySummary, type MemoryView, type PermissionsView, type Personalization, type ProactiveState, type RuleTargetKind, type SkillsState, type SystemInfo, type TimelineCategory, type TriggerKind, type TriggersState, type VoiceStatus, type WakeStatus, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
 import { DEFAULT_MASCOT_PREFS, loadMascotPrefs, saveMascotPrefs } from "../lib/mascot";
 import { TRIGGER_KIND_LABEL, TRIGGER_PLACEHOLDER, WEB_EMPTY_TRIGGERS, createWebTrigger, filterTimelineEvents, validateWebTriggerInput } from "../lib/activityView";
 import type { Turn } from "../lib/conversation";
-import type { VoicePrefs } from "../lib/voice";
+import { DEFAULT_VOICE_PREFS, type VoicePrefs } from "../lib/voice";
+import { usePersisted } from "../lib/store";
 import { describe as describeRoutine, type Repeat, type Routine } from "../lib/routines";
 import { SCREENS, screenInfo, type Mode, type Screen } from "./meta";
 import "./screens.css";
@@ -1864,7 +1865,37 @@ function BackgroundCard() {
       </label>
       <p className="muted small">{bg ? "With the window closed, reminders and routines still run and the ambient shortcut stays active. Quit from the tray/menu-bar icon." : "These settings are in the desktop app."}</p>
       {error && <p className="chat-error">{error}</p>}
+      <WakeWordSwitch />
     </Card>
+  );
+}
+
+/** M98: "Hey Nexo" — off by default; on-device listening for the wake phrase only. */
+function WakeWordSwitch() {
+  const [w, setW] = useState<WakeStatus | null>(null);
+  const [voice] = usePersisted<VoicePrefs>("voice", DEFAULT_VOICE_PREFS);
+  const [err, setErr] = useState("");
+  useEffect(() => { void ipc.wakeStatus().then(setW).catch(() => undefined); }, []);
+  const set = (on: boolean) => {
+    setErr("");
+    ipc.wakeSet(on, voice.listenLocale).then((v) => v && setW(v)).catch((e) => setErr(String(e)));
+  };
+  return (
+    <>
+      <label className="inline-switch">Wake word: “Hey {ai()}”
+        <Toggle on={!!w?.enabled} disabled={!w || !w.available} onChange={set} label={`Wake word: Hey ${ai()}`} />
+      </label>
+      <p className="muted small">
+        {!w
+          ? "This is in the desktop app."
+          : w.reason
+            ? w.reason
+            : w.enabled
+              ? `Say “Hey ${ai()}”, “OK ${ai()}” or “Wake up ${ai()}” any time, even with this window minimised. Speech is recognised on this Mac only; nothing is kept unless it's the wake phrase.`
+              : `Turn on to call ${ai()} by voice. It listens on this Mac only, for the wake phrase only.`}
+      </p>
+      {err && <p className="chat-error">{err}</p>}
+    </>
   );
 }
 

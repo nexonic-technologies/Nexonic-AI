@@ -281,6 +281,23 @@ pub fn mascot_set_expanded(app: AppHandle, expanded: bool) -> Result<(), String>
     }
 }
 
+/// "Hey Nexo" was heard: bring up the orb, which answers. Returns the window that
+/// should answer (the main window only when the orb is turned off).
+pub fn show_for_wake(app: &AppHandle) -> &'static str {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        match desktop::show(app) {
+            Ok(true) => desktop::LABEL,
+            _ => "main",
+        }
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        "main"
+    }
+}
+
 #[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
 pub fn on_main_backgrounded(app: &AppHandle, backgrounded: bool) {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
