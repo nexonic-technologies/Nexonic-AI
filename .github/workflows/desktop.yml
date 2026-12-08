@@ -51,40 +51,23 @@ jobs:
           targets: aarch64-apple-darwin
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: npm ci --no-audit --no-fund
-      # The on-device brain ships inside the app. Pinned file, verified by SHA-256.
+      # The on-device brain + embedding model ship inside the app. Pinned files, verified by SHA-256.
       - name: Restore bundled model
         id: model
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/desktop/src-tauri/models
           key: model-qwen3.5-2b-q4_k_m-aaf42c8b7c3cab2b
-      - name: Download bundled model
-        if: steps.model.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p apps/desktop/src-tauri/models
-          curl -fL --retry 3 -o apps/desktop/src-tauri/models/qwen3.5-2b-q4_k_m.gguf \
-            "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf"
-      - name: Verify bundled model
-        run: |
-          echo "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223  apps/desktop/src-tauri/models/qwen3.5-2b-q4_k_m.gguf" | shasum -a 256 -c -
-      # The embedding model for memory recall by meaning, built from the official
-      # files at a pinned revision (scripts/build-embed-model.sh).
       - name: Restore embedding model
         id: embed
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/desktop/src-tauri/models-embed
           key: embed-multilingual-e5-small-fd1525a9-q8_0-v1
-      - name: Build embedding model
-        if: steps.embed.outputs.cache-hit != 'true'
+      - name: Prepare & verify bundled models
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          brew install uv >/dev/null
-          scripts/build-embed-model.sh apps/desktop/src-tauri/models-embed/multilingual-e5-small-q8_0.gguf
-      - name: Verify embedding model
-        run: |
-          echo "64e9d486b70249537ee391c10bed279e975284006fd574bb0aadd01392cf945f  apps/desktop/src-tauri/models-embed/multilingual-e5-small-q8_0.gguf" | shasum -a 256 -c -
+        run: bash scripts/prepare-models.sh
       - name: On-device models answer (real inference and embeddings)
         env:
           NEXONIC_MODEL: ${{ github.workspace }}/apps/desktop/src-tauri/models/qwen3.5-2b-q4_k_m.gguf
@@ -172,7 +155,26 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev
       - run: npm ci --no-audit --no-fund
-      # On-device inference compiles on every OS; Windows/Linux download Qwen3.5 2B once in-app via Intelligence.
+      # Windows bundles the same on-device Qwen3.5 2B + multilingual-e5-small models as macOS;
+      # Linux stays lightweight and downloads Qwen3.5 2B once in-app via Intelligence.
+      - name: Restore bundled model (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/desktop/src-tauri/models
+          key: model-qwen3.5-2b-q4_k_m-aaf42c8b7c3cab2b
+      - name: Restore embedding model (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/desktop/src-tauri/models-embed
+          key: embed-multilingual-e5-small-fd1525a9-q8_0-v1
+      - name: Prepare & verify bundled models (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/prepare-models.sh
       - name: Build installers
         shell: bash
         env:
@@ -188,19 +190,23 @@ jobs:
           if [ "${RUNNER_OS:-}" = "Windows" ] && [ -z "${WINDOWS_CERTIFICATE:-}" ] && [ -z "${AZURE_SIGNING_ENDPOINT:-}" ]; then
             echo "::notice::Windows Authenticode secrets not set: building unsigned installers"
           fi
+          CFG_ARGS=()
+          if [ "${RUNNER_OS:-}" = "Windows" ]; then
+            CFG_ARGS+=(--config src-tauri/tauri.models-desktop.conf.json)
+          fi
           # Signed update packages (.sig next to the installer) only when the owner's updater key is set.
           if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
-            npm run tauri -- build --bundles ${{ matrix.bundles }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
+            CFG_ARGS+=(--config '{"bundle":{"createUpdaterArtifacts":true}}')
           else
             echo "::notice::TAURI_SIGNING_PRIVATE_KEY not set: building installers without in-app update signatures"
-            npm run tauri -- build --bundles ${{ matrix.bundles }}
           fi
+          npm run tauri -- build --bundles ${{ matrix.bundles }} "${CFG_ARGS[@]}"
       - name: Collect installers and write checksums
         shell: bash
         run: |
           mkdir -p out
-          find target/release/bundle -type f \( -name '*.exe' -o -name '*.msi' -o -name '*.deb' -o -name '*.AppImage' -o -name '*.sig' \) -exec cp {} out/ \;
-          ls -la out
+          find target/release/bundle -type f \( -name '*.exe' -o -name '*.msi' -o -name '*.deb' -o -name '*.AppImage' -o -name '*.sig' \) -exec mv {} out/ \;
+          ls -lh out
           test -n "$(ls out)"
           (cd out && sha256sum * > "SHA256SUMS-${{ runner.os }}.txt" && cat "SHA256SUMS-${{ runner.os }}.txt")
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

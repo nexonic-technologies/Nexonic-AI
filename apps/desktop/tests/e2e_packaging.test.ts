@@ -65,6 +65,18 @@ test("model bundle config includes required runtime artifacts and excludes remov
   }
   assert.ok(!values.some((v) => v.includes("nexonic-avatar")), "Removed nexonic-avatar helper must stay excluded");
   assert.ok(!values.some((v) => v.includes("nexonic-voice")), "Legacy nexonic-voice helper must stay excluded");
+
+  const winConf = JSON.parse(
+    readFileSync(resolve(ROOT, "apps/desktop/src-tauri/tauri.models-desktop.conf.json"), "utf8"),
+  ) as { bundle: { resources: Record<string, string> } };
+  const winValues = Object.values(winConf.bundle.resources);
+  for (const required of [
+    "models/qwen3.5-2b-q4_k_m.gguf",
+    "models/multilingual-e5-small-q8_0.gguf",
+  ]) {
+    assert.ok(winValues.includes(required), `Missing bundled resource in tauri.models-desktop.conf.json: ${required}`);
+  }
+  assert.ok(!winValues.some((v) => v.includes("helpers/")), "macOS Swift helpers must stay excluded on Windows");
 });
 
 test("packaging and CI verification shell scripts pass bash syntax validation", () => {
@@ -76,6 +88,7 @@ test("packaging and CI verification shell scripts pass bash syntax validation", 
     "docs/IMPLEMENTATION_STATUS.md",
     "scripts/verify-dmg.sh",
     "scripts/build-helpers.sh",
+    "scripts/prepare-models.sh",
     "scripts/build-embed-model.sh",
     "scripts/owner-policy.sh",
     "scripts/release-preflight.sh",

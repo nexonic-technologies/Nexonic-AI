@@ -21,13 +21,29 @@ trap 'rm -rf "$WORK"' EXIT
 SRC="$WORK/model"
 mkdir -p "$SRC/1_Pooling"
 
+sha256_check() {
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 -c -
+  else
+    sha256sum -c -
+  fi
+}
+
+sha256_print() {
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1"
+  else
+    sha256sum "$1"
+  fi
+}
+
 echo "== official model files @ $REV"
 for f in config.json model.safetensors sentencepiece.bpe.model special_tokens_map.json \
          tokenizer.json tokenizer_config.json modules.json sentence_bert_config.json \
          1_Pooling/config.json; do
   curl -fsSL --retry 3 -o "$SRC/$f" "https://huggingface.co/$REPO/resolve/$REV/$f"
 done
-echo "$WEIGHTS_SHA  $SRC/model.safetensors" | shasum -a 256 -c -
+echo "$WEIGHTS_SHA  $SRC/model.safetensors" | sha256_check
 
 echo "== llama.cpp converter at the engine's commit"
 LLAMA_CPP_COMMIT="$(gh api "repos/utilityai/llama-cpp-rs/contents/llama-cpp-sys-2/llama.cpp?ref=$LLAMA_RS_COMMIT" --jq .sha)"
@@ -38,20 +54,31 @@ git -C "$WORK/llama.cpp" checkout -q FETCH_HEAD
 
 echo "== converter dependencies (Python 3.12, the converter's pinned torch/numpy need it)"
 REQ="$WORK/llama.cpp/requirements/requirements-convert_hf_to_gguf.txt"
-if command -v uv >/dev/null; then
+if command -v uv >/dev/null 2>&1; then
   uv venv -q --python 3.12 "$WORK/venv"
-  (cd "$WORK/llama.cpp/requirements" && uv pip install -q --python "$WORK/venv/bin/python" -r "$REQ")
+  if [ -x "$WORK/venv/Scripts/python.exe" ]; then
+    VENV_PY="$WORK/venv/Scripts/python.exe"
+  else
+    VENV_PY="$WORK/venv/bin/python"
+  fi
+  (cd "$WORK/llama.cpp/requirements" && uv pip install -q --python "$VENV_PY" -r "$REQ")
   # sentencepiece's model proto is generated with protobuf 7.36; the runtime must not be older.
-  uv pip install -q --python "$WORK/venv/bin/python" "protobuf>=7.36"
+  uv pip install -q --python "$VENV_PY" "protobuf>=7.36"
 else
-  python3.12 -m venv "$WORK/venv"
-  "$WORK/venv/bin/pip" install -q -r "$REQ"
-  "$WORK/venv/bin/pip" install -q "protobuf>=7.36"
+  PY_BIN="$(command -v python3.12 || command -v python3 || command -v python)"
+  "$PY_BIN" -m venv "$WORK/venv"
+  if [ -x "$WORK/venv/Scripts/python.exe" ]; then
+    VENV_PY="$WORK/venv/Scripts/python.exe"
+  else
+    VENV_PY="$WORK/venv/bin/python"
+  fi
+  "$VENV_PY" -m pip install -q -r "$REQ"
+  "$VENV_PY" -m pip install -q "protobuf>=7.36"
 fi
 
 echo "== convert"
 mkdir -p "$(dirname "$OUT")"
 # convert_e5.py: BERT tensors + the converter's own XLM-R tokenizer routine.
-"$WORK/venv/bin/python" "$(dirname "$0")/convert_e5.py" "$WORK/llama.cpp" "$SRC" --outtype q8_0 --outfile "$OUT"
+"$VENV_PY" "$(dirname "$0")/convert_e5.py" "$WORK/llama.cpp" "$SRC" --outtype q8_0 --outfile "$OUT"
 ls -l "$OUT"
-shasum -a 256 "$OUT"
+sha256_print "$OUT"
