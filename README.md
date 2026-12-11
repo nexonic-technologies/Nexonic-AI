@@ -1,5 +1,10 @@
 # Nexonic AI
 
+<p align="center">
+  <a href="https://github.com/nexonic-technologies"><img src="https://img.shields.io/github/followers/nexonic-technologies?label=Follow%20Nexonic&style=social" alt="Follow Nexonic Technologies on GitHub"></a>
+  <a href="https://github.com/nexonic-technologies/Nexonic-AI"><img src="https://img.shields.io/github/stars/nexonic-technologies/Nexonic-AI?style=social" alt="Star Nexonic AI on GitHub"></a>
+</p>
+
 **Autonomous Intelligence. Encrypted Local Memory. Built Around You.**
 
 Nexonic AI is a privacy-first personal AI assistant built by [Nexonic Technologies](https://nexonictechnologies.com/). **Nexo** (the sole persona; customizable label in Settings) is its one and only assistant: a single, capable intelligence that talks, remembers, sees (with permission), speaks, and acts on your computer with your confirmation. Everything is self-contained inside the app with no external apps or Ollama required: it runs on the built-in **on-device model** (`Qwen3.5 2B` via `llama.cpp`: bundled on macOS Apple Silicon, one-time SHA-256 verified download elsewhere) or **your own API key** (OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter), keeps memory encrypted on the device, and builds for **macOS, Windows, Linux, and Android (`M65`)** with automatic signed updates on desktop.
@@ -84,3 +89,7 @@ Nexonic AI is licensed under the [GNU Affero General Public License v3.0](LICENS
 - **Local Reasoning:** [Qwen3.5 2B](https://huggingface.co/Qwen/Qwen.5-2B) (`Apache-2.0`, Q4_K_M GGUF) via `llama.cpp` (`MIT`). Downloaded & SHA-256 verified during release builds in CI.
 - **Semantic Memory Recall:** `multilingual-E5-small` (`MIT`, Q8_0 GGUF) converted cleanly from pinned revision and SHA-256 verified in CI.
 - **Offline Human Voice:** `Supertonic 3` ONNX model weights (`OpenRAIL-M`, optional `~404 MB` in-app download) executed locally via open-source `ort` runtime (`Apache-2.0`/`MIT`) on CPU across macOS, Windows, and Linux.
+
+---
+
+<p align="center"><sub>Made by <a href="https://nexonictechnologies.com">Nexonic Technologies</a> · <a href="https://github.com/nexonic-technologies"><b>Follow us on GitHub</b></a> for new releases · <a href="https://github.com/nexonic-technologies/Nexonic-AI">⭐ Star Nexonic AI</a> if it helps you</sub></p>
