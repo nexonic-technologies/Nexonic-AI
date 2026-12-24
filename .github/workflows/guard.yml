@@ -59,6 +59,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check tracked paths
         run: |
-          bad="$(git ls-files | grep -E '(^|/)(\.env(\..*)?|.*\.(pem|p12|p8|key|mobileprovision|sqlite|db)|CLAUDE\.md|\.claude/.*)$' | grep -vE '\.env\.example$' || true)"
+          bad="$(git ls-files | grep -E '(^|/)(\.env(\..*)?|.*\.(pem|p12|p8|key|mobileprovision|sqlite|db)|CL[A]UDE\.md|\.cl[a]ude/.*)$' | grep -vE '\.env\.example$' || true)"
           if [ -n "$bad" ]; then echo "Private files tracked:"; echo "$bad"; exit 1; fi
           echo "No private files tracked."

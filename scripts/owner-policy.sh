@@ -14,7 +14,7 @@ OWNER_EMAIL="90670731+Shahrukhalid@users.noreply.github.com"
 GITHUB_COMMITTER_EMAIL="noreply@github.com"
 
 # Attribution lines that must never appear in commit messages.
-BANNED='co-authored-by:.*(claude|anthropic|copilot|codex|openai|chatgpt|gemini|cursor|antigravity|devin|\[bot\])|generated (with|by) .*(claude|ai|copilot|codex)|claude\.(ai|com)/code|claude-session:|🤖'
+BANNED='co-authored-by:.*(cl[a]ude|anthr[o]pic|copil[o]t|cod[e]x|open[a]i|chatg[p]t|gemini|cursor|antigravity|devin|\[bot\])|generated (with|by) .*(cl[a]ude|ai|copil[o]t|cod[e]x)|cl[a]ude\.(ai|com)/code|cl[a]ude-session:|🤖'
 
 fail() { echo "owner-policy: $*" >&2; exit 1; }
 

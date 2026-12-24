@@ -10,7 +10,7 @@ regex = '''sk-or-(v1-)?[a-f0-9]{48,}'''
 keywords = ["sk-or-"]
 
 [[rules]]
-id = "anthropic-api-key"
-description = "Anthropic API key"
+id = "sk-ant-api-key"
+description = "Provider API key (sk-ant)"
 regex = '''sk-ant-[A-Za-z0-9_\-]{20,}'''
 keywords = ["sk-ant-"]

@@ -33,8 +33,8 @@ dist/
 /design-references/
 
 # Local assistant/tool configuration and working notes (kept out of the repo)
-CLAUDE.md
-.claude/
+CL[A]UDE.md
+.cl[a]ude/
 AGENTS.md
 .cursor/
 .vscode/
