@@ -32,6 +32,7 @@ const EmailAccountCard = lazy(() => import("../components/EmailAccountCard").the
 const McpCard = lazy(() => import("../components/McpCard").then((m) => ({ default: m.McpCard })));
 const ReleaseAuditCard = lazy(() => import("../components/ReleaseAuditCard").then((m) => ({ default: m.ReleaseAuditCard })));
 const PerceptionLab = lazy(() => import("../components/PerceptionLab").then((m) => ({ default: m.PerceptionLab })));
+const TelegramCard = lazy(() => import("../components/TelegramCard").then((m) => ({ default: m.TelegramCard })));
 const PhonePanel = lazy(() => import("../components/PhoneCard").then((m) => ({ default: m.PhonePanel })));
 
 export interface ScreenCtx {
@@ -755,7 +756,11 @@ function RoutineForm({ onAdd }: { onAdd: (r: Routine) => void }) {
   const add = () => {
     const t = text.trim();
     if (!t || !/^\d{2}:\d{2}$/.test(time)) return;
-    onAdd({ id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, kind, text: t, time, repeat, date: repeat === "once" ? date : undefined, weekday: repeat === "weekly" ? weekday : undefined, enabled: true, ...(kind === "ask" && requireApproval ? { requireApproval: true } : {}) });
+    // A repeating one whose time today has passed starts with the next one, not right now.
+    const here = new Date();
+    const today = `${here.getFullYear()}-${String(here.getMonth() + 1).padStart(2, "0")}-${String(here.getDate()).padStart(2, "0")}`;
+    const passed = repeat !== "once" && time <= `${String(here.getHours()).padStart(2, "0")}:${String(here.getMinutes()).padStart(2, "0")}`;
+    onAdd({ ...(passed ? { lastRun: today } : {}), id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, kind, text: t, time, repeat, date: repeat === "once" ? date : undefined, weekday: repeat === "weekly" ? weekday : undefined, enabled: true, ...(kind === "ask" && requireApproval ? { requireApproval: true } : {}) });
     setText("");
   };
   return (
@@ -1480,6 +1485,9 @@ const TARGET_LABEL: Record<RuleTargetKind, string> = {
   email: "Read email",
   page: "In Nexo's browser",
   goal: "Long goals",
+  remind: "Set reminders",
+  schedule: "Plan tasks",
+  reminders: "Reminder list",
   background: "Background scans",
 };
 
@@ -2219,6 +2227,7 @@ function SettingsScreen({ ctx }: { ctx: ScreenCtx }) {
         <UndoCard />
         <Suspense fallback={null}>
           <PhonePanel />
+          {!/Android/i.test(navigator.userAgent) && <TelegramCard />}
         </Suspense>
         <KnowledgeCard />
         <Suspense fallback={null}>

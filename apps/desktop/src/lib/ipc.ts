@@ -392,6 +392,8 @@ export interface ListenLocale {
 export interface ListenStatus {
   available: boolean;
   reason: string | null;
+  /** What you should know about how it listens (Windows uses an online service). */
+  note?: string | null;
   /** macOS permission states: authorized, denied, restricted, notDetermined. */
   speech: string;
   microphone: string;
@@ -547,7 +549,28 @@ export interface ChatTurn {
 }
 export type ReplyEvent =
   | { kind: "start"; brain: string; remembered: number; note: string | null }
-  | { kind: "token"; text: string };
+  | { kind: "token"; text: string }
+  | { kind: "cut" };
+
+/** A saved conversation (chats.rs). */
+export interface SavedChat {
+  id: string;
+  title: string;
+  at: number;
+  count: number;
+  found?: string;
+}
+
+export interface TelegramStatus {
+  bot: string;
+  who: string;
+  linked: boolean;
+  news: boolean;
+  on: boolean;
+  note: string;
+  link: string | null;
+  code: string | null;
+}
 
 export const inDesktop = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -857,6 +880,9 @@ export type RuleTargetKind =
   | "email"
   | "page"
   | "goal"
+  | "remind"
+  | "schedule"
+  | "reminders"
   | "background";
 
 export interface CustomRule {
@@ -1091,6 +1117,15 @@ export const ipc = {
   /** M109: the six faculties at work, and how much the core holds. */
   cognitionState: () => call<CognitionState>("cognition_state"),
   cognitionPulse: (faculty: string, label: string) => call<null>("cognition_pulse", { faculty, label }),
+  /** A link you clicked, in your own browser. */
+  openLink: (url: string) => call<void>("open_link", { url }),
+  chatsList: (query = "") => call<SavedChat[]>("chats_list", { query }),
+  chatsSave: (id: string, title: string, turns: unknown) => call<void>("chats_save", { id, title, turns }),
+  chatsOpen: (id: string) => call<unknown>("chats_open", { id }),
+  chatsForget: (id: string) => call<SavedChat[]>("chats_forget", { id }),
+  telegramStatus: () => call<TelegramStatus>("telegram_status"),
+  telegramSetup: (token: string) => call<TelegramStatus>("telegram_setup", { token }),
+  telegramChange: (what: "link" | "forget" | "news on" | "news off") => call<TelegramStatus>("telegram_change", { what }),
   remoteStatus: () => call<RemoteStatus>("remote_status"),
   remoteSet: (enabled: boolean) => call<RemoteStatus>("remote_set", { enabled }),
   remotePairStart: () => call<RemoteStatus>("remote_pair_start"),

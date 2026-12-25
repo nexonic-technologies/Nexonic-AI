@@ -17,6 +17,8 @@ import "./styles/ambient.css";
 import { ai } from "./lib/assistant";
 import { useAssistantName } from "./lib/useAssistantName";
 import { useAgentChain } from "./lib/useAgentChain";
+import { useSavedChat } from "./lib/useSavedChat";
+import { Reply } from "./components/Reply";
 
 const QUICK_TOOLS: { id: "look" | "selection" | "file" | "website"; icon: "screen" | "apps" | "file" | "world"; label: string }[] = [
   { id: "look", icon: "screen", label: "Screen" },
@@ -83,6 +85,7 @@ export function Ambient() {
   const convo = useConversation(undefined, speaker.feed);
   // The same step-by-step tools as the main window (search, files, calendar …).
   const agent = useAgentChain(convo.send);
+  const chat = useSavedChat(convo);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [convo.turns]);
   // The message box grows with what is typed or heard (up to its max height).
   useEffect(() => {
@@ -170,7 +173,7 @@ export function Ambient() {
           <small>{who ? (convo.speaking ? `${ai()} is answering…` : `${ai()} is thinking…`) : brain?.ready ? `Ask ${ai()} anything · Esc hides` : "No brain chosen yet"}</small>
         </div>
         {!convo.busy && convo.turns.length > 0 && (
-          <button type="button" className="ghost amb-clear" onClick={convo.clear}>Clear</button>
+          <button type="button" className="ghost amb-clear" onClick={chat.fresh}>New</button>
         )}
         <button className="icon-btn" title="Open Nexonic AI" aria-label="Open Nexonic AI" onClick={() => void ipc.ambientOpenMain()}><Icon name="external" size={14} /></button>
         <button className="icon-btn" title="Hide (Esc)" aria-label="Hide" onClick={() => void ipc.ambientHide()}><Icon name="x" size={14} /></button>
@@ -197,7 +200,7 @@ export function Ambient() {
             <b>{t.who}</b>
             {t.context && <small className="chat-attach" title={t.context.text.slice(0, 400)}><Icon name="crosshair" size={11} />{t.context.label}</small>}
             {t.context?.image && <img className="chat-pic" src={t.context.image} alt={`${t.context.label}: the picture sent`} />}
-            {t.text ? <p>{t.text}</p> : t.streaming ? <p className="muted">Thinking…</p> : null}
+            {t.text ? (t.who === "You" ? <p dir="auto">{t.text}</p> : <Reply text={t.text} streaming={t.streaming} />) : t.streaming ? <p className="muted">Thinking…</p> : null}
             {t.tools && t.tools.length > 0 && t.who !== "You" && (
               <ToolBatch tools={t.tools} busyReply={convo.busy}
                 onSettle={(i, next) => {

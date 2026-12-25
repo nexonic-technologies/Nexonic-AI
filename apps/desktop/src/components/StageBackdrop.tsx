@@ -1,3 +1,4 @@
+import { drawNow, elsewhere } from "../lib/pace";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import type { MotionLevel, Theme } from "@nexonic/design-system";
@@ -488,7 +489,7 @@ export function StageBackdrop({
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
       if (document.visibilityState !== "visible") return;
-      if (now - prevDraw < 28) return;
+      if (now - prevDraw < 28 || !drawNow(now, reduced || (activityRef.current === 0 && elsewhere()))) return;
       prevDraw = now;
       renderOnce(now);
     };

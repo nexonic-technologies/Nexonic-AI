@@ -39,7 +39,10 @@ export type ToolKind =
   | "show"
   | "email"
   | "page"
-  | "goal";
+  | "goal"
+  | "remind"
+  | "schedule"
+  | "reminders";
 
 export interface TurnTool {
   kind: ToolKind;
@@ -69,6 +72,10 @@ export interface Turn {
   context?: { label: string; text: string; image?: string };
   /** Set when the chosen brain failed and another one answered. */
   note?: string;
+  /** The answer ended at the length limit, not because it was finished. */
+  cut?: boolean;
+  /** The TOOL: and ACTION: lines of the reply, so Nexo sees later what it did. */
+  steps?: string;
   error?: string;
   streaming?: boolean;
   /** Something Nexo offered to open on the Mac; runs only when the user confirms. */
@@ -95,19 +102,40 @@ export interface TurnAction {
   after?: AfterLook;
 }
 
-/** Pipe-separated tools (`send email`, `setting`, `web find`): models often copy the
- * `<placeholder>` brackets or quotes from the prompt into each part, e.g.
- * `<alex@x.com> | <Hi> | <Body>`. Strip them per part so the address stays valid. */
-const PIPED_TOOLS = new Set<TurnTool["kind"]>(["send_email", "system_setting", "web_find", "browse_web", "file_op", "clipboard", "browser", "document", "sheet", "show", "page", "goal"]);
+/** How many `|` parts come before the free text of a tool that takes one: an email, a file, the
+ *  clipboard. That text may have several lines and may contain `|` itself. */
+function beforeText(kind: ToolKind, raw: string): number | null {
+  const verb = raw.split("|")[0]!.trim().toLowerCase().replace(/[ -]/g, "_");
+  if (kind === "send_email") return 2;
+  if (kind === "file_op") return /^(write_file|create_file|new_file|write|append_file|append)$/.test(verb) ? 2 : null;
+  if (kind === "clipboard") return /^(write|set|copy)$/.test(verb) ? 1 : null;
+  return null;
+}
 
+/** A text as it was meant: without the code fence or the quotes around the whole of it. */
+function freeText(raw: string): string {
+  const t = raw.replace(/^[ \t]+/, "").replace(/\s+$/, "").replace(/^\n/, "");
+  if (t.startsWith("```")) return t.replace(/^```.*(?:\n|$)/, "").replace(/```$/, "").replace(/\s+$/, "");
+  const whole = /^(?:<([^<>]*)>|"([^"]*)"|“([^“”]*)”)$/s.exec(t);
+  return whole ? (whole[1] ?? whole[2] ?? whole[3] ?? "").trim() : t;
+}
+
+/** Tools that take one thing: a question, a path or an address. */
+const ONE_PART = new Set<ToolKind>(["read_file", "list_folder", "find_file", "fetch_web", "web_search", "search_files", "research", "email"]);
+
+/** Models often copy the `<placeholder>` brackets or quotes from the prompt into each part, e.g.
+ * `<alex@x.com> | <Hi> | <Body>`. They are taken off per part; free text stays as it is. */
 export function cleanToolTarget(kind: TurnTool["kind"], raw: string): string {
   // Connected-app tools carry JSON arguments: keep them exactly.
   if (kind === "mcp") return raw.trim();
   const strip = (v: string) => v.trim().replace(/^["'<“]+|["'>”]+$/g, "").trim();
-  if (PIPED_TOOLS.has(kind)) {
-    return raw.split("|").map(strip).join(" | ");
-  }
-  return strip(raw.trim().replace(/\.$/, ""));
+  const heads = beforeText(kind, raw);
+  // "web search routers." is a sentence; in "remind … | Call Ali." the dot belongs to the text.
+  if (ONE_PART.has(kind)) return strip(raw.trim().replace(/\.$/, ""));
+  if (heads === null) return raw.split("|").map(strip).join(" | ");
+  const parts = raw.split("|");
+  const text = parts.slice(heads).join("|");
+  return [...parts.slice(0, heads).map(strip), ...(text.trim() ? [freeText(text)] : [])].join(" | ");
 }
 
 /** What may follow `TOOL:` and which tool it is; the first match wins. `target` stands in when the
@@ -131,6 +159,9 @@ const TOOL_LINES: [RegExp, ToolKind, string?][] = [
   [/^email(?:\s+(.+))?$/i, "email", "inbox"],
   [/^page(?:\s+(.+))?$/i, "page", "read"],
   [/^goal\s+(.+)$/i, "goal"],
+  [/^reminders(?:\s+(.+))?$/i, "reminders", "list"],
+  [/^remind(?:er|\s+me)?\s+(.+)$/i, "remind"],
+  [/^schedule\s+(.+)$/i, "schedule"],
   [/^calendar(?:\s+(today|upcoming))?$/i, "calendar", "upcoming"],
   [/^see\s+screen$/i, "see_screen", "active window"],
   [/^screen\s+ui$/i, "screen_ui", "accessibility tree"],
@@ -141,15 +172,57 @@ const TOOL_LINES: [RegExp, ToolKind, string?][] = [
   [/^(?:system\s+)?settings?\s+(.+)$/i, "system_setting"],
 ];
 
+/** A line without the list marks, bold or code marks some models put around a step. `dressed`: there
+ *  were any; then only capital `TOOL:` counts, as "- Tool: a hammer" is prose. */
+function plainLine(line: string): { l: string; dressed: boolean } {
+  const full = line.trim();
+  let l = full.replace(/^[>\s]+/, "").replace(/^(?:[-*•]|\d{1,2}[.)])\s+/, "");
+  const inner = l.replace(/^[*`]+/, "");
+  if (inner.length < l.length) l = inner.replace(/[*`]+$/, "").trimEnd();
+  return { l, dressed: l.length < full.length };
+}
+
+/** Whether the line is one of Nexo's steps, in capitals as the instructions have them:
+ *  "Action: call Ali" in an answer is something to read. */
+const isStep = (line: string) => /^(?:ACTION|PLAN|TOOL):/.test(plainLine(line).l);
+
 /** `TOOL: web search routers` → the tool and what it should work on; null for any other line. */
 export function readToolLine(line: string): { kind: ToolKind; target: string } | null {
-  const said = /^TOOL:\s*(.+)$/i.exec(line.trim())?.[1];
+  const { l, dressed } = plainLine(line);
+  const said = (dressed ? /^TOOL:\**\s*(.+)$/ : /^TOOL:\s*(.+)$/i).exec(l)?.[1]?.trim();
   if (!said) return null;
   for (const [re, kind, target = ""] of TOOL_LINES) {
     const m = re.exec(said);
     if (m) return { kind, target: kind === "calendar" ? (m[1] ?? target).toLowerCase() : (m[1] ?? target) };
   }
   return null;
+}
+
+/** Whether `{…}` still has to go on in the next line. */
+function openJson(raw: string): boolean {
+  const bare = raw.replace(/"(?:\\.|[^"\\])*"/g, "");
+  return (bare.match(/[{[]/g)?.length ?? 0) > (bare.match(/[}\]]/g)?.length ?? 0);
+}
+
+/** The lines below a tool line that belong to it: the text of an email or a file, or the rest of
+ *  the arguments for a connected app. (agent.rs does the same; both use tests/tool-lines.json.) */
+function withItsText(kind: ToolKind, first: string, lines: readonly string[], from: number): { raw: string; next: number } {
+  let raw = first;
+  let i = from;
+  if (kind === "mcp") {
+    while (openJson(raw) && i < lines.length && !isStep(lines[i]!)) raw += `\n${lines[i++]}`;
+    return { raw, next: i };
+  }
+  const heads = beforeText(kind, raw);
+  const parts = raw.split("|");
+  if (heads === null || parts.length < heads) return { raw, next: i };
+  const fenced = parts.slice(heads).join("|").trimStart().startsWith("```");
+  if (parts.length === heads) raw += " | ";
+  while (i < lines.length && (fenced || !isStep(lines[i]!))) {
+    raw += `\n${lines[i++]}`;
+    if (fenced && lines[i - 1]!.trim() === "```") break;
+  }
+  return { raw, next: i };
 }
 
 /** Splits `<think>...</think>` reasoning, `PLAN:` steps, `TOOL:` calls, and `ACTION:` lines off a reply.
@@ -165,6 +238,7 @@ export function splitReply(
   tool?: TurnTool;
   tools?: TurnTool[];
   action?: TurnAction;
+  steps?: string;
 } {
   const thinkParts: string[] = [];
   let body = raw.replace(/<think>([\s\S]*?)<\/think>/gi, (_m, inner: string) => {
@@ -188,13 +262,15 @@ export function splitReply(
   }
 
   const lines = body.split("\n");
+  const said: string[] = [];
   const plan: PlanStep[] = [];
   const tools: TurnTool[] = [];
   const steps: WorkflowStepItem[] = [];
   const kept: string[] = [];
-  lines.forEach((line, i) => {
-    const l = line.trim();
-    const p = /^PLAN:\s*(.+)$/i.exec(l);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const l = plainLine(line).l;
+    const p = /^PLAN:\**\s*(.+)$/.exec(l);
     if (p) {
       if (plan.length < 6) {
         const rawStep = p[1]!.trim();
@@ -208,24 +284,29 @@ export function splitReply(
           plan.push({ text: rawStep });
         }
       }
-      return;
+      continue;
     }
-    const tl = readToolLine(l);
+    const tl = readToolLine(line);
     if (tl) {
+      const from = i;
+      const { raw, next: after } = withItsText(tl.kind, tl.target, lines, i + 1);
+      i = after - 1;
+      said.push(...lines.slice(from, after));
       if (done && tools.length < MAX_TOOLS_PER_REPLY) {
         const next: TurnTool = {
           kind: tl.kind,
-          target: cleanToolTarget(tl.kind, tl.target),
+          target: cleanToolTarget(tl.kind, raw),
           state: "ask",
         };
         if (!tools.some((t) => t.kind === next.kind && t.target === next.target)) tools.push(next);
       }
-      return;
+      continue;
     }
     const m =
-      /^ACTION:\s*open\s+(app|url|file|folder|settings)\s+(.+)$/i.exec(l) ??
-      /^ACTION:\s*(type|press|double|right|click|scroll|wait)(?:[\s-]?click)?\s+(.+)$/i.exec(l);
+      /^ACTION:\**\s*open\s+(app|url|file|folder|settings)\s+(.+)$/i.exec(l) ??
+      /^ACTION:\**\s*(type|press|double|right|click|scroll|wait)(?:[\s-]?click)?\s+(.+)$/i.exec(l);
     if (m) {
+      said.push(line);
       if (steps.length < 8) {
         const kind = m[1]!.toLowerCase() as StepKind;
         const target =
@@ -234,9 +315,9 @@ export function splitReply(
             : m[2]!.trim().replace(/^["'<“]|["'>.”]$/g, "");
         steps.push({ kind, target, state: "ask" });
       }
-      return;
+      continue;
     }
-    if (/^(?:ACTION|PLAN|TOOL):/i.test(l)) return;
+    if (isStep(line)) continue;
     if (
       !done &&
       i === lines.length - 1 &&
@@ -245,10 +326,15 @@ export function splitReply(
         ("PLAN:".startsWith(l.toUpperCase().slice(0, 5)) && l.length <= 5) ||
         ("TOOL:".startsWith(l.toUpperCase().slice(0, 5)) && l.length <= 5))
     ) {
-      return;
+      continue;
+    }
+    // A code block that held only steps is empty now.
+    if (l === "" && line.trim() === "```" && kept[kept.length - 1]?.trimStart().startsWith("```")) {
+      kept[kept.length - 1] = "";
+      continue;
     }
     kept.push(line);
-  });
+  }
   let action: TurnAction | undefined;
   if (done && steps.length === 1) {
     const only = steps[0]!;
@@ -268,6 +354,7 @@ export function splitReply(
     ...(plan.length ? { plan } : {}),
     ...(tools.length ? { tool: tools[0], tools } : {}),
     ...(action ? { action } : {}),
+    ...(done && said.length ? { steps: said.join("\n") } : {}),
   };
 }
 
@@ -288,11 +375,12 @@ export function historyFor(agent: Agent, turns: Turn[]): ChatTurn[] {
   // A picture goes only with the newest message that has one (it is large).
   const lastPic = [...turns].reverse().find((t) => t.who === "You" && t.context?.image)?.id;
   return turns
-    .filter((t) => !t.error && (t.text.trim() || t.context?.image))
-    .slice(-16)
+    .filter((t) => (t.text.trim() || t.steps || t.context?.image) && !t.error)
+    // How much of it fits is decided where the brain is known (brain.rs).
+    .slice(-60)
     .map((t): ChatTurn =>
       t.who === agent
-        ? { role: "assistant", content: t.text }
+        ? { role: "assistant", content: [t.text, t.steps].filter((x) => x?.trim()).join("\n") }
         : t.who === "You" && t.id === lastPic && t.context?.image
           ? { role: "user", content: withContext(t), images: [t.context.image] }
           : { role: "user", content: t.who === "You" ? withContext(t) : `[${t.who}]: ${t.text}` },
@@ -353,6 +441,8 @@ export function useConversation(
             if (e.kind === "start") {
               setActiveBrain(e.brain);
               patch(id, { brain: e.brain, remembered: e.remembered, note: e.note ?? undefined });
+            } else if (e.kind === "cut") {
+              patch(id, { cut: true });
             } else {
               acc += e.text;
               setWaiting(null);
@@ -371,8 +461,11 @@ export function useConversation(
               reasoning: parsed.reasoning,
               plan: parsed.plan,
               tools: parsed.tools,
+              steps: parsed.steps,
               streaming: false,
               action: parsed.action,
+              // Some brains think and then say nothing.
+              ...(!parsed.text && !parsed.tools && !parsed.action ? { error: "No answer came, only thoughts. Ask again, or pick another brain in Intelligence." } : {}),
             });
             textSink.current?.(agent, id, parsed.text, true);
             if (parsed.text.trim()) replies.push({ agent, text: parsed.text });
@@ -413,6 +506,14 @@ export function useConversation(
     if (!busy.current) commit([]);
   }, []);
 
+  /** Goes on with a saved conversation. False while a reply is being written. */
+  const open = useCallback((saved: Turn[]): boolean => {
+    if (busy.current) return false;
+    nextId.current = Math.max(nextId.current, ...saved.map((t) => t.id + 1));
+    commit(saved);
+    return true;
+  }, []);
+
   /** Records what happened to an offered action (shown in the conversation). */
   const settle = useCallback((id: number, action: TurnAction) => patch(id, { action }), []);
   const settleTool = useCallback(
@@ -425,5 +526,5 @@ export function useConversation(
     [],
   );
 
-  return { turns, send, stop, clear, settle, settleTool, speaking, waiting, activeBrain, busy: sending || speaking !== null || waiting !== null };
+  return { turns, send, stop, clear, open, settle, settleTool, speaking, waiting, activeBrain, busy: sending || speaking !== null || waiting !== null };
 }

@@ -88,11 +88,14 @@ function actionLabel(kind: StepKind, target: string): string {
 }
 
 /** Every tool and action from the turns of one task, in order. */
+/** An email or a file has many lines; a step in the list is one. */
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+
 export function collectSteps(turns: Turn[]): LiveStep[] {
   const out: LiveStep[] = [];
   for (const t of turns) {
     for (const tool of t.tools ?? []) {
-      out.push({ label: toolLabel(tool), state: tool.state, detail: tool.error ?? tool.output?.title });
+      out.push({ label: oneLine(toolLabel(tool)), state: tool.state, detail: tool.error ?? tool.output?.title });
     }
     const a = t.action;
     if (!a) continue;

@@ -11,6 +11,8 @@ import { OperatingBanner } from "./OperatingBanner";
 import { ToolBatch } from "./ToolChip";
 import { leadsOn } from "../lib/agent";
 import { useAgentChain } from "../lib/useAgentChain";
+import { useSavedChat } from "../lib/useSavedChat";
+import { Reply } from "./Reply";
 import { NexoOrb3D } from "./NexoOrb3D";
 import { useGrowth } from "../lib/growth";
 import { isConversationEnd, useVoiceConversation } from "../lib/voiceConversation";
@@ -70,19 +72,21 @@ function playTone(freq: number, enabled: boolean) {
   } catch { /* ignore */ }
 }
 
+/** Width of the orb's own box (.nexo-3d-wrap). */
+const ORB_W = 148;
+
 function defaultPosition(side: "left" | "right"): { x: number; y: number } {
   if (typeof window === "undefined") return { x: 40, y: 40 };
   const w = window.innerWidth;
   const h = window.innerHeight;
-  const x = side === "left" ? 16 : Math.max(16, w - 332);
-  const y = h <= 920 ? Math.max(72, h - 415) : Math.max(72, h - 355);
-  return { x, y };
+  // At the edge, beside the conversation instead of on top of what waits for an answer.
+  return { x: side === "left" ? 8 : Math.max(8, w - ORB_W - 8), y: Math.max(72, h - 255) };
 }
 
 function clampPos(x: number, y: number): { x: number; y: number } {
   if (typeof window === "undefined") return { x, y };
   return {
-    x: Math.max(8, Math.min(window.innerWidth - 328, x)),
+    x: Math.max(8, Math.min(window.innerWidth - ORB_W - 8, x)),
     y: Math.max(56, Math.min(window.innerHeight - 255, y)),
   };
 }
@@ -139,6 +143,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
   const speaker = useSpeaker(prefsVoice, () => undefined, () => undefined, () => undefined, () => true);
   const convo = useConversation(undefined, speaker.feed);
   const agent = useAgentChain(convo.send);
+  useSavedChat(convo);
   const lastMascotTurn = convo.turns[convo.turns.length - 1];
   useEffect(() => {
     if (!agent.operating || !lastMascotTurn || lastMascotTurn.who === "You" || lastMascotTurn.streaming) return;
@@ -190,6 +195,12 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     const el = chatRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [convo.turns.length, lastText, liveKey, drawerOpen]);
+  // Small talk leaves by itself, so it does not cover what you work on; reports and meetings stay.
+  useEffect(() => {
+    if (!say || say.kind === "Report" || say.kind === "Coming up") return;
+    const t = window.setTimeout(() => setSay(null), 9_000 + say.text.length * 50);
+    return () => window.clearTimeout(t);
+  }, [say]);
   // When the task settles, write the report (only for tasks that did something).
   useEffect(() => {
     if (!task || taskBusy) return;
@@ -315,6 +326,8 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     }
     void agent.ask(briefingQuery(kind), { label: briefingContextLabel(kind), text: context });
   };
+  const busyRef = useRef(false);
+  busyRef.current = convo.busy || taskBusy || !!task;
   // M108: a task sent from the paired phone runs here like any request.
   const remoteRef = useRef<(id: string, text: string) => unknown>(() => undefined);
   remoteRef.current = async (id: string, text: string) => {
@@ -322,9 +335,14 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     setDrawerOpen(true);
     flashFace("happy", 1800);
     setSay({ kind: "From your phone", text });
-    if (convo.busy) {
-      void ipc.remoteReport(id, "failed", [], "Nexo was busy with another request on the computer. Try again in a moment.").catch(() => undefined);
-      return;
+    // Something else is going on: this one waits its turn.
+    for (let n = 0; busyRef.current; n++) {
+      if (n >= 200) {
+        void ipc.remoteReport(id, "failed", [], "Nexo was busy with something else on the computer. Try again later.").catch(() => undefined);
+        return;
+      }
+      if (n === 0) void ipc.remoteReport(id, "running", ["Nexo finishes something else first"], "").catch(() => undefined);
+      await new Promise((r) => window.setTimeout(r, 3000));
     }
     if (!(await brainReady())) {
       void ipc.remoteReport(id, "failed", [], "Nexo has no brain on the computer yet: pick one in Intelligence.").catch(() => undefined);
@@ -828,11 +846,14 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     e.preventDefault();
     e.stopPropagation();
     const x = typeof window !== "undefined" ? Math.min(window.innerWidth - 240, Math.max(8, e.clientX)) : e.clientX;
-    const y = typeof window !== "undefined" ? Math.min(Math.max(12, window.innerHeight - 580), Math.max(12, e.clientY)) : e.clientY;
+    const y = typeof window !== "undefined" ? Math.min(Math.max(12, window.innerHeight - 625), Math.max(12, e.clientY)) : e.clientY;
     setCtxMenu({ x, y });
   };
 
-  const shellClass = standalone ? `mascot-shell mascot-shell--${prefs.side}` : "mascot-float";
+  // In the app window what the orb says and its chat hang above or below it, towards the middle, so the orb itself stays where it is.
+  const shellClass = standalone
+    ? `mascot-shell mascot-shell--${prefs.side}`
+    : `mascot-float ${pos.x > window.innerWidth / 2 ? "at-right" : "at-left"} ${pos.y < 286 ? "at-top" : ""}`;
   const style = standalone ? undefined : { left: `${pos.x}px`, top: `${pos.y}px` };
   const lastReply = [...convo.turns].reverse().find((t) => t.who !== "You" && (t.text || t.error));
 
@@ -904,7 +925,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
                       ))}
                     </div>
                   )}
-                  <p>{t.text || (t.streaming ? "Thinking…" : t.error || "")}</p>
+                  {t.text && t.who !== "You" ? <Reply text={t.text} streaming={t.streaming} /> : <p dir="auto">{t.text || (t.streaming ? "Thinking…" : t.error || "")}</p>}
                   {t.tools && t.tools.length > 0 && t.who !== "You" && (
                     <ToolBatch
                       tools={t.tools}

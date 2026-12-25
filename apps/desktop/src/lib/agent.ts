@@ -27,6 +27,8 @@ const AUTO_CONTINUE_TOOLS: ReadonlySet<TurnTool["kind"]> = new Set<TurnTool["kin
   "research",
   "email",
   "page",
+  "remind",
+  "reminders",
 ]);
 
 /** While Nexo is operating, these only look at this computer: no click needed for each one. */
@@ -45,7 +47,7 @@ const LOOKS_ALONE: ReadonlySet<TurnTool["kind"]> = new Set<TurnTool["kind"]>([
 export function runsWithoutAsking({ kind, target }: Pick<TurnTool, "kind" | "target">, operating: boolean, v: { readOnly: boolean; highImpact?: boolean }): boolean {
   // A long address can carry something out: you see it first.
   if (kind === "page") return operating && !v.highImpact && !(/^\s*(open|go)\b/i.test(target) && (/[?#@%]/.test(target) || target.length > 140));
-  return v.readOnly && (kind === "show" || (operating && LOOKS_ALONE.has(kind)));
+  return v.readOnly && (kind === "show" || kind === "remind" || kind === "reminders" || (operating && LOOKS_ALONE.has(kind)));
 }
 
 /** Browser, document and sheet tools only read when their first word is "read". */

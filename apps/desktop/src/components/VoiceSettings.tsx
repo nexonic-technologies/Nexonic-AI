@@ -250,11 +250,11 @@ export function VoiceSettings({
             <dl className="about-meta voice-meta">
               <dt>Microphone in Nexonic AI</dt><dd>{micGranted ? "on" : "off · turn it on in Awareness & System"}</dd>
               <dt>OS microphone</dt><dd>{PERMISSION[listen.microphone] ?? listen.microphone}</dd>
-              <dt>OS speech recognition</dt><dd>{PERMISSION[listen.speech] ?? listen.speech}</dd>
-              <dt>On-device languages</dt><dd>{onDevice.length ? onDevice.length : "none yet · enable system dictation to download one"}</dd>
+              <dt>OS speech recognition</dt><dd>{PERMISSION[listen.speech] ?? (listen.speech === "windows" ? "Windows" : listen.speech)}</dd>
+              <dt>Languages</dt><dd>{onDevice.length ? onDevice.length : "none yet · enable system dictation to download one"}</dd>
             </dl>
             <small className="muted">
-              Speech is recognised on this device only; audio is never saved or sent. Cloud-only dictation languages are not used.
+              {listen.note ?? "Speech is recognised on this device only; audio is never saved or sent. Cloud-only dictation languages are not used."}
             </small>
           </>
         )}

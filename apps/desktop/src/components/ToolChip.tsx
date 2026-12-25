@@ -7,7 +7,25 @@ import { describeTool, useRemoteAnswer } from "../lib/answers";
 import { TOOL_LABEL } from "../lib/toolNames";
 
 /** Tools that change something or reach a person; they always show "Confirm". */
-const CONFIRM_TOOLS = new Set<TurnTool["kind"]>(["send_email", "system_setting", "file_op", "clipboard", "document", "sheet", "undo", "goal"]);
+const CONFIRM_TOOLS = new Set<TurnTool["kind"]>(["send_email", "system_setting", "file_op", "clipboard", "document", "sheet", "undo", "goal", "schedule", "reminders"]);
+
+/** What waits for your OK. An email or a file is shown as it will be, not as the line Nexo wrote. */
+function Asked({ tool }: { tool: TurnTool }) {
+  const parts = tool.target.split("|");
+  const text = parts.slice(2).join("|").trim();
+  const mail = tool.kind === "send_email";
+  if ((mail || tool.kind === "file_op") && text.includes("\n")) {
+    return (
+      <span className="tool-asked">
+        {mail
+          ? <>{TOOL_LABEL.send_email} to <b dir="ltr">{parts[0]!.trim()}</b>: <b dir="auto">{parts[1]!.trim()}</b></>
+          : <>{TOOL_LABEL.file_op}: <b dir="ltr">{parts[0]!.trim().replace(/_/g, " ")} · {parts[1]!.trim()}</b></>}
+        <span className="tool-text" dir="auto">{text}</span>
+      </span>
+    );
+  }
+  return <span>{TOOL_LABEL[tool.kind]}: <b className={tool.target.includes("\n") ? "tool-text" : undefined}>{tool.target}</b>?</span>;
+}
 
 /** One tool Nexo asked for: runs after Auto-review allows it or the user clicks. */
 function ToolChip({
@@ -55,9 +73,7 @@ function ToolChip({
     return (
       <div className="action-chip" role="group" aria-label={`${TOOL_LABEL[tool.kind]} ${tool.target}`}>
         <Icon name="crosshair" size={13} />
-        <span>
-          {TOOL_LABEL[tool.kind]}: <b>{tool.target}</b>?
-        </span>
+        <Asked tool={tool} />
         <button type="button" className="primary-btn" disabled={busy} onClick={run}>
           {busy ? "Running…" : CONFIRM_TOOLS.has(tool.kind) ? "Confirm" : "Run tool"}
         </button>

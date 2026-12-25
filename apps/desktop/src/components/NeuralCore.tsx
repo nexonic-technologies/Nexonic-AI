@@ -1,3 +1,4 @@
+import { drawNow, elsewhere } from "../lib/pace";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import type { MotionLevel, PresenceState } from "@nexonic/design-system";
@@ -802,6 +803,8 @@ export function NeuralCore({
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
       if (!visible) return;
+      const resting = activityRef.current === 0 && (stateRef.current === "idle" || stateRef.current === "offline");
+      if (!drawNow(now, reduced || motion === "off" || (resting && elsewhere()))) return;
       const dt = Math.min((now - last) / 1000, 0.05);
       last = now;
       const t = (shared.uTime.value += reduced ? dt * 0.15 : dt);

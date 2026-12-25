@@ -178,3 +178,13 @@
   animation-duration: 0.01ms !important;
   transition-duration: 0.01ms !important;
 }
+
+/* M118: on a computer that draws the effects very slowly (pace.ts) the app keeps its look without
+   blur, shadows in motion and endless animations. */
+html[data-light="on"] *, html[data-light="on"] *::before, html[data-light="on"] *::after {
+  animation: none !important;
+  transition: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  filter: none !important;
+}
