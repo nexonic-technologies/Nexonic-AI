@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Reliability round (`M111`)
+- "Hey Nexo", briefings, meeting heads-ups and tasks from your phone reach the floating orb every time, and only one window answers.
+- Replies are read aloud in order, without repeating or skipping a sentence.
+- Your memory file survives a crash or power cut in the middle of a save, and opening the app twice shows the window that is already there.
+- "Never" rules for desktop actions are enforced, and every tool can have its own rule. Ordinary searches no longer ask for confirmation because of a single word.
+- Search my files reads whole documents, not just the first pages. The index is rebuilt once after the update.
+- Reminders missed while the computer was off are shown, and the calendar lists all-day and running events.
+- Windows: moving files to the Recycle Bin, the file index, Urdu text in the clipboard and reading the screen.
+- The small assistant window (⌘⇧Space / Ctrl+Shift+Space) can search, read files and use the calendar too.
+
 ### Phase H–L Autonomous Capabilities & Deep Hardening (`M59–M82`)
 - **On-device brain & local engines (`M59`, `M61`, `M64`, `M73`):** Guided Brain setup, Google Gemini BYOK (`M60`), RAM-tiered `Qwen3.5 2B` downloads on Windows/Linux, and opt-in localhost `Ollama` / `LM Studio` runtimes (`M73`).
 - **Stronger Nexo & Always-On Autonomy (`M62–M63`, `M68–M72`):** Adaptive `<think>` + `PLAN:` reasoning, `TOOL:` execution (`files`, `web`, `calendar`), Custom Rules & Auto-review (`M68`), Persistent Interactive 3D Nexo Mascot (`M69`), Live Activity View timeline & event triggers (`M70`), Scoped Project Memory Spaces & parallel tasks (`M71`), and Sandboxed Browser CUA + OS-vault credential handoff + Opt-in Connectors (`M72`).
