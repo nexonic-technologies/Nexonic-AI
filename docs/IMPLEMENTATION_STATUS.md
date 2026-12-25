@@ -38,6 +38,8 @@ What works right now, what uses local models, and what is still a stub or deferr
 | Private document index + people/projects (M105) | **Real** | `knowledge.rs` SQLite FTS5 over chosen folders; `TOOL: search files`; people/projects need the local brain |
 | Sharper control (M106) | **Real · macOS for browser/docs** | Vision clicks on screenshot points; real browser, Word/Pages/TextEdit, Excel/Numbers via `appctl.rs` (needs Automation + "Allow JavaScript from Apple Events"); Windows equivalents not done |
 | Brain per task, research, undo (M107) | **Real** | `brain::route`, `research.rs`, `undo.rs` (files, doc text, cells, Dark Mode, volume) |
+| Watchers that do the work, ideas (M119) | **Real** | `triggers.rs` + `goals.rs`, `ideas.rs`; tried in the Linux app and over a Telegram stand-in; new email tested against a scripted server |
+| Word and Excel files from text (M119) | **Real** | `office.rs`; opened with LibreOffice, not yet with Microsoft Office |
 | Reminders and planned tasks by asking (M116) | **Real** | `reminders.rs` on the routines list; time words, repeats, list and cancel; unit-tested |
 | Nexo on Telegram (M117) | **Real · tested against a stand-in** | `telegram.rs`: own bot, one linked chat, approval buttons, goals and news; not yet tried with the real service |
 | Saved conversations and formatted replies (M118) | **Real** | `chats.rs` (one encrypted file each, up to 300), `lib/markdown.ts` + `Reply.tsx`; tried in the Linux app |

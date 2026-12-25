@@ -1,10 +1,15 @@
 # Release Notes
 
-## Unreleased — Full answers, reminders and Telegram
+## Unreleased — Acts by itself, full answers and Telegram
 
 Every feature of v0.4.0 was gone through again, in a real window. This version fixes what did not hold up and adds what was missing most.
 
 ### New
+- **When something happens:** Nexo looks out for a new email, a file in a folder, a change on a web page or the next meeting, and does what you wrote: "when an email from Ali comes, sum it up and draft an answer". Until now such a watcher could only show a notification. What it wants to send or change waits for your yes.
+- **Ideas:** if you turn it on, Nexo looks at your unread email, calendar, files and the web a few times a day and offers what it could do for you, with a "Do it" button. It changes nothing by itself.
+- **One press to talk:** Alt+Shift+Space starts talking with Nexo in Agent mode from any app; the same keys stop it. You can choose other keys.
+- **Faster in your apps:** the first look at the screen goes along with your request, and models that think first keep it short between two clicks.
+- **Word and Excel files:** Nexo makes real `.docx` and `.xlsx` files, with headings, lists, tables and sums, also from right to left.
 - **Ask for reminders and planned tasks:** "remind me tomorrow at five to call Ali", "every weekday at eight sum up my unread email". They show in the Activity Center like the others.
 - **Nexo on Telegram:** write to your computer from any phone through a bot of your own, without a server. It answers only you, asks with two buttons before it changes or sends anything, and tells you about reminders, goals and watched pages. Telegram can read these messages; the Android app is the private way.
 - **Saved conversations:** search, open and continue earlier ones, or start a new one. Each is encrypted on this computer.
@@ -27,6 +32,9 @@ Every feature of v0.4.0 was gone through again, in a real window. This version f
 - Tasks from the phone that came in while you were chatting failed. They wait their turn.
 - What waits for your OK was written in capital letters, so the real spelling of file names and addresses could not be seen. The orb no longer stands on the buttons, and its greeting leaves by itself.
 - When something is switched off, the message now names the switch and where it is.
+- A Word file could be written as plain text that Word does not open. Signs like & and < were lost when reading one.
+- The orb did not say why it could not listen, for example when the microphone is off.
+- Web pages were looked at every minute; now every 15 minutes, and Nexo tells what is new on them.
 - Web search kept adverts, lost descriptions and called a refused search "no results".
 
 ### Good to know
