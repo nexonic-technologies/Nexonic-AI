@@ -14,6 +14,7 @@ import { isConversationEnd, useVoiceConversation } from "../lib/voiceConversatio
 import { briefingContextLabel, briefingQuery, buildReport, collectSteps, formatStepList, headsUpMessage, reportHeadline, reportMemoryNote, type TaskReport } from "../lib/report";
 import { asTurnContext, readActiveWork, refersToWork, workMemoryNote, type WorkContext } from "../lib/workContext";
 import { ai } from "../lib/assistant";
+import { useAssistantName } from "../lib/useAssistantName";
 import { useConversation, type TurnAction, type TurnTool } from "../lib/conversation";
 import { inDesktop, ipc, type BrainStatus, type MascotPrefs, type PermissionsView } from "../lib/ipc";
 import {
@@ -84,6 +85,7 @@ function clampPos(x: number, y: number): { x: number; y: number } {
 }
 
 export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: Props) {
+  useAssistantName(standalone);
   const [prefs, setPrefs] = useState<MascotPrefs>(DEFAULT_MASCOT_PREFS);
   const [brain, setBrain] = useState<BrainStatus | null>(null);
   const [perms, setPerms] = useState<PermissionsView | null>(null);
@@ -161,7 +163,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
   const taskTurns = task ? convo.turns.slice(task.from) : [];
   const liveSteps = collectSteps(taskTurns);
   const waitingStep = liveSteps.some((x) => x.state === "ask");
-  const taskBusy = !!task && (agent.operating || convo.busy || waitingStep);
+  const taskBusy = !!task && (agent.operating || convo.busy || waitingStep || pendingRead !== null);
   const beginTask = (goal: string, remoteId?: string) => {
     setReport(null);
     setTask({ goal, from: convo.turns.length, at: Date.now(), remoteId });
@@ -318,10 +320,13 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     try { speaker.feed("Nexo", headsUpId.current, line, true); } catch { /* text only */ }
   };
   useEffect(() => {
-    if (!inDesktop()) return;
+    // The orb inside the main window stays quiet: there, App handles these events.
+    if (!standalone || !inDesktop()) return;
     const offs: (() => void)[] = [];
     let gone = false;
-    void import("@tauri-apps/api/event").then(async ({ listen }) => {
+    void import("@tauri-apps/api/event").then(async ({ listen: listenAny }) => {
+      // Only what is meant for this window (see desktopWake.ts).
+      const listen = <T,>(event: string, run: (e: { payload: T }) => void) => listenAny<T>(event, run, { target: "mascot" });
       const subs = await Promise.all([
         listen<{ rest: string }>("nexo-wake", (e) => wakeRef.current(e.payload?.rest ?? "")),
         listen<{ kind: string; context: string }>("nexo-briefing", (e) => briefRef.current(e.payload.kind, e.payload.context)),
@@ -333,7 +338,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
         return;
       }
       offs.push(...subs);
-      if (standalone) void ipc.mascotReady().catch(() => undefined);
+      void ipc.mascotReady().catch(() => undefined);
     }).catch(() => undefined);
     return () => { gone = true; offs.forEach((u) => u()); };
   }, [standalone]);
@@ -876,6 +881,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
                     <ToolBatch
                       tools={t.tools}
                       busyReply={convo.busy}
+                      operating={agent.operating && t.id === lastMascotTurn?.id}
                       onSettle={(i, next) => settleTool(t.id, i, next)}
                       onContinue={agent.continueWith}
                     />

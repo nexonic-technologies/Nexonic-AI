@@ -23,18 +23,30 @@ export const AUTO_CONTINUE_TOOLS: ReadonlySet<TurnTool["kind"]> = new Set<TurnTo
   "see_screen",
   "screen_ui",
   "camera_detect",
+  "search_files",
+  "research",
 ]);
+
+/** Browser, document and sheet tools only read when their first word is "read". */
+function onlyReads(t: TurnTool): boolean {
+  if (AUTO_CONTINUE_TOOLS.has(t.kind)) return true;
+  return (t.kind === "browser" || t.kind === "document" || t.kind === "sheet") && /^read\b/i.test(t.target.trim());
+}
 
 /** True once no tool in the batch is still waiting to run. */
 export function batchSettled(tools: readonly TurnTool[]): boolean {
   return tools.length > 0 && tools.every((t) => t.state !== "ask");
 }
 
-/** The batch may continue on its own: every tool only reads and none was declined. */
-export function batchAutoContinues(tools: readonly TurnTool[]): boolean {
+/**
+ * The batch may continue on its own: every tool only reads and none was declined.
+ * While Nexo is operating (Watch / Agent mode) a change you just approved also
+ * hands its result back, so the task goes on instead of waiting for another click.
+ */
+export function batchAutoContinues(tools: readonly TurnTool[], operating = false): boolean {
   return (
     batchSettled(tools) &&
-    tools.every((t) => AUTO_CONTINUE_TOOLS.has(t.kind) && t.state !== "declined") &&
+    tools.every((t) => (operating || onlyReads(t)) && t.state !== "declined") &&
     tools.some((t) => t.state === "done")
   );
 }

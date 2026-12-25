@@ -150,19 +150,22 @@ mod desktop {
         };
         let area = mon.work_area();
         let scale = win.scale_factor().unwrap_or(1.0);
-        {
-            let _q = PENDING_ORB_EVENTS.lock().unwrap_or_else(|e| e.into_inner());
-            ORB_READY.store(false, Ordering::Release);
-        }
-        let w = (WIN_W * scale) as i32;
-        let h = (WIN_H * scale) as i32;
-        let pad = (18.0 * scale) as i32;
-        let x = if side == "left" {
-            area.position.x + pad
-        } else {
-            area.position.x + area.size.width as i32 - w - pad
-        };
-        let y = area.position.y + area.size.height as i32 - h - pad;
+        // The window is larger while the chat or a speech bubble is open.
+        let size = win
+            .outer_size()
+            .map(|s| (s.width as i32, s.height as i32))
+            .unwrap_or(((WIN_W * scale) as i32, (WIN_H * scale) as i32));
+        let (x, y) = corner_position(
+            (
+                area.position.x,
+                area.position.y,
+                area.size.width as i32,
+                area.size.height as i32,
+            ),
+            size,
+            (18.0 * scale) as i32,
+            side == "left",
+        );
         let _ = win.set_position(PhysicalPosition::new(x, y));
     }
 
@@ -200,12 +203,13 @@ mod desktop {
         if !prefs.enabled {
             return Ok(false);
         }
-        {
-            let _q = PENDING_ORB_EVENTS.lock().unwrap_or_else(|e| e.into_inner());
-            ORB_READY.store(false, Ordering::Release);
-        }
+        // The page says once that it is listening (`mascot_ready`), so an orb that
+        // exists stays ready: only a new window has to wait for that.
         let w = ensure_window(app, &prefs).map_err(|e| e.to_string())?;
-        place_corner(&w, &prefs.side);
+        // On screen already: leave it where the user put it.
+        if !w.is_visible().unwrap_or(false) {
+            place_corner(&w, &prefs.side);
+        }
         w.show().map_err(|e| e.to_string())?;
         let _ = app.emit("mascot-visibility", true);
         Ok(true)
@@ -320,6 +324,20 @@ pub fn anchored_position(
         y = y.clamp(wy, (wy + wh - nh).max(wy));
     }
     (x, y)
+}
+
+/// The bottom corner of the screen's free area for a window of `size`, `pad` from its edges.
+#[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
+pub fn corner_position(
+    work: (i32, i32, i32, i32),
+    size: (i32, i32),
+    pad: i32,
+    left: bool,
+) -> (i32, i32) {
+    let (wx, wy, ww, wh) = work;
+    let (w, h) = size;
+    let x = if left { wx + pad } else { wx + ww - w - pad };
+    (x.max(wx), (wy + wh - h - pad).max(wy))
 }
 
 #[tauri::command]
@@ -473,6 +491,24 @@ mod tests {
         let clean = sanitize_prefs(dirty);
         assert_eq!(clean.screen_access, "ask");
         assert_eq!(clean.side, "right");
+    }
+
+    #[test]
+    fn the_orb_sits_in_the_corner_at_any_size() {
+        let work = (0, 25, 1440, 850);
+        assert_eq!(
+            corner_position(work, (200, 230), 18, false),
+            (1440 - 200 - 18, 25 + 850 - 230 - 18)
+        );
+        // Open chat: still completely on screen.
+        let (x, y) = corner_position(work, (380, 560), 18, false);
+        assert!(x + 380 <= 1440 && y + 560 <= 875);
+        assert_eq!(corner_position(work, (380, 560), 18, true).0, 18);
+        // A screen smaller than the window: never above or left of it.
+        assert_eq!(
+            corner_position((0, 0, 300, 300), (380, 560), 18, false),
+            (0, 0)
+        );
     }
 
     #[test]

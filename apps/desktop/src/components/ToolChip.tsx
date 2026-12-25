@@ -115,17 +115,20 @@ export function ToolChip({
 export function ToolBatch({
   tools,
   busyReply,
+  operating = false,
   onSettle,
   onContinue,
 }: {
   tools: TurnTool[];
   busyReply: boolean;
+  /** Nexo is working step by step (Watch / Agent mode). */
+  operating?: boolean;
   onSettle: (index: number, t: TurnTool) => void;
   onContinue: (tools: TurnTool[], manual: boolean) => void;
 }) {
   const continued = useRef(false);
   const settled = batchSettled(tools);
-  const auto = batchAutoContinues(tools);
+  const auto = batchAutoContinues(tools, operating);
 
   useEffect(() => {
     if (!settled || continued.current || busyReply || !auto) return;

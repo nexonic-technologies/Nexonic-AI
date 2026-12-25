@@ -57,6 +57,20 @@ test("read-only batches continue on their own; email/settings and declines do no
   assert.equal(batchResult(failedOnly), null);
 });
 
+test("searching your files, research and reading an open page continue on their own", () => {
+  assert.ok(batchAutoContinues([done("search_files", "contract"), done("research", "best routers")]));
+  assert.ok(batchAutoContinues([done("browser", "read"), done("sheet", "read | A1:D20")]));
+  assert.equal(batchAutoContinues([done("browser", "click | Send")]), false);
+  assert.equal(batchAutoContinues([done("document", "replace | read | write")]), false);
+});
+
+test("while operating, an approved change hands its result back so the task goes on", () => {
+  const changed = [done("system_setting", "dark_mode | on")];
+  assert.equal(batchAutoContinues(changed), false);
+  assert.ok(batchAutoContinues(changed, true));
+  assert.equal(batchAutoContinues([{ kind: "file_op", target: "trash | ~/a", state: "declined" }], true), false);
+});
+
 test("batch results keep order and explain failures", () => {
   const r = batchResult([
     done("web_search", "a", "result A"),

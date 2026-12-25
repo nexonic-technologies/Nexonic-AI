@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "./components/Icon";
 import { ActionChip } from "./components/ActionChip";
+import { ToolBatch } from "./components/ToolChip";
 import { ContextDialogs, ContextTrigger, useContextCapture } from "./components/ContextDialogs";
 import { contextBrainSummary, type ContextNotice } from "./lib/contextTools";
 import { inDesktop, ipc, type BrainStatus, type PermissionsView, type VoiceStatus } from "./lib/ipc";
@@ -13,8 +14,9 @@ import { useListening } from "./lib/listen";
 import { usePersisted } from "./lib/store";
 import { DEFAULT_VOICE_PREFS, useSpeaker, withDefaults, type VoicePrefs } from "./lib/voice";
 import "./styles/ambient.css";
-import { ai, setAssistantName } from "./lib/assistant";
-import type { Personalization } from "./lib/ipc";
+import { ai } from "./lib/assistant";
+import { useAssistantName } from "./lib/useAssistantName";
+import { useAgentChain } from "./lib/useAgentChain";
 
 const QUICK_TOOLS: { id: "look" | "selection" | "file" | "website"; icon: "screen" | "apps" | "file" | "world"; label: string }[] = [
   { id: "look", icon: "screen", label: "Screen" },
@@ -25,19 +27,7 @@ const QUICK_TOOLS: { id: "look" | "selection" | "file" | "website"; icon: "scree
 
 export function Ambient() {
   // The assistant's chosen name, kept in step with the main window.
-  const [, setNameTick] = useState(0);
-  useEffect(() => {
-    if (!inDesktop()) return;
-    let alive = true;
-    let unlisten: (() => void) | undefined;
-    const apply = (p: Personalization | null | undefined) => { if (alive && p && setAssistantName(p.assistantName)) setNameTick((n) => n + 1); };
-    void ipc.personalizationGet().then(apply).catch(() => {});
-    void import("@tauri-apps/api/event").then(async ({ listen }) => {
-      const u = await listen<Personalization>("personalization-changed", (e) => apply(e.payload));
-      if (alive) unlisten = u; else u();
-    });
-    return () => { alive = false; unlisten?.(); };
-  }, []);
+  useAssistantName();
   const [theme] = usePersisted<"dark" | "light">("theme", "dark");
   const [stored] = usePersisted<VoicePrefs>("voice", DEFAULT_VOICE_PREFS);
   const prefs = useMemo(() => withDefaults(stored), [stored]);
@@ -91,6 +81,8 @@ export function Ambient() {
     (engine) => !voice || voice[engine].available,
   );
   const convo = useConversation(undefined, speaker.feed);
+  // The same step-by-step tools as the main window (search, files, calendar …).
+  const agent = useAgentChain(convo.send);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [convo.turns]);
   // The message box grows with what is typed or heard (up to its max height).
   useEffect(() => {
@@ -113,7 +105,7 @@ export function Ambient() {
     setNotice(null);
     speaker.stop();
     setDraft("");
-    void convo.send(t);
+    void agent.ask(t);
   };
   const send = () => sendText(draft);
   const [level, setLevel] = useState(0);
@@ -198,18 +190,29 @@ export function Ambient() {
             </div>
           </li>
         )}
-        {convo.turns.map((t) => (
+        {convo.turns.map((t) => t.internal ? (
+          <li key={t.id} className="amb-turn" aria-label="Agent step"><small className="amb-meta">{t.context?.label ?? "Tool results"}</small></li>
+        ) : (
           <li key={t.id} className={`amb-turn ${t.who.toLowerCase()}`}>
             <b>{t.who}</b>
             {t.context && <small className="chat-attach" title={t.context.text.slice(0, 400)}><Icon name="crosshair" size={11} />{t.context.label}</small>}
             {t.context?.image && <img className="chat-pic" src={t.context.image} alt={`${t.context.label}: the picture sent`} />}
             {t.text ? <p>{t.text}</p> : t.streaming ? <p className="muted">Thinking…</p> : null}
+            {t.tools && t.tools.length > 0 && t.who !== "You" && (
+              <ToolBatch tools={t.tools} busyReply={convo.busy}
+                onSettle={(i, next) => {
+                  convo.settleTool(t.id, i, next);
+                  if (next.state !== "ask") void ipc.outcomeRecord(next.kind, next.target, next.state, next.output?.title ?? next.error ?? "").catch(() => undefined);
+                }}
+                onContinue={agent.continueWith} />
+            )}
             {t.action && t.who !== "You" && <ActionChip who={t.who} action={t.action} onSettle={(a) => convo.settle(t.id, a)} />}
             {t.error && <p className="chat-error">{t.error}</p>}
             {t.note && !t.streaming && <small className="amb-meta" title={t.note}>The chosen brain was unavailable; this one answered instead.</small>}
             {t.brain && !t.streaming && <small className="amb-meta">{t.brain}{t.remembered ? ` · remembered ${t.remembered} ${t.remembered === 1 ? "thing" : "things"}` : ""}</small>}
           </li>
         ))}
+        {agent.note && <li className="amb-turn" role="status"><small className="amb-meta">{agent.note}</small></li>}
         <li ref={end} aria-hidden="true" />
       </ul>
 
@@ -235,7 +238,7 @@ export function Ambient() {
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
         {convo.busy || speaker.talking
-          ? <button type="button" className="icon-btn" aria-label="Stop" onClick={() => { convo.stop(); speaker.stop(); }}><Icon name="stop" size={13} /></button>
+          ? <button type="button" className="icon-btn" aria-label="Stop" onClick={() => { agent.halt(); convo.stop(); speaker.stop(); }}><Icon name="stop" size={13} /></button>
           : <button type="submit" className="icon-btn send" aria-label="Send" disabled={!draft.trim()}><Icon name="play" size={13} /></button>}
       </form>
 
@@ -267,7 +270,7 @@ export function Ambient() {
           }
           speaker.stop();
           setDraft("");
-          void convo.send(question, { label, text, image });
+          void agent.ask(question, { label, text, image });
         }}
       />
     </div>

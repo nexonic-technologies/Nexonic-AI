@@ -29,7 +29,7 @@ test("the attached context names the app and keeps the visible text", () => {
 });
 
 test("the memory note is dated, short and says what was asked", () => {
-  const note = workMemoryNote({ app: "Word", title: "Proposal.docx", text: "x ".repeat(2000) }, "tighten this intro", new Date("2026-12-07T06:50:00Z"));
+  const note = workMemoryNote({ app: "Word", title: "Proposal.docx", text: "x ".repeat(2000) }, "tighten this intro", new Date(2026, 11, 7, 6, 50));
   assert.match(note, /^\[2026-12-07 06:50\] Working in Word — Proposal\.docx\. Asked: "tighten this intro"\./);
   assert.ok(note.length < 900);
 });

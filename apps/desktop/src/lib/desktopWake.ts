@@ -27,7 +27,10 @@ export interface MainWakeCtx {
 }
 
 export async function registerMainWakeListeners(getCtx: () => MainWakeCtx): Promise<(() => void)[]> {
-  const { listen } = await import("@tauri-apps/api/event");
+  const { listen: listenAny } = await import("@tauri-apps/api/event");
+  // Only what is meant for this window. Without a target, a window also hears what was
+  // sent to the orb, and both would answer the same "Hey Nexo".
+  const listen = <T,>(event: string, run: (e: { payload: T }) => void) => listenAny<T>(event, run, { target: "main" });
   return Promise.all([
     listen<{ rest: string }>("nexo-wake", (e) => {
       const ctx = getCtx();

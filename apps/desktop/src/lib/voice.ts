@@ -170,7 +170,9 @@ export function useSpeaker(
     const next = queue.current[1];
     if (next && !next.audio) next.audio = fetchAudio(next);
     const bytes = await clip.audio;
-    if (clip.gen !== generation.current) return;
+    // Another sentence may have started this too while the sound was being made:
+    // only the first one plays it, or a sentence would be heard twice and the next skipped.
+    if (clip.gen !== generation.current || playing.current || queue.current[0] !== clip) return;
     queue.current.shift();
     if (!bytes) { void pump(); return; }
     const header = new Uint8Array(bytes, 0, Math.min(4, bytes.byteLength));
