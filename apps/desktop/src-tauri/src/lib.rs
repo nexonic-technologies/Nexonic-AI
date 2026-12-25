@@ -759,23 +759,18 @@ async fn check_updates() -> UpdateStatus {
 
 fn fetch_update_status() -> UpdateStatus {
     let current = env!("CARGO_PKG_VERSION");
-    let out = std::process::Command::new("curl")
-        .args([
-            "-fsSL",
-            "--max-time",
-            "5",
-            "-H",
-            "Accept: application/vnd.github+json",
-            "https://api.github.com/repos/nexonic-technologies/Nexonic-AI/releases/latest",
-        ])
-        .output();
-    match out {
-        Ok(res) if res.status.success() => {
-            let body = String::from_utf8_lossy(&res.stdout);
-            parse_release_json(&body, current)
-        }
-        _ => parse_release_json("{}", current),
-    }
+    let body = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(8))
+        .user_agent(concat!("NexonicAI/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .and_then(|c| {
+            c.get("https://api.github.com/repos/nexonic-technologies/Nexonic-AI/releases/latest")
+                .header("Accept", "application/vnd.github+json")
+                .send()
+        })
+        .and_then(|r| r.error_for_status())
+        .and_then(|r| r.text());
+    parse_release_json(body.as_deref().unwrap_or("{}"), current)
 }
 
 #[derive(Debug, Serialize)]
@@ -921,7 +916,14 @@ async fn test_completion(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // First of all plugins: opening the app again (it keeps running in the tray) shows
+    // the window that is there. A second copy would overwrite the first one's memory.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        background::show_main(app);
+    }));
+    let builder = builder
         .plugin(tauri_plugin_notification::init())
         .manage(brain_download::DownloadFlag::default());
 

@@ -50,6 +50,8 @@ tauri-plugin-autostart = "2"
 # Signed in-app updates (verified against the public key in tauri.conf.json).
 tauri-plugin-updater = "2"
 ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-rustls"] }
+# One running copy: two would write over each other's memory file.
+tauri-plugin-single-instance = "2"
 
 # Windows Credential Manager / Linux Secret Service for the memory key and API keys.
 [target.'cfg(all(not(target_os = "macos"), not(any(target_os = "android", target_os = "ios"))))'.dependencies]

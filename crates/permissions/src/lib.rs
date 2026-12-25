@@ -151,6 +151,9 @@ pub enum AuditEvent {
     },
 }
 
+/// Most audit events kept at once (the older half is dropped when full).
+const MAX_AUDIT: usize = 512;
+
 /// The live permission state. Starts with nothing granted.
 #[derive(Debug, Default)]
 pub struct Permissions {
@@ -164,11 +167,20 @@ impl Permissions {
         Self::default()
     }
 
+    /// Keeps the newest events. Checks run several times a second while a switch
+    /// is off, so an unlimited list would slowly fill the memory.
+    fn record(&mut self, event: AuditEvent) {
+        if self.audit.len() >= MAX_AUDIT {
+            self.audit.drain(..MAX_AUDIT / 2);
+        }
+        self.audit.push(event);
+    }
+
     fn require_user(&mut self, actor: &Actor) -> Result<(), PermissionError> {
         if *actor == Actor::User {
             Ok(())
         } else {
-            self.audit.push(AuditEvent::RejectedChange {
+            self.record(AuditEvent::RejectedChange {
                 actor: actor.clone(),
             });
             Err(PermissionError::NotAuthorized(actor.clone()))
@@ -183,14 +195,14 @@ impl Permissions {
     ) -> Result<(), PermissionError> {
         self.require_user(by)?;
         self.grants.insert(cap, scope);
-        self.audit.push(AuditEvent::Granted(cap));
+        self.record(AuditEvent::Granted(cap));
         Ok(())
     }
 
     pub fn revoke(&mut self, by: &Actor, cap: Capability) -> Result<(), PermissionError> {
         self.require_user(by)?;
         if self.grants.remove(&cap).is_some() {
-            self.audit.push(AuditEvent::Revoked(cap));
+            self.record(AuditEvent::Revoked(cap));
         }
         Ok(())
     }
@@ -200,14 +212,14 @@ impl Permissions {
     pub fn emergency_stop(&mut self) {
         self.grants.clear();
         self.stopped = true;
-        self.audit.push(AuditEvent::EmergencyStop);
+        self.record(AuditEvent::EmergencyStop);
     }
 
     /// Lifts the stop. Grants stay revoked until the user grants them again.
     pub fn resume(&mut self, by: &Actor) -> Result<(), PermissionError> {
         self.require_user(by)?;
         self.stopped = false;
-        self.audit.push(AuditEvent::Resumed);
+        self.record(AuditEvent::Resumed);
         Ok(())
     }
 
@@ -232,7 +244,7 @@ impl Permissions {
             }
         };
         if let Decision::Denied(reason) = &decision {
-            self.audit.push(AuditEvent::Denied {
+            self.record(AuditEvent::Denied {
                 actor: actor.clone(),
                 capability: cap,
                 reason: reason.clone(),
@@ -346,6 +358,17 @@ mod tests {
 
     fn agent() -> Actor {
         Actor::Agent("nexo".into())
+    }
+
+    #[test]
+    fn the_audit_trail_stays_bounded_and_keeps_the_newest() {
+        let mut p = Permissions::new();
+        for _ in 0..10_000 {
+            let _ = p.check(&Actor::User, Capability::Microphone, None);
+        }
+        p.emergency_stop();
+        assert!(p.audit().len() <= MAX_AUDIT);
+        assert_eq!(p.audit().last(), Some(&AuditEvent::EmergencyStop));
     }
 
     #[test]

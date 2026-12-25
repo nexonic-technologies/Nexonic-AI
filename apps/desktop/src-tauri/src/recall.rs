@@ -381,6 +381,16 @@ pub fn apply_consolidation(
     if notes.is_empty() {
         return Ok(0);
     }
+    // The summary was written in the background. If the user deleted or changed
+    // one of these memories meanwhile, it must not live on inside the summary.
+    let unchanged = originals.iter().all(|(id, text)| {
+        store
+            .get(Reader::User, *id)
+            .is_ok_and(|now| now.text == *text)
+    });
+    if !unchanged {
+        return Ok(0);
+    }
     for n in notes {
         store
             .remember(NewMemory {
@@ -672,6 +682,21 @@ mod tests {
         let before = s.len();
         let (domain, batch) = consolidation_due(&s).unwrap();
         assert_eq!(apply_consolidation(&mut s, domain, &batch, &[]).unwrap(), 0);
+        assert_eq!(s.len(), before);
+    }
+
+    #[test]
+    fn a_memory_deleted_meanwhile_never_ends_up_in_a_summary() {
+        let mut s = store();
+        fill(&mut s, CONSOLIDATE_AT + 1, None);
+        let (domain, batch) = consolidation_due(&s).unwrap();
+        s.forget(Reader::User, batch[0].0).unwrap();
+        let before = s.len();
+        let notes = ["The user talked about many things.".to_string()];
+        assert_eq!(
+            apply_consolidation(&mut s, domain, &batch, &notes).unwrap(),
+            0
+        );
         assert_eq!(s.len(), before);
     }
 

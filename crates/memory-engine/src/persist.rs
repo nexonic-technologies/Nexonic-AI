@@ -88,8 +88,103 @@ fn write_private_bytes(path: &Path, bytes: &[u8]) -> Result<(), MemoryError> {
         .open(path)
         .map_err(err)?;
     f.write_all(bytes).map_err(err)?;
-    f.flush().map_err(err)?;
+    // On disk before the rename: a power cut can then never leave an empty file.
+    f.sync_data().map_err(err)?;
     Ok(())
+}
+
+/// Removes half-written copies an earlier crash left beside the memory file.
+#[cfg(unix)]
+fn remove_stale_temp_files(base: &Path) {
+    let (Some(dir), Some(stem)) = (base.parent(), base.file_name().and_then(|s| s.to_str())) else {
+        return;
+    };
+    let prefix = format!(".{stem}.nxtmp.");
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let ours = e
+            .file_name()
+            .to_str()
+            .is_some_and(|n| n.starts_with(&prefix));
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age.as_secs() > 600);
+        if ours && old {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// Holds a complete copy while the memory file itself is rewritten in place.
+fn journal_path(base: &Path) -> std::path::PathBuf {
+    let stem = base
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("memory");
+    base.with_file_name(format!(".{stem}.nxjournal"))
+}
+
+/// Rewrites the memory file without replacing it, so its owner-only access list
+/// stays (Windows). The new content is first saved beside it: if the app stops
+/// half-way, the next start finishes the job from that copy.
+#[cfg(any(test, not(unix)))]
+fn write_in_place(path: &Path, bytes: &[u8]) -> Result<(), MemoryError> {
+    use std::io::Write;
+    let write = |target: &Path| -> Result<(), MemoryError> {
+        let existed = target.exists();
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(target)
+            .map_err(err)?;
+        f.write_all(bytes).map_err(err)?;
+        f.sync_data().map_err(err)?;
+        drop(f);
+        if !existed {
+            restrict_private_file(target);
+        }
+        Ok(())
+    };
+    let journal = journal_path(path);
+    write(&journal)?;
+    write(path)?;
+    clear_journal(path);
+    Ok(())
+}
+
+fn clear_journal(path: &Path) {
+    let _ = std::fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(journal_path(path));
+}
+
+/// Decrypts the outer envelope and returns the plain SQLite image.
+fn unseal_file(cipher: &XChaCha20Poly1305, raw: &[u8]) -> Result<Vec<u8>, MemoryError> {
+    let header_len = SEALED_DB_MAGIC.len() + 24;
+    if raw.len() < header_len {
+        return Err(MemoryError::Storage(
+            "corrupt sealed database header".into(),
+        ));
+    }
+    let nonce: [u8; 24] = raw[SEALED_DB_MAGIC.len()..header_len]
+        .try_into()
+        .map_err(|_| MemoryError::Storage("corrupt sealed nonce".into()))?;
+    cipher
+        .decrypt(
+            &XNonce::from(nonce),
+            Payload {
+                msg: &raw[header_len..],
+                aad: SEALED_DB_AAD,
+            },
+        )
+        .map_err(|_| MemoryError::Storage("wrong encryption key or corrupt database".into()))
 }
 
 #[cfg(unix)]
@@ -210,6 +305,19 @@ impl PersistentMemory {
         }
         let cipher = XChaCha20Poly1305::new(key.into());
         if path.exists() {
+            #[cfg(unix)]
+            remove_stale_temp_files(path);
+            // A complete copy here means the last save was cut off: it is the newest state.
+            // A half-written copy does not decrypt and is ignored.
+            let unfinished = std::fs::read(journal_path(path)).ok().filter(|raw| {
+                raw.starts_with(SEALED_DB_MAGIC) && unseal_file(&cipher, raw).is_ok()
+            });
+            if let Some(raw) = unfinished {
+                let mut me = Self::from_sealed(&cipher, &raw, key, path)?;
+                me.sync_sealed()?;
+                clear_journal(path);
+                return Ok(me);
+            }
             let raw = std::fs::read(path).map_err(err)?;
             if raw.is_empty() {
                 let mut me = Self::init_with_path(
@@ -222,37 +330,7 @@ impl PersistentMemory {
                 return Ok(me);
             }
             if raw.starts_with(SEALED_DB_MAGIC) {
-                let header_len = SEALED_DB_MAGIC.len() + 24;
-                if raw.len() < header_len {
-                    return Err(MemoryError::Storage(
-                        "corrupt sealed database header".into(),
-                    ));
-                }
-                let nonce: [u8; 24] = raw[SEALED_DB_MAGIC.len()..header_len]
-                    .try_into()
-                    .map_err(|_| MemoryError::Storage("corrupt sealed nonce".into()))?;
-                let plain_db = cipher
-                    .decrypt(
-                        &XNonce::from(nonce),
-                        Payload {
-                            msg: &raw[header_len..],
-                            aad: SEALED_DB_AAD,
-                        },
-                    )
-                    .map_err(|_| {
-                        MemoryError::Storage("wrong encryption key or corrupt database".into())
-                    })?;
-                let mut mem_db = Connection::open_in_memory().map_err(err)?;
-                mem_db
-                    .deserialize_read_exact(
-                        rusqlite::MAIN_DB,
-                        plain_db.as_slice(),
-                        plain_db.len(),
-                        false,
-                    )
-                    .map_err(err)?;
-                restrict_private_file(path);
-                return Self::init_with_path(mem_db, key, Some(path.to_path_buf()));
+                return Self::from_sealed(&cipher, &raw, key, path);
             }
             if raw.starts_with(SQLITE_HEADER) {
                 let mem_db = Connection::open_in_memory().map_err(err)?;
@@ -278,6 +356,26 @@ impl PersistentMemory {
         me.sync_sealed()?;
         restrict_private_file(path);
         Ok(me)
+    }
+
+    fn from_sealed(
+        cipher: &XChaCha20Poly1305,
+        raw: &[u8],
+        key: &[u8; 32],
+        path: &Path,
+    ) -> Result<Self, MemoryError> {
+        let plain_db = unseal_file(cipher, raw)?;
+        let mut mem_db = Connection::open_in_memory().map_err(err)?;
+        mem_db
+            .deserialize_read_exact(
+                rusqlite::MAIN_DB,
+                plain_db.as_slice(),
+                plain_db.len(),
+                false,
+            )
+            .map_err(err)?;
+        restrict_private_file(path);
+        Self::init_with_path(mem_db, key, Some(path.to_path_buf()))
     }
 
     fn verify_legacy_kv_if_unmarked(&self) -> Result<(), MemoryError> {
@@ -362,21 +460,7 @@ impl PersistentMemory {
             tmp.disarm();
         }
         #[cfg(not(unix))]
-        {
-            use std::io::Write;
-            let existed = seal_path.exists();
-            let mut f = std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .open(seal_path)
-                .map_err(err)?;
-            f.write_all(&out).map_err(err)?;
-            f.flush().map_err(err)?;
-            if !existed {
-                restrict_private_file(seal_path);
-            }
-        }
+        write_in_place(seal_path, &out)?;
         Ok(())
     }
 
@@ -693,6 +777,25 @@ impl PersistentMemory {
         self.put_kv_blob(&key, &blob)
     }
 
+    /// Stores several embeddings with one save of the file. Vectors are rebuilt
+    /// on demand, so a failed save is only reported, not rolled back.
+    pub fn put_vectors(&mut self, items: &[(MemoryId, Vec<f32>)]) -> Result<(), MemoryError> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        for (id, v) in items {
+            let bytes: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
+            let key = vector_key(*id);
+            let blob = self.seal(&bytes, format!("kv:{key}").as_bytes())?;
+            self.db
+                .prepare_cached("INSERT OR REPLACE INTO kv (k, v) VALUES (?1, ?2)")
+                .map_err(err)?
+                .execute(params![key, blob])
+                .map_err(err)?;
+        }
+        self.sync_sealed()
+    }
+
     fn put_kv_blob(&mut self, key: &str, blob: &[u8]) -> Result<(), MemoryError> {
         let prev: Option<Vec<u8>> = {
             let mut q = self
@@ -773,6 +876,10 @@ impl PersistentMemory {
 
     /// Encrypted key/value storage for small app state (e.g. the focus list).
     pub fn put(&mut self, key: &str, value: &str) -> Result<(), MemoryError> {
+        // Nothing changed: no need to encrypt and save the whole file again.
+        if matches!(self.get_value(key), Ok(Some(old)) if old == value) {
+            return Ok(());
+        }
         let blob = self.seal(value.as_bytes(), format!("kv:{key}").as_bytes())?;
         self.put_kv_blob(key, &blob)
     }
@@ -1038,6 +1145,63 @@ mod tests {
         };
         let m = PersistentMemory::open(&path, &key).unwrap();
         assert_eq!(m.get(NEXO, id).unwrap().domain, Domain::Collective);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_save_that_was_cut_off_is_finished_on_the_next_start() {
+        let path = tmp();
+        let key = generate_key();
+        let newest = {
+            let mut m = PersistentMemory::open(&path, &key).unwrap();
+            m.put("focus", "saved before the crash").unwrap();
+            std::fs::read(&path).unwrap()
+        };
+        // Crash while the file itself was being rewritten: it is empty or half there.
+        for broken in [&b""[..], &newest[..newest.len() / 2]] {
+            std::fs::write(journal_path(&path), &newest).unwrap();
+            std::fs::write(&path, broken).unwrap();
+            let m = PersistentMemory::open(&path, &key).unwrap();
+            assert_eq!(
+                m.get_value("focus").unwrap().as_deref(),
+                Some("saved before the crash")
+            );
+            assert!(std::fs::read(journal_path(&path)).unwrap().is_empty());
+        }
+        // Crash while the copy was being written: the file itself is still whole.
+        std::fs::write(journal_path(&path), &newest[..newest.len() / 2]).unwrap();
+        let m = PersistentMemory::open(&path, &key).unwrap();
+        assert!(m.get_value("focus").unwrap().is_some());
+        // The copy does not let a wrong key in.
+        std::fs::write(journal_path(&path), &newest).unwrap();
+        assert!(PersistentMemory::open(&path, &generate_key()).is_err());
+        let _ = std::fs::remove_file(journal_path(&path));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn writing_in_place_leaves_no_copy_behind() {
+        let path = tmp();
+        write_in_place(&path, b"one").unwrap();
+        write_in_place(&path, b"two").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"two");
+        assert!(std::fs::read(journal_path(&path)).unwrap().is_empty());
+        let _ = std::fs::remove_file(journal_path(&path));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn several_vectors_are_saved_together() {
+        let path = tmp();
+        let key = generate_key();
+        {
+            let mut m = PersistentMemory::open(&path, &key).unwrap();
+            m.put_vectors(&[(MemoryId(1), vec![0.5, 1.0]), (MemoryId(2), vec![-1.0])])
+                .unwrap();
+        }
+        let m = PersistentMemory::open(&path, &key).unwrap();
+        assert_eq!(m.vector(MemoryId(1)).unwrap(), Some(vec![0.5, 1.0]));
+        assert_eq!(m.vector(MemoryId(2)).unwrap(), Some(vec![-1.0]));
         let _ = std::fs::remove_file(&path);
     }
 
