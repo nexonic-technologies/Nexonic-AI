@@ -39,6 +39,10 @@ What works right now, what uses local models, and what is still a stub or deferr
 | Sharper control (M106) | **Real · macOS for browser/docs** | Vision clicks on screenshot points; real browser, Word/Pages/TextEdit, Excel/Numbers via `appctl.rs` (needs Automation + "Allow JavaScript from Apple Events"); Windows equivalents not done |
 | Brain per task, research, undo (M107) | **Real** | `brain::route`, `research.rs`, `undo.rs` (files, doc text, cells, Dark Mode, volume) |
 | Phone → computer tasks (M108) | **Real · needs device test** | `remote.rs` port 47800, one-time code pairing, AES-256-GCM sealed tasks; same LAN or VPN (Tailscale) |
+| Agent mode, own pointer (M112) | **Real · tested on Linux, needs a try on Mac and Windows** | `hands.rs`, `desk/`, `pointer.rs`; several steps per look, pause on mouse, Esc twice |
+| Long goals (M113) | **Real** | `goals.rs`, `agent.rs`; background rounds, approvals on computer and phone |
+| Inbox, calendar links, own browser (M114) | **Real** | `inbox.rs` (IMAP, looking only), `calendars.rs` (`.ics`), `web.rs` + `page.js`, `vault.rs` |
+| Relay and Nexo Home (M115) | **Real · needs device test** | `crates/relay`, `remote.rs`, `home.rs`; [guide](NEXO_HOME.md) |
 | Six faculties feed the core (M109) | **Real** | `cognition.rs`: every real step pulses Perception/Reasoning/Planning/Action/Memory/Learning (chosen from what ran, via the Auto-review classifier); outcomes journaled into core memory; packets, sector flares, ticker, neural-web backdrop in `StageBackdrop.tsx` |
 | Ambient floating assistant | **Real** | Always-on-top compact window (`?ambient=1`) with live `Nexo` badge, quick voice/text input, context attachment pills, and action execution |
 
