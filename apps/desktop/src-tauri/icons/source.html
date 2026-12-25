@@ -1,0 +1,53 @@
+<!doctype html><meta charset="utf-8"><title>Nexonic AI app icon</title>
+<canvas id=c></canvas><script>
+// Nexonic AI app icon: Nexo's glass orb inside its ring of light.
+function draw(S,o){ // o: {margin, simple}
+ const c=document.getElementById('c');c.width=c.height=S;const x=c.getContext('2d');x.clearRect(0,0,S,S);
+ const m=S*o.margin,W=S-2*m,C=S/2,s=o.simple;
+ // squircle
+ const sq=new Path2D(),n=5,r=W/2;for(let i=0;i<=720;i++){const t=i/720*Math.PI*2,a=Math.cos(t),b=Math.sin(t);const px=C+Math.sign(a)*Math.pow(Math.abs(a),2/n)*r,py=C+Math.sign(b)*Math.pow(Math.abs(b),2/n)*r;i?sq.lineTo(px,py):sq.moveTo(px,py)}sq.closePath();
+ if(o.shadow){x.save();x.shadowColor='rgba(0,0,0,.45)';x.shadowBlur=S*.022;x.shadowOffsetY=S*.012;x.fillStyle='#070818';x.fill(sq);x.restore()}
+ x.save();x.clip(sq);
+ let g=x.createLinearGradient(0,m,0,S-m);g.addColorStop(0,'#1b1a4d');g.addColorStop(.55,'#0b0c2a');g.addColorStop(1,'#05060f');x.fillStyle=g;x.fillRect(0,0,S,S);
+ const u=W/824; // design units
+ const glow=(gx,gy,R,col,a)=>{const q=x.createRadialGradient(gx,gy,0,gx,gy,R);q.addColorStop(0,col.replace('A',a));q.addColorStop(.5,col.replace('A',a*.35));q.addColorStop(1,col.replace('A',0));x.fillStyle=q;x.fillRect(0,0,S,S)};
+ const stops=[[0,[60,215,255]],[.16,[72,236,150]],[.3,[255,200,60]],[.45,[255,122,44]],[.6,[255,64,120]],[.75,[178,72,255]],[.88,[84,96,255]],[1,[60,215,255]]];
+ const hue=t=>{t=((t%1)+1)%1;for(let i=1;i<stops.length;i++)if(t<=stops[i][0]){const[a,p]=stops[i-1],[b,q]=stops[i],k=(t-a)/(b-a);return p.map((v,j)=>v+(q[j]-v)*k)}};
+ const R=296*u, T=(s?46:54)*u;
+ x.globalCompositeOperation='lighter';
+ for(let i=0;i<7;i++){const t=i/7,a=t*Math.PI*2-.9,k=hue(t);glow(C+Math.cos(a)*R,C+Math.sin(a)*R,210*u,`rgba(${k.map(Math.round)},A)`,.17)}
+ // band of light under the strands
+ const N=240,band=(w,al)=>{x.lineWidth=w;x.lineCap='butt';for(let i=0;i<N;i++){const t=i/N,a=t*Math.PI*2-.9,k=hue(t);x.strokeStyle=`rgba(${k.map(Math.round)},${al})`;x.beginPath();x.arc(C,C,R,a-.004,a+Math.PI*2/N+.004);x.stroke()}};
+ if(s){x.globalCompositeOperation='source-over';band(74*u,1);x.globalCompositeOperation='lighter';}
+ else{
+  band(T*1.5,.16);band(T*.8,.22);
+  // braided strands on a torus
+  const strands=64;for(let j=0;j<strands;j++){const turns=j%2?3:-3,ph=j/strands*Math.PI*2*3,rr=T*(.45+.55*((j*7919%17)/16));
+   let prev=null;for(let i=0;i<=720;i++){const t=i/720,a=t*Math.PI*2,b=a*turns+ph;const z=Math.sin(b),rad=R+Math.cos(b)*rr;const px=C+Math.cos(a-.9)*rad,py=C+Math.sin(a-.9)*rad;
+    if(prev){const k=hue(t),f=(z+1)/2;const w=f*f;x.strokeStyle=`rgba(${k.map(v=>Math.round(Math.min(255,v*(.8+.2*w)+w*w*18)))},${.07+.30*w})`;x.lineWidth=(1.2+2.6*w)*u;x.beginPath();x.moveTo(...prev);x.lineTo(px,py);x.stroke()}prev=[px,py]}}
+  // sparks thrown outward
+  let sd=7;const rnd=()=>(sd=sd*16807%2147483647)/2147483647;for(let i=0;i<90;i++){const t=rnd(),a=t*Math.PI*2-.9,r0=R+T*.9,len=(14+60*rnd()*rnd())*u,k=hue(t);const q=x.createLinearGradient(C+Math.cos(a)*r0,C+Math.sin(a)*r0,C+Math.cos(a+.05)*(r0+len),C+Math.sin(a+.05)*(r0+len));q.addColorStop(0,`rgba(${k.map(Math.round)},.75)`);q.addColorStop(1,`rgba(${k.map(Math.round)},0)`);x.strokeStyle=q;x.lineWidth=2.4*u;x.beginPath();x.moveTo(C+Math.cos(a)*r0,C+Math.sin(a)*r0);x.lineTo(C+Math.cos(a+.05)*(r0+len),C+Math.sin(a+.05)*(r0+len));x.stroke()}
+ }
+ x.globalCompositeOperation='source-over';
+ // the orb
+ const O=(s?196:200)*u;x.save();x.beginPath();x.arc(C,C,O,0,7);x.clip();
+ g=x.createRadialGradient(C-O*.1,C+O*.25,O*.05,C,C,O);g.addColorStop(0,'#a78bff');g.addColorStop(.38,'#6a48f5');g.addColorStop(.72,'#2f1c9c');g.addColorStop(1,'#0d0a35');x.fillStyle=g;x.fillRect(0,0,S,S);
+ if(!s){x.globalCompositeOperation='lighter';let sd=11;const rnd=()=>(sd=sd*16807%2147483647)/2147483647;
+  // slow swirls of light, drawn as soft arcs
+  for(let i=0;i<70;i++){const t=i/70,k=hue(.55+.4*rnd()),d=O*(.15+.72*rnd()),a0=rnd()*6.28;x.strokeStyle=`rgba(${k.map(Math.round)},${.028+.03*rnd()})`;x.lineWidth=O*(.10+.22*rnd());x.lineCap='round';x.filter=`blur(${O*.05}px)`;x.beginPath();x.ellipse(C,C+O*.05,d,d*(.55+.4*rnd()),a0,0,1.2+2.2*rnd());x.stroke()}x.filter='none';
+  // warm light from below
+  let q=x.createRadialGradient(C,C+O*.95,0,C,C+O*.95,O*.8);q.addColorStop(0,'rgba(255,150,70,.65)');q.addColorStop(1,'rgba(255,120,60,0)');x.fillStyle=q;x.fillRect(0,0,S,S);
+  x.globalCompositeOperation='source-over'}
+ // glass edge
+ g=x.createRadialGradient(C,C,O*.78,C,C,O);g.addColorStop(0,'rgba(255,255,255,0)');g.addColorStop(.8,'rgba(190,180,255,.16)');g.addColorStop(1,'rgba(235,235,255,.75)');x.fillStyle=g;x.fillRect(0,0,S,S);
+ // sky reflection
+ if(!s){x.save();x.beginPath();x.ellipse(C,C-O*.56,O*.62,O*.32,0,0,7);x.clip();g=x.createLinearGradient(0,C-O*.9,0,C-O*.24);g.addColorStop(0,'rgba(255,255,255,.5)');g.addColorStop(1,'rgba(255,255,255,.02)');x.fillStyle=g;x.fillRect(0,0,S,S);x.restore()}
+ x.restore();
+ // eyes of light
+ const ew=(s?44:34)*u,eh=(s?128:104)*u,ex=(s?76:66)*u,ey=C+14*u;
+ for(const d of[-1,1]){const px=C+d*ex;x.save();x.shadowColor='rgba(190,235,255,.95)';x.shadowBlur=(s?18:34)*u;const q=x.createLinearGradient(0,ey-eh/2,0,ey+eh/2);q.addColorStop(0,'#ffffff');q.addColorStop(1,'#cfeaff');x.fillStyle=q;x.beginPath();x.roundRect(px-ew/2,ey-eh/2,ew,eh,ew/2);x.fill();if(!s)x.fill();x.restore()}
+ // edge light of the tile
+ x.lineWidth=5*u;g=x.createLinearGradient(0,m,0,S-m);g.addColorStop(0,'rgba(255,255,255,.34)');g.addColorStop(.35,'rgba(255,255,255,.05)');g.addColorStop(1,'rgba(255,255,255,.08)');x.strokeStyle=g;x.stroke(sq);
+ x.restore();
+ return c.toDataURL('image/png')}
+</script>
