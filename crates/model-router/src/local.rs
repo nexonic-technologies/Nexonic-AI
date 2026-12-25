@@ -62,6 +62,11 @@ impl std::fmt::Debug for LocalEngine {
     }
 }
 
+/// Starts the error of a conversation that does not fit; a shorter one may.
+pub const TOO_LONG: &str = "conversation too long for the on-device model";
+/// The least room an answer gets.
+const MIN_ANSWER: usize = 400;
+
 /// Context size allocated for a single turn: avoids reserving a 16K KV buffer
 /// when the conversation fits in 2K–4K, while scaling seamlessly up to `max_ctx`.
 pub fn turn_context_size(prompt_tokens: usize, max_new: usize, max_ctx: u32) -> u32 {
@@ -311,11 +316,12 @@ fn generate(
     let prompt = chatml_prompt_for(&job.messages, job.allow_thinking);
     let tokens = vocab.tokenize(prompt.as_bytes(), false, true);
     let room = ctx_tokens as usize;
-    let max_new = job.opts.max_tokens as usize;
-    if tokens.is_empty() || tokens.len() + max_new > room {
+    // As much room as there is; an answer needs a few hundred tokens at least.
+    let max_new = (job.opts.max_tokens as usize).min(room.saturating_sub(tokens.len() + 8));
+    if tokens.is_empty() || max_new < (job.opts.max_tokens as usize).min(MIN_ANSWER) {
         return Err(RouterError::LocalUnavailable(format!(
-            "conversation too long for the on-device model ({} tokens, limit {room})",
-            tokens.len() + max_new
+            "{TOO_LONG} ({} tokens, limit {room})",
+            tokens.len()
         )));
     }
 
@@ -367,12 +373,14 @@ fn generate(
     let mut emitted_len = 0usize;
     let mut utf8 = Utf8Stream::default();
     const IM_END: &str = "<|im_end|>";
+    let mut finished = false;
     for pos in (tokens.len() as i32..).take(max_new) {
         if job.stop.is_stopped() {
             return Err(RouterError::Cancelled);
         }
         let tok = sampler.sample(&ctx, batch.n_tokens() - 1);
         if vocab.is_eog(tok) {
+            finished = true;
             break;
         }
         let piece = utf8.push(&vocab.token_to_piece(tok, false, None));
@@ -386,6 +394,7 @@ fn generate(
                     emitted_len = end_idx;
                 }
                 text.truncate(end_idx);
+                finished = true;
                 break;
             }
             // Hold back any incomplete `<|im_end|>` prefix at the tail until disambiguated.
@@ -410,6 +419,9 @@ fn generate(
             .add(tok, pos, &[0], true)
             .map_err(|e| fail("batch", &e))?;
         ctx.decode(&mut batch).map_err(|e| fail("decode", &e))?;
+    }
+    if !finished {
+        job.stop.mark_cut();
     }
     if emitted_len < text.len() && !text.contains(IM_END) {
         let _ = job

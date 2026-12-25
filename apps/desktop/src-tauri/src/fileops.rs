@@ -60,8 +60,7 @@ pub fn parse(target: &str) -> Result<FileOp, String> {
             Ok(raw_arg.to_string())
         }
     };
-    // A TOOL: line is one line, so `\n` stands for a line break only inside text bodies (not Windows paths like `C:\notes`).
-    let need_text = || need_arg("text").map(|a| a.replace("\\n", "\n"));
+    let need_text = || need_arg("text").map(|a| crate::tools::line_breaks(&a));
     Ok(match op.as_str() {
         "create_folder" | "mkdir" | "new_folder" => FileOp::CreateFolder(path),
         "write_file" | "create_file" | "new_file" | "write" => {

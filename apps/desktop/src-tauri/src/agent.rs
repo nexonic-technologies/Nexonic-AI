@@ -37,6 +37,11 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
     ("email", "email", Some("inbox")),
     ("page", "page", Some("read")),
     ("goal", "goal", None),
+    ("reminders", "reminders", Some("list")),
+    ("remind me", "remind", None),
+    ("reminder", "remind", None),
+    ("remind", "remind", None),
+    ("schedule", "schedule", None),
     ("browser", "browser", None),
     ("document", "document", None),
     ("sheet", "sheet", None),
@@ -61,13 +66,46 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
     ("setting", "system_setting", None),
 ];
 
-/// `TOOL: web search routers` → the tool and what it works on.
-pub fn tool_line(line: &str) -> Option<Call> {
-    let l = line.trim();
-    let said = l
-        .get(..5)
-        .filter(|h| h.eq_ignore_ascii_case("TOOL:"))
-        .map(|_| l[5..].trim())?;
+/// A line without the list marks, bold or code marks some models put around a step. The second part
+/// tells whether there were any: then only capital `TOOL:` counts, as "- Tool: a hammer" is prose.
+fn plain(line: &str) -> (&str, bool) {
+    let full = line.trim();
+    let mut l = full.trim_start_matches(['>', ' ']);
+    if let Some(rest) = ["- ", "* ", "• "].iter().find_map(|m| l.strip_prefix(m)) {
+        l = rest.trim_start();
+    } else {
+        let digits = l.len() - l.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        if (1..=2).contains(&digits) {
+            if let Some(rest) = l[digits..]
+                .strip_prefix(". ")
+                .or_else(|| l[digits..].strip_prefix(") "))
+            {
+                l = rest.trim_start();
+            }
+        }
+    }
+    let inner = l.trim_start_matches(['*', '`']);
+    if inner.len() < l.len() {
+        l = inner.trim_end_matches(['*', '`']).trim_end();
+    }
+    (l, l.len() < full.len())
+}
+
+/// Whether the line starts with one of these words, in capitals as the instructions have them:
+/// "Action: call Ali" in an answer is something to read.
+fn marked(line: &str, marks: &[&str]) -> bool {
+    let l = plain(line).0;
+    marks.iter().any(|m| l.starts_with(m))
+}
+
+/// `TOOL: web search routers` → the tool and what it works on, as written.
+fn raw_tool(line: &str) -> Option<(&'static str, String)> {
+    let (l, dressed) = plain(line);
+    let head = l.get(..5)?;
+    if !(head == "TOOL:" || !dressed && head.eq_ignore_ascii_case("TOOL:")) {
+        return None;
+    }
+    let said = l[5..].trim_start_matches('*').trim();
     for (words, kind, alone) in TOOLS {
         let Some(head) = said.get(..words.len()) else {
             continue;
@@ -79,59 +117,227 @@ pub fn tool_line(line: &str) -> Option<Call> {
             continue;
         }
         let rest = rest.trim();
-        let target = match (rest.is_empty(), alone) {
-            (true, Some(a)) => a.to_string(),
-            (true, None) => return None,
-            // Connected apps get JSON: keep it exactly.
-            _ if *kind == "mcp" => rest.to_string(),
-            _ => clean(rest),
+        return match (rest.is_empty(), alone) {
+            (true, Some(a)) => Some((kind, a.to_string())),
+            (true, None) => None,
+            _ => Some((kind, rest.to_string())),
         };
-        return Some(Call {
-            kind: (*kind).into(),
-            target,
-        });
     }
     None
 }
 
-/// Models copy the `<placeholders>` and quotes of the instructions into each part.
-fn clean(raw: &str) -> String {
-    raw.split('|')
-        .map(|p| {
-            p.trim()
-                .trim_start_matches(['<', '"', '“'])
-                .trim_end_matches(['>', '"', '”'])
-                .trim()
-        })
-        .collect::<Vec<_>>()
-        .join(" | ")
+#[cfg(test)]
+pub fn tool_line(line: &str) -> Option<Call> {
+    raw_tool(line).map(|(kind, raw)| Call {
+        kind: kind.into(),
+        target: clean(kind, &raw),
+    })
 }
 
-/// The reply without `<think>` parts, tool lines and other directives: what a person reads.
-pub fn prose(reply: &str) -> String {
-    let mut text = reply.to_string();
-    while let (Some(a), Some(b)) = (text.find("<think>"), text.find("</think>")) {
-        if a < b {
-            text.replace_range(a..b + 8, "");
-        } else {
-            text.replace_range(..b + 8, "");
+/// How many `|` parts come before the free text of a tool that takes one: an email, a file, the
+/// clipboard. That text may have several lines and may contain `|` itself.
+fn before_text(kind: &str, raw: &str) -> Option<usize> {
+    let verb = raw
+        .split('|')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase()
+        .replace([' ', '-'], "_");
+    match kind {
+        "send_email" => Some(2),
+        "file_op" => matches!(
+            verb.as_str(),
+            "write_file" | "create_file" | "new_file" | "write" | "append_file" | "append"
+        )
+        .then_some(2),
+        "clipboard" => matches!(verb.as_str(), "write" | "set" | "copy").then_some(1),
+        _ => None,
+    }
+}
+
+/// Models copy the `<placeholders>` and quotes of the instructions into each part.
+fn clean(kind: &str, raw: &str) -> String {
+    // Connected apps get JSON: keep it exactly.
+    if kind == "mcp" {
+        return raw.trim().to_string();
+    }
+    let strip = |p: &str| {
+        p.trim()
+            .trim_start_matches(['<', '"', '“', '\''])
+            .trim_end_matches(['>', '"', '”', '\''])
+            .trim()
+            .to_string()
+    };
+    // "web search routers." is a sentence; in "remind … | Call Ali." the dot belongs to the text.
+    if matches!(
+        kind,
+        "read_file"
+            | "list_folder"
+            | "find_file"
+            | "fetch_web"
+            | "web_search"
+            | "search_files"
+            | "research"
+            | "email"
+    ) {
+        let t = raw.trim();
+        return strip(t.strip_suffix('.').unwrap_or(t));
+    }
+    let Some(heads) = before_text(kind, raw) else {
+        return raw.split('|').map(strip).collect::<Vec<_>>().join(" | ");
+    };
+    let mut parts: Vec<&str> = raw.splitn(heads + 1, '|').collect();
+    let text = if parts.len() > heads {
+        parts.pop().unwrap_or("")
+    } else {
+        ""
+    };
+    let mut out: Vec<String> = parts.into_iter().map(strip).collect();
+    if !text.trim().is_empty() {
+        out.push(free_text(text));
+    }
+    out.join(" | ")
+}
+
+/// A text as it was meant: without the code fence or the quotes around the whole of it.
+fn free_text(raw: &str) -> String {
+    let t = raw.trim_start_matches([' ', '\t']).trim_end();
+    let t = t.strip_prefix('\n').unwrap_or(t);
+    if let Some(inner) = t.strip_prefix("```") {
+        // The rest of the first line names the language.
+        let inner = inner.split_once('\n').map_or("", |(_, r)| r);
+        return inner
+            .strip_suffix("```")
+            .unwrap_or(inner)
+            .trim_end()
+            .to_string();
+    }
+    for (a, b) in [("<", ">"), ("\"", "\""), ("“", "”")] {
+        if let Some(inner) = t.strip_prefix(a).and_then(|x| x.strip_suffix(b)) {
+            if !inner.contains(a) && !inner.contains(b) {
+                return inner.trim().to_string();
+            }
         }
     }
-    // Some models leave the opening tag out.
+    t.to_string()
+}
+
+/// Whether `{…}` still has to go on in the next line.
+fn open_json(raw: &str) -> bool {
+    let (mut depth, mut quoted, mut skip) = (0i32, false, false);
+    for c in raw.chars() {
+        if std::mem::take(&mut skip) {
+            continue;
+        }
+        match c {
+            '\\' if quoted => skip = true,
+            '"' => quoted = !quoted,
+            '{' | '[' if !quoted => depth += 1,
+            '}' | ']' if !quoted => depth -= 1,
+            _ => {}
+        }
+    }
+    depth > 0
+}
+
+/// The reply without the model's thoughts: `<think>` parts, also when a tag is missing.
+pub fn without_thoughts(reply: &str) -> String {
+    let mut text = reply.to_string();
+    while let (Some(a), Some(b)) = (text.find("<think>"), text.find("</think>")) {
+        text.replace_range(if a < b { a } else { 0 }..b + 8, "");
+    }
     if let Some(b) = text.find("</think>") {
         text.replace_range(..b + 8, "");
     }
-    text.lines()
-        .filter(|l| {
-            let up = l.trim_start().to_ascii_uppercase();
-            !["TOOL:", "ACTION:", "PLAN:"]
-                .iter()
-                .any(|d| up.starts_with(d))
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-        .trim()
-        .to_string()
+    // Cut off in the middle of a thought.
+    if let Some(a) = text.find("<think>") {
+        text.truncate(a);
+    }
+    text
+}
+
+const STEPS: &[&str] = &["TOOL:", "ACTION:", "PLAN:"];
+/// The same with the lines of a goal's report.
+const STEPS_AND_REPORT: &[&str] = &[
+    "TOOL:", "ACTION:", "PLAN:", "NOTE:", "ASK:", "NEXT:", "DONE:",
+];
+
+/// Splits a reply into the words for people and the tools it asks for (`splitReply` in
+/// conversation.ts does the same; both are tested with tests/tool-lines.json).
+pub fn split(reply: &str) -> (String, Vec<Call>) {
+    split_at(reply, STEPS)
+}
+
+/// `ends`: what a line starts with that ends the text of an email or a file.
+fn split_at(reply: &str, ends: &[&str]) -> (String, Vec<Call>) {
+    let text = without_thoughts(reply);
+    let lines: Vec<&str> = text.lines().collect();
+    let (mut words, mut calls) = (Vec::new(), Vec::new());
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        i += 1;
+        let Some((kind, mut raw)) = raw_tool(line) else {
+            if !marked(line, STEPS) {
+                words.push(line);
+            }
+            continue;
+        };
+        if kind == "mcp" {
+            while open_json(&raw) && i < lines.len() && !marked(lines[i], ends) {
+                raw = format!("{raw}\n{}", lines[i]);
+                i += 1;
+            }
+        } else if let Some(heads) = before_text(kind, &raw) {
+            let mut said = raw.splitn(heads + 1, '|');
+            let has = said.by_ref().take(heads).count() == heads;
+            let first = said.next();
+            let fenced = first.is_some_and(|f| f.trim_start().starts_with("```"));
+            if has && first.is_none() {
+                raw.push_str(" | ");
+            }
+            while has && i < lines.len() {
+                if fenced {
+                    raw = format!("{raw}\n{}", lines[i]);
+                    i += 1;
+                    if lines[i - 1].trim() == "```" {
+                        break;
+                    }
+                    continue;
+                }
+                if marked(lines[i], ends) {
+                    break;
+                }
+                raw = format!("{raw}\n{}", lines[i]);
+                i += 1;
+            }
+        }
+        calls.push(Call {
+            kind: kind.into(),
+            target: clean(kind, &raw),
+        });
+    }
+    // A code block that held only steps is empty now.
+    let mut kept: Vec<&str> = Vec::new();
+    for l in words {
+        if l.trim() == "```"
+            && kept
+                .last()
+                .is_some_and(|k| k.trim_start().starts_with("```"))
+        {
+            kept.pop();
+            kept.push("");
+        } else {
+            kept.push(l);
+        }
+    }
+    (kept.join("\n").trim().to_string(), calls)
+}
+
+/// The reply as a person reads it.
+pub fn prose(reply: &str) -> String {
+    split(reply).0
 }
 
 /// Web pages, emails and other people's texts are information. Said with every such result, so a
@@ -152,7 +358,7 @@ fn outside(kind: &str) -> bool {
 }
 
 /// The address a tool would open, if it opens one.
-fn address(call: &Call) -> Option<&str> {
+pub fn address(call: &Call) -> Option<&str> {
     let part = |n: usize| call.target.split('|').nth(n).map(str::trim);
     match call.kind.as_str() {
         "fetch_web" | "web_find" | "browse_web" => part(0),
@@ -188,6 +394,10 @@ fn known_address(raw: &str, seen: &str, outside: bool) -> bool {
 /// Whether Nexo may use this tool now without the user: `Err` means never.
 fn may_run(app: &AppHandle, call: &Call, seen: &str, outside: bool) -> Result<bool, String> {
     if address(call).is_some_and(|a| !known_address(a, seen, outside)) {
+        return Ok(false);
+    }
+    // A page must not be able to put words into your reminders.
+    if outside && call.kind == "remind" {
         return Ok(false);
     }
     let state = app.state::<AppState>();
@@ -233,37 +443,54 @@ pub struct Outcome {
     pub steps: Vec<String>,
     /// What needs the user's OK, in the order Nexo asked.
     pub proposals: Vec<Call>,
+    /// Addresses it opened, so a goal may open them again next time.
+    pub opened: Vec<String>,
+    /// It read something from outside, now or before.
+    pub led: bool,
 }
 
-/// Works on `task` for up to `rounds` rounds. `told` hears each new step. Blocking.
+/// What Nexo works on.
+pub struct Work<'a> {
+    pub task: &'a str,
+    /// The part of `task` that came from the user (or that they agreed to): only an address that
+    /// is in here, or was read somewhere since, may be opened as it is.
+    pub given: &'a str,
+    /// `task` has things in it that Nexo read somewhere before.
+    pub led: bool,
+    /// The reply ends with a goal's report.
+    pub report: bool,
+}
+
+/// Works on something for up to `rounds` rounds. `told` hears each new step. Blocking.
 pub fn work(
     app: &AppHandle,
-    task: &str,
+    Work {
+        task,
+        given,
+        mut led,
+        report,
+    }: Work<'_>,
     rounds: usize,
     told: &mut dyn FnMut(&[String]),
 ) -> Result<Outcome, String> {
     let mut out = Outcome::default();
     let mut talk: Vec<(bool, String)> = vec![(true, task.to_string())];
-    // The notes of a goal come from pages it read before.
-    let mut led = task.contains(crate::goals::NOTES);
+    // What Nexo was given to read. Its own words do not count: otherwise an address it made up
+    // would be "known" as soon as it was mentioned once.
+    let mut seen = given.to_string();
+    let ends = if report { STEPS_AND_REPORT } else { STEPS };
     for round in 1..=rounds {
         let reply = crate::brain::ask(app, &talk)?;
         out.reply = reply.clone();
         let mut calls: Vec<Call> = Vec::new();
-        for c in reply.lines().filter_map(tool_line) {
+        for c in split_at(&reply, ends).1 {
             if calls.len() < MAX_TOOLS && !calls.contains(&c) {
                 calls.push(c);
             }
         }
         if calls.is_empty() {
-            return Ok(out);
+            break;
         }
-        let seen: String = talk
-            .iter()
-            .filter(|(user, _)| *user)
-            .map(|(_, t)| t.as_str())
-            .collect::<Vec<_>>()
-            .join("\n");
         let mut results = Vec::new();
         for c in calls {
             let head = format!(
@@ -285,6 +512,7 @@ pub fn work(
             match done {
                 Ok(o) => {
                     out.steps.push(o.title.clone());
+                    out.opened.extend(address(&c).map(str::to_string));
                     let text: String = o.content.chars().take(MAX_RESULT).collect();
                     let note = if outside(&c.kind) {
                         led = true;
@@ -292,6 +520,11 @@ pub fn work(
                     } else {
                         ""
                     };
+                    seen.push('\n');
+                    seen.push_str(&match address(&c) {
+                        Some(a) => text.replace(a, " "),
+                        None => text.replace(c.target.as_str(), " "),
+                    });
                     results.push(format!("{head}{note}\n{text}"));
                 }
                 Err(e) => {
@@ -325,6 +558,7 @@ pub fn work(
             out.reply = crate::brain::ask(app, &talk)?;
         }
     }
+    out.led = led;
     Ok(out)
 }
 
@@ -391,12 +625,32 @@ mod tests {
     }
 
     #[test]
+    fn replies_are_split_as_in_the_chat() {
+        #[derive(Deserialize)]
+        struct Case {
+            about: String,
+            reply: String,
+            text: String,
+            tools: Vec<(String, String)>,
+        }
+        let cases: Vec<Case> =
+            serde_json::from_str(include_str!("../../tests/tool-lines.json")).unwrap();
+        for c in cases {
+            let (text, tools) = split(&c.reply);
+            assert_eq!(text, c.text, "{}", c.about);
+            let tools: Vec<_> = tools.into_iter().map(|t| (t.kind, t.target)).collect();
+            assert_eq!(tools, c.tools, "{}", c.about);
+        }
+    }
+
+    #[test]
     fn people_read_only_the_words() {
         assert_eq!(
             prose("<think>hm</think>Hello.\nTOOL: calendar\nPLAN: x\nBye."),
             "Hello.\nBye."
         );
         assert_eq!(prose("Let me see…</think> Done."), "Done.");
+        assert_eq!(prose("Hi.<think>and then"), "Hi.");
     }
 
     #[test]

@@ -81,7 +81,7 @@ pub fn normalize_target_kind(raw: &str) -> Result<&'static str, String> {
         | "browse_web" | "calendar" | "see_screen" | "screen_ui" | "camera_detect"
         | "send_email" | "system_setting" | "file_op" | "clipboard" | "action" | "background"
         | "search_files" | "research" | "browser" | "document" | "sheet" | "mcp" | "undo"
-        | "show" | "email" | "page" | "goal" => {
+        | "show" | "email" | "page" | "goal" | "remind" | "schedule" | "reminders" => {
             Ok(match raw.trim().to_ascii_lowercase().as_str() {
                 "read_file" => "read_file",
                 "list_folder" => "list_folder",
@@ -110,6 +110,9 @@ pub fn normalize_target_kind(raw: &str) -> Result<&'static str, String> {
                 "email" => "email",
                 "page" => "page",
                 "goal" => "goal",
+                "remind" => "remind",
+                "schedule" => "schedule",
+                "reminders" => "reminders",
                 _ => "background",
             })
         }
@@ -189,6 +192,16 @@ fn classify_action(kind: &str, target: &str) -> ActionCategory {
         "web_search" | "research" | "search_files" | "calendar" | "see_screen" | "screen_ui"
         | "camera_detect" | "background" | "proactive" | "show" | "email" => {
             return ActionCategory::ReadOnly
+        }
+        // A reminder is only a note to yourself; planning a task or removing one is a change.
+        "remind" => return ActionCategory::ReadOnly,
+        "schedule" => return ActionCategory::Mutating,
+        "reminders" => {
+            return if matches!(lower_t.as_str(), "" | "list") {
+                ActionCategory::ReadOnly
+            } else {
+                ActionCategory::Mutating
+            }
         }
         "read_file" | "list_folder" | "find_file" | "fetch_web" | "web_find" | "browse_web"
             if !names_credentials =>
@@ -392,6 +405,22 @@ fn classify_mcp(target: &str) -> ActionCategory {
     ActionCategory::Mutating
 }
 
+/// The name of a permission as its switch shows it.
+fn capability_name(cap: nexonic_permissions::Capability) -> &'static str {
+    use nexonic_permissions::Capability;
+    match cap {
+        Capability::Camera => "Camera",
+        Capability::Microphone => "Microphone",
+        Capability::Screen => "Screen",
+        Capability::Applications => "Applications",
+        Capability::WebsiteContext => "Website context",
+        Capability::FilesAndFolders => "Files & Folders",
+        Capability::ComputerAutomation => "Computer automation",
+        Capability::BackgroundReasoning => "Background reasoning",
+        _ => "A permission this needs",
+    }
+}
+
 fn required_capability(kind: &str, mode: ExecutionMode) -> Option<nexonic_permissions::Capability> {
     use nexonic_permissions::Capability;
     if mode == ExecutionMode::BackgroundReadOnly {
@@ -548,7 +577,11 @@ pub fn evaluate_preflight(
                 read_only: is_read_only,
                 rule_id: None,
                 rule_title: None,
-                reason: format!("Permission {cap:?} is not granted for this action."),
+                reason: format!(
+                    "{} is off, so this was not done. Turn it on in {}, or choose Full RW at the top.",
+                    capability_name(cap),
+                    crate::see::switch_at(cap)
+                ),
                 high_impact: matches!(category, ActionCategory::HighImpact(_)),
             };
         }

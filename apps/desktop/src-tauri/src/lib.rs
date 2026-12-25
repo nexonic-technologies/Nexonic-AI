@@ -14,6 +14,7 @@ mod brain_download;
 mod briefing;
 mod browse;
 mod calendars;
+mod chats;
 mod clipboard;
 mod cognition;
 mod computer;
@@ -33,6 +34,8 @@ mod knowledge;
 mod learn;
 mod licensing;
 mod listen;
+#[cfg(target_os = "windows")]
+mod listen_windows;
 mod mail;
 mod mascot;
 mod mcp;
@@ -42,6 +45,7 @@ mod personalize;
 mod pointer;
 mod proactive;
 mod recall;
+mod reminders;
 mod remote;
 mod research;
 mod rules;
@@ -52,6 +56,7 @@ mod spaces;
 #[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
 mod speech_prep;
 mod supertonic;
+mod telegram;
 mod tools;
 mod triggers;
 mod undo;
@@ -1090,6 +1095,7 @@ pub fn run() {
                 home::start(app.handle());
                 background::start(app.handle());
                 remote::ensure_running(app.handle());
+                telegram::ensure_running(app.handle());
                 return Ok(());
             }
             home::stay_awake(app.handle());
@@ -1105,6 +1111,7 @@ pub fn run() {
             wake::ensure_running(app.handle());
             // M108: let the paired phone send tasks (only when turned on).
             remote::ensure_running(app.handle());
+            telegram::ensure_running(app.handle());
             // M105: keep the private file index fresh (only when turned on).
             knowledge::start(app.handle());
             Ok(())
@@ -1240,6 +1247,14 @@ pub fn run() {
             remote::remote_client_info,
             remote::remote_client_forget,
             remote::remote_relay,
+            computer::open_link,
+            chats::chats_list,
+            chats::chats_save,
+            chats::chats_open,
+            chats::chats_forget,
+            telegram::telegram_status,
+            telegram::telegram_setup,
+            telegram::telegram_change,
             remote::remote_client_send,
             remote::remote_client_answer,
             remote::remote_client_goals,

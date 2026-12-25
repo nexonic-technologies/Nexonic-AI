@@ -113,7 +113,16 @@ pub(crate) fn helper_path(app: &AppHandle) -> Option<PathBuf> {
     p.is_file().then_some(p)
 }
 
-/// The user's own switch for `cap` in Awareness & System; `what` names it.
+/// The page of the app that has the switch for `cap`.
+pub(crate) fn switch_at(cap: Capability) -> &'static str {
+    match cap {
+        Capability::ComputerAutomation => "Computer Control",
+        Capability::BackgroundReasoning => "Privacy & Permissions",
+        _ => "Awareness & System",
+    }
+}
+
+/// The user's own switch for `cap`; `what` names it.
 pub(crate) fn allowed(state: &AppState, cap: Capability, what: &str) -> Result<(), String> {
     let mut p = state.permissions.lock().map_err(|e| e.to_string())?;
     match p.check(&Actor::User, cap, None) {
@@ -121,7 +130,7 @@ pub(crate) fn allowed(state: &AppState, cap: Capability, what: &str) -> Result<(
         Decision::Denied(_) if p.is_stopped() => {
             Err("Emergency stop is on. Resume in Awareness & System first.".into())
         }
-        Decision::Denied(_) => Err(format!("{what} is off. Turn it on in Awareness & System.")),
+        Decision::Denied(_) => Err(format!("{what} is off. Turn it on in {}.", switch_at(cap))),
     }
 }
 

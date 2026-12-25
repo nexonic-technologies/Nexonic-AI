@@ -66,7 +66,7 @@ keyring = { version = "3", features = ["windows-native", "sync-secret-service", 
 # Direct UI Automation and text recognition on Windows (before: a new PowerShell for every step).
 [target.'cfg(target_os = "windows")'.dependencies]
 uiautomation = { version = "0.26", features = ["screenshot"] }
-windows = { version = "0.101", features = ["Foundation", "Foundation_Collections", "Globalization", "Graphics_Imaging", "Media_Ocr", "Storage_Streams"] }
+windows = { version = "0.101", features = ["Foundation", "Foundation_Collections", "Globalization", "Graphics_Imaging", "Media_Ocr", "Media_SpeechRecognition", "Storage_Streams"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"

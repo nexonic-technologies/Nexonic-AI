@@ -67,45 +67,6 @@ pub fn record(app: &AppHandle, title: &str, kind: &str, target: &str) {
     let _ = app.emit("undo-changed", ());
 }
 
-/// The file operation that reverses `op`, given what `run` reported.
-#[cfg(test)]
-pub fn file_inverse(op: &crate::fileops::FileOp, summary: &str) -> Option<String> {
-    use crate::fileops::FileOp;
-    // `run` reports the final paths: "Moved A to B." / "Copied A to B." / "Renamed to B." …
-    let after = |word: &str| {
-        summary
-            .split_once(word)
-            .map(|(_, r)| r.trim_end_matches('.').trim().to_string())
-    };
-    match op {
-        FileOp::CreateFolder(_) => after("Created folder ").map(|p| format!("trash | {p}")),
-        FileOp::WriteFile(..) => {
-            let p = after("Wrote ")?;
-            let p = p
-                .rsplit_once(" (")
-                .map_or(p.clone(), |(a, _)| a.to_string());
-            Some(format!("trash | {p}"))
-        }
-        FileOp::Copy(..) => summary
-            .rsplit_once(" to ")
-            .map(|(_, r)| format!("trash | {}", r.trim_end_matches('.').trim())),
-        FileOp::Move(..) => {
-            let rest = summary.strip_prefix("Moved ")?.trim_end_matches('.');
-            let (from, to) = rest.rsplit_once(" to ")?;
-            Some(format!("move | {to} | {from}"))
-        }
-        FileOp::Rename(src, _) => {
-            let to = after("Renamed to ")?;
-            let old_name = std::path::Path::new(src)
-                .file_name()?
-                .to_string_lossy()
-                .to_string();
-            Some(format!("rename | {to} | {old_name}"))
-        }
-        FileOp::AppendFile(..) | FileOp::Trash(_) => None,
-    }
-}
-
 /// Runs an inverse step.
 fn run_inverse(app: &AppHandle, e: &UndoEntry) -> Result<String, String> {
     let state = app.state::<AppState>();
@@ -179,60 +140,4 @@ pub async fn undo_run(app: AppHandle, id: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || undo_by(&app, |e| e.id == id))
         .await
         .map_err(|e| e.to_string())?
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::fileops::FileOp;
-
-    #[test]
-    fn inverses_of_file_changes() {
-        assert_eq!(
-            file_inverse(
-                &FileOp::Move("a".into(), "b".into()),
-                "Moved /Users/me/Downloads/a.pdf to /Users/me/Documents/a.pdf."
-            ),
-            Some("move | /Users/me/Documents/a.pdf | /Users/me/Downloads/a.pdf".into())
-        );
-        assert_eq!(
-            file_inverse(
-                &FileOp::Copy("a".into(), "b".into()),
-                "Copied /h/a.txt to /h/b/a.txt."
-            ),
-            Some("trash | /h/b/a.txt".into())
-        );
-        assert_eq!(
-            file_inverse(
-                &FileOp::WriteFile("x".into(), "t".into()),
-                "Wrote /h/notes.md (12 characters)."
-            ),
-            Some("trash | /h/notes.md".into())
-        );
-        assert_eq!(
-            file_inverse(
-                &FileOp::CreateFolder("x".into()),
-                "Created folder /h/Projects."
-            ),
-            Some("trash | /h/Projects".into())
-        );
-        assert_eq!(
-            file_inverse(
-                &FileOp::Rename("~/Docs/old.txt".into(), "new.txt".into()),
-                "Renamed to /h/Docs/new.txt."
-            ),
-            Some("rename | /h/Docs/new.txt | old.txt".into())
-        );
-        assert_eq!(
-            file_inverse(&FileOp::Trash("x".into()), "Moved x to the Trash"),
-            None
-        );
-        assert_eq!(
-            file_inverse(
-                &FileOp::Move("a".into(), "b".into()),
-                "Moved /h/note to self.txt to /h/Archive/note.txt."
-            ),
-            Some("move | /h/Archive/note.txt | /h/note to self.txt".into())
-        );
-    }
 }

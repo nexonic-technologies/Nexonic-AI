@@ -238,9 +238,21 @@ fn validate_email_recipient(raw: &str) -> Result<String, String> {
 /// shell and re-read in the in-app browser (`web_find`).
 const MIN_STATIC_PAGE_CHARS: usize = 400;
 
-/// Body cap for `send_email`; percent-encoding can triple the size, so the
+/// Body cap for a draft in the mail app; percent-encoding can triple the size, so the
 /// mailto link stays inside `MAX_EXTERNAL_URI` (see `computer.rs`).
-const MAX_EMAIL_BODY_CHARS: usize = 2000;
+const MAX_DRAFT_BODY_CHARS: usize = 2_000;
+/// Body cap when the email goes out through the user's own account.
+const MAX_EMAIL_BODY_CHARS: usize = 50_000;
+
+/// Models write `\n` for a line break when they keep a text on one line. A text that has real
+/// lines means `\n` as it is there (code, for example).
+pub(crate) fn line_breaks(text: &str) -> String {
+    if text.contains('\n') {
+        text.to_string()
+    } else {
+        text.replace("\\n", "\n")
+    }
+}
 
 pub fn parse_email_spec(target: &str) -> Result<(String, String, String), String> {
     let mut parts = target.splitn(3, '|');
@@ -254,13 +266,10 @@ pub fn parse_email_spec(target: &str) -> Result<(String, String, String), String
         .chars()
         .take(180)
         .collect::<String>();
-    let body = parts
-        .next()
-        .unwrap_or("")
-        .trim()
-        .chars()
-        .take(MAX_EMAIL_BODY_CHARS)
-        .collect::<String>();
+    let body = line_breaks(parts.next().unwrap_or("").trim());
+    if body.chars().count() > MAX_EMAIL_BODY_CHARS {
+        return Err("That email is too long to send.".into());
+    }
     Ok((
         to,
         if subject.is_empty() {
@@ -272,15 +281,20 @@ pub fn parse_email_spec(target: &str) -> Result<(String, String, String), String
     ))
 }
 
+fn draft_link(to: &str, subject: &str, body: &str) -> Result<String, String> {
+    if body.chars().count() > MAX_DRAFT_BODY_CHARS {
+        return Err("This email is too long for a draft in the mail app. Set up your email account in Settings to send it from here, or make it shorter.".into());
+    }
+    Ok(format!(
+        "mailto:{to}?subject={}&body={}",
+        encode_uri_component(subject),
+        encode_uri_component(body)
+    ))
+}
+
 fn send_email_draft(target: &str) -> Result<ToolOutput, String> {
     let (to, subject, body) = parse_email_spec(target)?;
-    let mailto = format!(
-        "mailto:{}?subject={}&body={}",
-        to,
-        encode_uri_component(&subject),
-        encode_uri_component(&body)
-    );
-    open_external_scheme(&mailto)?;
+    open_external_scheme(&draft_link(&to, &subject, &body)?)?;
     Ok(ToolOutput {
         kind: "send_email".into(),
         target: to.clone(),
@@ -1059,6 +1073,36 @@ async fn tool_run_inner(
                 truncated: false,
             })
         }
+        // M116: set by asking; it only speaks up later, and is one click to remove.
+        "remind" => Ok(ToolOutput {
+            content: crate::reminders::add(&app, "remind", &target)?,
+            title: "Reminder set".into(),
+            kind,
+            target,
+            truncated: false,
+        }),
+        "schedule" => {
+            if !confirmed.unwrap_or(false) {
+                return Err("Planning a task needs your confirmation.".into());
+            }
+            Ok(ToolOutput {
+                content: crate::reminders::add(&app, "ask", &target)?,
+                title: "Task planned".into(),
+                kind,
+                target,
+                truncated: false,
+            })
+        }
+        "reminders" => {
+            let (title, content) = crate::reminders::run(&app, &target)?;
+            Ok(ToolOutput {
+                kind,
+                target,
+                title,
+                content,
+                truncated: false,
+            })
+        }
         "goal" => {
             // M113: a long goal, started after the user's OK.
             if !confirmed.unwrap_or(false) {
@@ -1479,20 +1523,20 @@ mod tests {
         assert_eq!(to, "ali@example.com");
         assert_eq!(subj, "Project Update");
         assert!(body.contains("All tests passed."));
+        let (_, _, body) = parse_email_spec("a@b.co | s | Hi Ali,\\nsee you.").unwrap();
+        assert_eq!(body, "Hi Ali,\nsee you.");
+        assert_eq!(line_breaks("print(\"a\\n\")\nok"), "print(\"a\\n\")\nok");
         assert!(parse_email_spec("bad email address | hi | body").is_err());
         // Hidden recipients / headers can't be smuggled into the mailto link.
         assert!(parse_email_spec("ali@example.com?bcc=x@evil.com | hi | body").is_err());
         assert!(parse_email_spec("a@example.com,b@example.com | hi | body").is_err());
         assert!(parse_email_spec("ali@localhost | hi | body").is_err());
         assert!(parse_email_spec("first.last+tag@sub.example.co.uk | hi | body").is_ok());
-        // Long bodies still fit the launcher limit once encoded.
-        let long = format!("ali@example.com | s | {}", "😀".repeat(5000));
-        let (to, subject, body) = parse_email_spec(&long).unwrap();
-        let link = format!(
-            "mailto:{to}?subject={}&body={}",
-            crate::context::encode_uri_component(&subject),
-            crate::context::encode_uri_component(&body)
-        );
+        // The longest draft still fits the launcher limit once encoded; a longer one says so
+        // instead of losing its end.
+        let long = "😀".repeat(MAX_DRAFT_BODY_CHARS);
+        let link = draft_link("ali@example.com", "s", &long).unwrap();
+        assert!(draft_link("ali@example.com", "s", &format!("{long}x")).is_err());
         assert!(link.len() <= crate::computer::MAX_EXTERNAL_URI);
 
         assert_eq!(

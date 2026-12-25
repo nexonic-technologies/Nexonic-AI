@@ -564,6 +564,7 @@ fn check_and_tell(app: &AppHandle) {
                 .title(&ev.title)
                 .body(&ev.detail)
                 .show();
+            crate::telegram::tell(app, &ev.title, &ev.detail);
             let _ = app.emit(
                 "nexo-mascot-say",
                 serde_json::json!({ "kind": "Trigger", "text": format!("{}: {}", ev.title, ev.detail) }),

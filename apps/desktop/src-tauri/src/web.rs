@@ -22,6 +22,20 @@ use serde::{Deserialize, Serialize};
 
 const LABEL: &str = "nexo-web";
 const SCRIPT: &str = include_str!("page.js");
+/// Runs before every page. A message box of the page (“Really delete?”) would wait for a click in a
+/// window nobody sees and block everything: while Nexo works there, it is answered with no, and
+/// what it said comes back with the page. When you use the window yourself nothing is changed.
+const FIRST: &str = r#"(function () {
+  if (window.__nexoSaid) return;
+  window.__nexoSaid = [];
+  var own = { alert: window.alert, confirm: window.confirm, prompt: window.prompt };
+  var alone = function () { return !document.hasFocus() || Date.now() - (window.__nexoActing || 0) < 10000; };
+  var note = function (kind, m) { if (window.__nexoSaid.length < 5) window.__nexoSaid.push({ asks: kind !== "alert", text: String(m === undefined ? "" : m).slice(0, 300) }); };
+  window.alert = function (m) { if (!alone()) return own.alert.call(window, m); note("alert", m); };
+  window.confirm = function (m) { if (!alone()) return own.confirm.call(window, m); if (window.__nexoYes) return true; note("confirm", m); return false; };
+  window.prompt = function (m, d) { if (!alone()) return own.prompt.call(window, m, d); note("prompt", m); return null; };
+  window.addEventListener("beforeunload", function (e) { if (alone()) e.stopImmediatePropagation(); }, true);
+})();"#;
 /// Text shown at once; `read 2` gives the next part.
 const PART: usize = 8_000;
 /// Unused for this long, the browser closes (its sign-ins stay).
@@ -46,6 +60,15 @@ struct Look {
     scrolled: u8,
     items: Vec<Item>,
     more: usize,
+    said: Vec<Said>,
+}
+
+/// A message box of the page.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+struct Said {
+    asks: bool,
+    text: String,
 }
 
 static LAST: Mutex<Option<Look>> = Mutex::new(None);
@@ -60,7 +83,11 @@ fn last() -> Option<Look> {
 enum Do {
     Open(String),
     Read(usize),
-    Click(String),
+    Click {
+        what: String,
+        /// Also yes to the question the page asks then.
+        yes: bool,
+    },
     Type {
         field: String,
         text: String,
@@ -104,7 +131,10 @@ fn parse(target: &str) -> Result<Do, String> {
                 .unwrap_or(1)
                 .clamp(1, 50),
         ),
-        "click" | "press" => Do::Click(need(0, "what to click")?),
+        "click" | "press" => Do::Click {
+            what: need(0, "what to click")?,
+            yes: args.get(1).is_some_and(|a| a.eq_ignore_ascii_case("yes")),
+        },
         "type" | "fill" | "choose" | "select" => {
             let field = need(0, "which field")?;
             let mut text = args.get(1..).unwrap_or_default().to_vec();
@@ -164,7 +194,13 @@ pub fn in_words(target: &str) -> String {
         return target.to_string();
     };
     match step {
-        Do::Click(what) => match find(&look, &what, false).map(|n| &look.items[n]) {
+        // Saying yes to a page's question is asked about every time.
+        Do::Click { what, yes: true } => {
+            let label = find(&look, &what, false).map_or(what, |n| look.items[n].label.clone());
+            let asked = look.said.iter().find(|s| s.asks).map_or("", |s| &s.text);
+            format!("submit | {label}, and yes to “{asked}”")
+        }
+        Do::Click { what, .. } => match find(&look, &what, false).map(|n| &look.items[n]) {
             Some(i) if i.kind == "link" => format!("follow | {}", i.label),
             Some(i) => format!("click | {}", i.label),
             None => target.to_string(),
@@ -188,12 +224,21 @@ pub fn in_words(target: &str) -> String {
 /// The page as Nexo reads it.
 fn describe(l: &Look, part: usize) -> String {
     let mut s = format!("{}\n{}\n", l.title, l.url);
+    for m in &l.said {
+        s.push_str(&if m.asks {
+            format!("The page asked “{}” and got no as the answer. If the user wants yes: TOOL: page click | <the same> | yes\n", m.text)
+        } else {
+            format!("The page showed a message: “{}”\n", m.text)
+        });
+    }
     let parts = l.length.div_ceil(PART).max(1);
     if parts > 1 {
-        s.push_str(&format!(
-            "(text part {part} of {parts}; read {} for more)\n",
-            part + 1
-        ));
+        let more = if part < parts {
+            format!("; read {} for more", part + 1)
+        } else {
+            String::new()
+        };
+        s.push_str(&format!("(text part {part} of {parts}{more})\n"));
     }
     s.push('\n');
     s.push_str(if l.text.trim().is_empty() {
@@ -272,6 +317,7 @@ mod window {
             .visible(false)
             .focused(false)
             .inner_size(1180.0, 860.0)
+            .initialization_script(FIRST)
             .on_navigation(navigation_allowed)
             .on_download(|_, e| !matches!(e, DownloadEvent::Requested { .. }))
             .on_new_window(move |url, _| {
@@ -431,9 +477,13 @@ mod window {
         match &step {
             Do::Open(_) => {}
             Do::Read(n) => part = *n,
-            Do::Click(what) => {
+            Do::Click { what, yes } => {
                 let (n, label) = item(what, false)?;
-                script(&w, json!({"do": "click", "n": n, "label": label}), wait)?;
+                script(
+                    &w,
+                    json!({"do": "click", "n": n, "label": label, "yes": yes}),
+                    wait,
+                )?;
                 said = format!("Clicked “{label}”.\n\n");
             }
             Do::Type { field, text, enter } => {
@@ -609,18 +659,24 @@ mod tests {
                 },
             ],
             more: 3,
+            said: vec![],
         }
     }
 
     #[test]
     fn steps_are_understood_as_models_write_them() {
+        let click = |what: &str, yes| Do::Click {
+            what: what.into(),
+            yes,
+        };
         for (t, want) in [
             ("open | example.com", Do::Open("example.com".into())),
             ("open https://a.b/c", Do::Open("https://a.b/c".into())),
             ("read", Do::Read(1)),
             ("read 2", Do::Read(2)),
-            ("click | [3]", Do::Click("[3]".into())),
-            ("click Next page", Do::Click("Next page".into())),
+            ("click | [3]", click("[3]", false)),
+            ("click Next page", click("Next page", false)),
+            ("click | Delete | yes", click("Delete", true)),
             ("scroll", Do::Scroll(1.0)),
             ("scroll up 2", Do::Scroll(-2.0)),
             ("Sign in", Do::SignIn),
@@ -668,6 +724,13 @@ mod tests {
 
     #[test]
     fn the_page_reads_as_a_list() {
+        let mut asked = page();
+        asked.said = vec![Said {
+            asks: true,
+            text: "Really delete?".into(),
+        }];
+        let s = describe(&asked, 1);
+        assert!(s.contains("asked “Really delete?” and got no"));
         let s = describe(&page(), 1);
         assert!(s.contains("[2] button “Continue and pay”"));
         assert!(s.contains("[5] list “City” = Lahore (Lahore, Karachi)"));

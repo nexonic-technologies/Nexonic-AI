@@ -166,7 +166,13 @@ fn tick(app: &AppHandle) {
         } else {
             ("Reminder", r.text.clone())
         };
-        let _ = app.notification().builder().title(title).body(body).show();
+        let _ = app.notification().builder().title(title).body(&body).show();
+        if r.kind != "ask" {
+            crate::telegram::tell(app, title, &body);
+        } else if crate::home::on() {
+            // No window to ask in: Nexo does it alone and reports.
+            crate::home::planned(app, &r.text);
+        }
         let _ = app.emit("routine-due", r);
         crate::cognition::pulse_later(app, "Planning", format!("Routine due: {}", r.text), true);
     }
@@ -178,6 +184,7 @@ fn tick(app: &AppHandle) {
                 .title("Missed reminder")
                 .body(&r.text)
                 .show();
+            crate::telegram::tell(app, "Missed reminder", &r.text);
         }
         let _ = app.emit("routine-missed", r);
     }

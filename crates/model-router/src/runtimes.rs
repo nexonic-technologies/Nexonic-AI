@@ -7,9 +7,9 @@ use std::io::{BufRead, BufReader};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 
-use crate::cloud::{delta_text, error_message, reasoning_delta_text, request_body};
+use crate::cloud::{error_message, request_body, Next, Written};
 use crate::{GenOptions, Message, Provider, RouterError, StopFlag, Wire};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -221,7 +221,71 @@ pub fn probe_local_runtime(kind: LocalRuntimeKind, custom_url: Option<&str>) -> 
     }
 }
 
-/// Streams a chat completion from a localhost Ollama or LM Studio runtime via OpenAI-compatible SSE.
+/// Ollama's own request. Its OpenAI-style address has no way to ask for a larger memory, and with
+/// the usual 4,096 tokens the start of a longer conversation is dropped without a word.
+fn ollama_body(model: &str, messages: &[Message], opts: GenOptions) -> Value {
+    let msgs: Vec<Value> = messages
+        .iter()
+        .map(|m| {
+            let mut v = json!({ "role": m.role.as_str(), "content": m.content });
+            let pictures: Vec<&str> = m
+                .images
+                .iter()
+                .filter_map(|i| crate::split_data_url(i))
+                .map(|(_, data)| data)
+                .collect();
+            if !pictures.is_empty() {
+                v["images"] = json!(pictures);
+            }
+            v
+        })
+        .collect();
+    // About three bytes make a token; Ollama loads a model again when this number changes, so
+    // there are only two steps.
+    let prompt = messages.iter().map(|m| m.content.len()).sum::<usize>() / 3;
+    let answer = opts.max_tokens.min(GenOptions::LONG_ON_DEVICE);
+    let ctx = if prompt + answer as usize <= 8_192 {
+        8_192
+    } else {
+        16_384
+    };
+    json!({
+        "model": model,
+        "messages": msgs,
+        "stream": true,
+        "options": { "num_ctx": ctx, "num_predict": answer, "temperature": opts.temperature },
+    })
+}
+
+/// One line of Ollama's answer.
+fn ollama_line(line: &str, out: &mut Written<'_>, stop: &StopFlag) -> Next {
+    let Ok(v) = serde_json::from_str::<Value>(line) else {
+        return Next::More;
+    };
+    if let Some(why) = v.get("error").and_then(Value::as_str) {
+        return Next::Failed(why.to_string());
+    }
+    let part = |k: &str| {
+        v.pointer(k)
+            .and_then(Value::as_str)
+            .filter(|t| !t.is_empty())
+    };
+    if let Some(t) = part("/message/thinking") {
+        out.thought(t);
+    }
+    if let Some(t) = part("/message/content") {
+        out.text(t);
+    }
+    if v.get("done") == Some(&Value::Bool(true)) {
+        if part("/done_reason") == Some("length") {
+            stop.mark_cut();
+        }
+        return Next::End;
+    }
+    Next::More
+}
+
+/// Streams a chat completion from a localhost Ollama or LM Studio runtime.
 pub fn chat_local_runtime(
     kind: LocalRuntimeKind,
     base_url: &str,
@@ -242,23 +306,37 @@ pub fn chat_local_runtime(
     let client = reqwest::blocking::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(4))
-        .timeout(Duration::from_secs(180))
+        .timeout(Duration::from_secs(600))
         .build()
         .map_err(|e| RouterError::LocalUnavailable(e.to_string()))?;
 
-    let virtual_provider = Provider {
-        id: kind.id(),
-        name: kind.name(),
-        wire: Wire::OpenAiCompatible,
-        base_url: "",
-        default_model: "",
-        presets: &[],
-        key_url: "",
-        free: true,
-        note: "",
+    let (url, body) = match kind {
+        LocalRuntimeKind::Ollama => (
+            format!("{base}/api/chat"),
+            ollama_body(model, messages, opts),
+        ),
+        LocalRuntimeKind::LmStudio => {
+            let like_openai = Provider {
+                id: kind.id(),
+                name: kind.name(),
+                wire: Wire::OpenAiCompatible,
+                base_url: "",
+                default_model: "",
+                presets: &[],
+                key_url: "",
+                free: true,
+                note: "",
+            };
+            let opts = GenOptions {
+                max_tokens: opts.max_tokens.min(GenOptions::LONG_ON_DEVICE),
+                ..opts
+            };
+            (
+                format!("{base}/v1/chat/completions"),
+                request_body(&like_openai, model, messages, opts),
+            )
+        }
     };
-    let body = request_body(&virtual_provider, model, messages, opts);
-    let url = format!("{base}/v1/chat/completions");
     let resp = client
         .post(&url)
         .bearer_auth(kind.id())
@@ -279,8 +357,7 @@ pub fn chat_local_runtime(
         )));
     }
 
-    let mut full = String::new();
-    let mut in_think = false;
+    let mut out = Written::new(on_token);
     for line in BufReader::new(resp).lines() {
         if stop.is_stopped() {
             return Err(RouterError::Cancelled);
@@ -288,50 +365,30 @@ pub fn chat_local_runtime(
         let line = line.map_err(|e| {
             RouterError::LocalUnavailable(format!("{} stream broke: {e}", kind.name()))
         })?;
-        let Some(data) = line.strip_prefix("data:") else {
-            continue;
+        let next = match kind {
+            LocalRuntimeKind::Ollama => ollama_line(&line, &mut out, stop),
+            LocalRuntimeKind::LmStudio => out.event(Wire::OpenAiCompatible, &line, stop),
         };
-        let data = data.trim();
-        if data == "[DONE]" {
-            break;
-        }
-        if let Some(r) = reasoning_delta_text(Wire::OpenAiCompatible, data) {
-            if !in_think {
-                in_think = true;
-                full.push_str("<think>\n");
-                on_token("<think>\n");
+        match next {
+            Next::More => {}
+            Next::End => break,
+            Next::Busy => {
+                return Err(RouterError::LocalUnavailable(format!(
+                    "{} is busy.",
+                    kind.name()
+                )))
             }
-            full.push_str(&r);
-            on_token(&r);
-        }
-        if let Some(t) = delta_text(Wire::OpenAiCompatible, data) {
-            if in_think {
-                in_think = false;
-                full.push_str("\n</think>\n");
-                on_token("\n</think>\n");
-            }
-            full.push_str(&t);
-            on_token(&t);
-        } else if data.contains("\"error\"") {
-            if let Some(why) = error_message(data) {
+            Next::Failed(why) => {
                 return Err(RouterError::LocalUnavailable(format!(
                     "{}: {why}",
                     kind.name()
-                )));
+                )))
             }
         }
     }
-    if in_think {
-        full.push_str("\n</think>\n");
-        on_token("\n</think>\n");
-    }
-    if full.trim().is_empty() {
-        return Err(RouterError::LocalUnavailable(format!(
-            "{} returned an empty reply.",
-            kind.name()
-        )));
-    }
-    Ok(full)
+    out.finish().ok_or_else(|| {
+        RouterError::LocalUnavailable(format!("{} returned an empty reply.", kind.name()))
+    })
 }
 
 #[cfg(test)]
@@ -371,5 +428,45 @@ mod tests {
             parse_openai_models(lm_json).unwrap(),
             vec!["qwen2.5-7b-instruct", "deepseek-r1-distill-qwen-7b"]
         );
+    }
+
+    #[test]
+    fn ollama_gets_room_for_the_whole_conversation() {
+        use crate::Role;
+        let short = [
+            Message::new(Role::User, "hi").with_images(vec!["data:image/png;base64,QUJD".into()])
+        ];
+        let b = ollama_body("qwen3:8b", &short, GenOptions::default());
+        assert_eq!(b["options"]["num_ctx"], 8_192);
+        assert_eq!(b["options"]["num_predict"], GenOptions::LONG_ON_DEVICE);
+        assert_eq!(b["messages"][0]["images"][0], "QUJD");
+        let long = [Message::new(Role::User, "word ".repeat(5_000))];
+        let b = ollama_body("qwen3:8b", &long, GenOptions::default());
+        assert_eq!(b["options"]["num_ctx"], 16_384);
+    }
+
+    #[test]
+    fn reads_what_ollama_streams() {
+        let stop = StopFlag::default();
+        let mut heard = String::new();
+        let mut on = |t: &str| heard.push_str(t);
+        let mut out = Written::new(&mut on);
+        for l in [
+            r#"{"message":{"role":"assistant","content":"","thinking":"hm"},"done":false}"#,
+            r#"{"message":{"role":"assistant","content":"Hel"},"done":false}"#,
+            r#"{"message":{"role":"assistant","content":"lo"},"done":false}"#,
+        ] {
+            assert!(matches!(ollama_line(l, &mut out, &stop), Next::More));
+        }
+        let end = r#"{"message":{"content":""},"done":true,"done_reason":"length"}"#;
+        assert!(matches!(ollama_line(end, &mut out, &stop), Next::End));
+        assert!(matches!(
+            ollama_line(r#"{"error":"model not found"}"#, &mut out, &stop),
+            Next::Failed(w) if w == "model not found"
+        ));
+        let full = out.finish().unwrap();
+        assert_eq!(full, "<think>\nhm\n</think>\nHello");
+        assert_eq!(heard, full);
+        assert!(stop.was_cut());
     }
 }

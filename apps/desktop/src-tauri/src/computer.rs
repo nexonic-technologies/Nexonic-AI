@@ -130,6 +130,14 @@ pub async fn computer_open(
     out
 }
 
+/// A link the user clicked in the app: their own browser, no permission of Nexo's needed.
+#[tauri::command]
+pub async fn open_link(url: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || open_in_browser(&url))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// M100: settings panes Nexo can open directly (macOS System Settings ids,
 /// Windows ms-settings pages). Unknown names open the Settings app itself.
 const SETTINGS_PANES: &[(&[&str], &str, &str)] = &[
