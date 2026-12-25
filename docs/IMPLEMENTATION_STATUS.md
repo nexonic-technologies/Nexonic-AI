@@ -38,6 +38,10 @@ What works right now, what uses local models, and what is still a stub or deferr
 | Private document index + people/projects (M105) | **Real** | `knowledge.rs` SQLite FTS5 over chosen folders; `TOOL: search files`; people/projects need the local brain |
 | Sharper control (M106) | **Real · macOS for browser/docs** | Vision clicks on screenshot points; real browser, Word/Pages/TextEdit, Excel/Numbers via `appctl.rs` (needs Automation + "Allow JavaScript from Apple Events"); Windows equivalents not done |
 | Brain per task, research, undo (M107) | **Real** | `brain::route`, `research.rs`, `undo.rs` (files, doc text, cells, Dark Mode, volume) |
+| Reminders and planned tasks by asking (M116) | **Real** | `reminders.rs` on the routines list; time words, repeats, list and cancel; unit-tested |
+| Nexo on Telegram (M117) | **Real · tested against a stand-in** | `telegram.rs`: own bot, one linked chat, approval buttons, goals and news; not yet tried with the real service |
+| Saved conversations and formatted replies (M118) | **Real** | `chats.rs` (one encrypted file each, up to 300), `lib/markdown.ts` + `Reply.tsx`; tried in the Linux app |
+| Listening on Windows (M118) | **Built · needs Windows check** | `listen_windows.rs` with `Windows.Media.SpeechRecognition`; compiles, not yet tried on a real PC |
 | Phone → computer tasks (M108) | **Real · needs device test** | `remote.rs` port 47800, one-time code pairing, AES-256-GCM sealed tasks; same LAN or VPN (Tailscale) |
 | Agent mode, own pointer (M112) | **Real · tested on Linux, needs a try on Mac and Windows** | `hands.rs`, `desk/`, `pointer.rs`; several steps per look, pause on mouse, Esc twice |
 | Long goals (M113) | **Real** | `goals.rs`, `agent.rs`; background rounds, approvals on computer and phone |

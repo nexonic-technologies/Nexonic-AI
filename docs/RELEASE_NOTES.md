@@ -1,5 +1,37 @@
 # Release Notes
 
+## Unreleased — Full answers, reminders and Telegram
+
+Every feature of v0.4.0 was gone through again, in a real window. This version fixes what did not hold up and adds what was missing most.
+
+### New
+- **Ask for reminders and planned tasks:** "remind me tomorrow at five to call Ali", "every weekday at eight sum up my unread email". They show in the Activity Center like the others.
+- **Nexo on Telegram:** write to your computer from any phone through a bot of your own, without a server. It answers only you, asks with two buttons before it changes or sends anything, and tells you about reminders, goals and watched pages. Telegram can read these messages; the Android app is the private way.
+- **Saved conversations:** search, open and continue earlier ones, or start a new one. Each is encrypted on this computer.
+- **Readable replies:** headings, lists, tables and code are drawn properly, with copy buttons. Links open in your browser.
+- **You see what is sent:** an email or file that waits for your OK shows its receiver and full text.
+- **Windows:** Nexo listens with Windows' own speech recognition (an online service of Microsoft, only while the microphone is on).
+- **Computers without a graphics card:** the drawings step back so the app stays fast.
+
+### Fixed
+- Answers were cut after about 500 words. They can now be long, and if a model still stops at its limit you see it and can press "Go on".
+- Emails, files, clipboard texts and app calls with more than one line kept only the first one.
+- Nexo did not know today's date and time.
+- Long conversations and files overflowed the model on this computer and ended in an error or a wrong answer. They are now fitted to what the model can hold; Ollama gets enough room and sees pictures.
+- "Get a key" and other links in the app did nothing.
+- On Linux the app could close by itself when it was opened for the first time.
+- Pages that open a message box froze Nexo's own browser. Such questions are answered with "no" and reported, and Nexo asks you before it says yes.
+- A phone you removed stays out even when its key could not be deleted from the key store.
+- An address that only Nexo itself had written down counted as known to you. Opening it on its own now needs your yes.
+- A goal said it was done, or got stuck, when the model wrote its report a little differently.
+- Tasks from the phone that came in while you were chatting failed. They wait their turn.
+- What waits for your OK was written in capital letters, so the real spelling of file names and addresses could not be seen. The orb no longer stands on the buttons, and its greeting leaves by itself.
+- When something is switched off, the message now names the switch and where it is.
+- Web search kept adverts, lost descriptions and called a refused search "no results".
+
+### Good to know
+- If a background task and you need the model on this computer at the same time, you go first.
+
 ## v0.4.0 — Hands, goals and home (25 December 2026)
 
 Nexo can now work in your apps, follow long goals, read your inbox and calendars, and take tasks from your phone, from anywhere.
