@@ -217,10 +217,18 @@ fn similar(
             break;
         };
         if let Ok(mut m) = state.memory.lock() {
-            for ((id, _), v) in chunk.iter().zip(vectors) {
-                let _ = m.put_vector(*id, &v);
-                have.push((*id, v));
-            }
+            // A note changed or deleted meanwhile must not keep the old meaning.
+            let fresh: Vec<_> = chunk
+                .iter()
+                .zip(vectors)
+                .filter(|((id, text), _)| {
+                    m.get(nexonic_memory_engine::Reader::User, *id)
+                        .is_ok_and(|now| now.text == *text)
+                })
+                .map(|((id, _), v)| (*id, v))
+                .collect();
+            let _ = m.put_vectors(&fresh);
+            have.extend(fresh);
         }
     }
     let Ok(mut q) = emb.embed(&[as_query(query)]) else {
