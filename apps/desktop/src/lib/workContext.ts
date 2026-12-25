@@ -23,6 +23,20 @@ export function refersToWork(question: string): boolean {
   return false;
 }
 
+const DO = /^(?:(?:hey |ok(?:ay)? )?nexo[,:]? )?(?:please |now |then |(?:can|could|would|will) you (?:please )?|i (?:want|need) you to |help me )*(open|close|click|tap|press|type|write|enter|fill|go to|play|pause|turn|switch|search|find|create|make|add|insert|move|rename|select|copy|paste|scroll|change|set|reply|answer the|draw|book|order|buy|install|download|save|export|start|show me how|teach me|kholo|likho)\b/i;
+
+/** Whether this asks Nexo to do something in an app, so that a look at the screen helps at once. */
+export function wantsHands(request: string): boolean {
+  return DO.test(request.trim());
+}
+
+/** The controls of the app you are in, for the first step. Nothing when Screen is off. */
+export async function firstLook(): Promise<{ label: string; text: string } | undefined> {
+  const ui = await ipc.seeScreenUi().catch(() => null);
+  if (!ui?.summary.trim()) return undefined;
+  return asTurnContext({ app: ui.app || "Active app", title: ui.title, text: ui.summary.slice(0, 8000) });
+}
+
 /** Reads the frontmost app that is not Nexonic AI: structured UI first, then OCR. */
 export async function readActiveWork(): Promise<WorkContext | null> {
   const ui = await ipc.seeScreenUi().catch(() => null);

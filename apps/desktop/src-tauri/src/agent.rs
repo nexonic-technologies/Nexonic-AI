@@ -42,6 +42,7 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
     ("reminder", "remind", None),
     ("remind", "remind", None),
     ("schedule", "schedule", None),
+    ("watch", "watch", None),
     ("browser", "browser", None),
     ("document", "document", None),
     ("sheet", "sheet", None),

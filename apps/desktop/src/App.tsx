@@ -293,6 +293,8 @@ export function App() {
   const convo = useConversation(refreshMemory, speaker.feed);
   // M87: multi-step agent loop (fresh step budget per user request).
   const agent = useAgentChain(convo.send);
+  const askRef = useRef(agent.ask);
+  askRef.current = agent.ask;
   const chat = useSavedChat(convo, (why) => setNotice({ text: why }));
   // M91: the operation ends when Nexo replies without another tool or action.
   const lastTurn = convo.turns[convo.turns.length - 1];
@@ -415,10 +417,14 @@ export function App() {
         setNotice({
           text: `${ai()}: ${a.title} — ${a.body}`,
           action: {
-            label: `Ask ${ai()}`,
+            label: a.task ? "Do it" : `Ask ${ai()}`,
             run: () => {
               setNotice(null);
               go("group");
+              if (a.task) {
+                void ipc.ideasTake(a.id).then((t) => { if (t) { setSentAt(performance.now()); void askRef.current(t); } }).catch((e) => setNotice({ text: String(e) }));
+                return;
+              }
               setPrefill({ text: `Let's talk about "${a.title}": `, at: performance.now() });
               void ipc.proactiveMarkSeen(a.id);
             },
@@ -717,6 +723,15 @@ export function App() {
     ask: (text, context) => { setSentAt(performance.now()); return agent.ask(text, context); },
     startVoice: () => { void listening.start(); },
     stopVoice: () => speaker.stop(),
+    stopAll: () => {
+      if (!voice.active && listening.phase === "idle" && !agent.operating && !speaker.talking && !convo.busy) return false;
+      agent.halt();
+      convo.stop();
+      speaker.stop();
+      voice.end();
+      void listening.stop();
+      return true;
+    },
     speak: (line) => { try { speaker.feed("Nexo", reminderId.current--, line, true); } catch { /* text only */ } },
     showMain: () => { go("presence"); goLive(true); },
     setNotice: (text) => setNotice({ text }),
@@ -940,7 +955,7 @@ export function App() {
     aboutPage: <AboutModal embedded sys={sys} autoUpdate={autoUpdate} onAutoUpdate={setAutoUpdate} updateInfo={updateInfo} onCheckUpdates={checkUpdates} onClose={home} />,
     routines: routines.list,
     updateRoutines: routines.update,
-    runRoutine: (r) => { if (!fireRoutine(r)) setNotice({ text: r.kind === "ask" ? `${ai()} needs a brain and a free moment to run that.` : "Could not run it now." }); },
+    runRoutine: (r) => { setNotice(null); if (!fireRoutine(r)) setNotice({ text: r.kind === "ask" ? `${ai()} needs a brain and a free moment to run that.` : "Could not run it now." }); },
     log,
   };
 
@@ -2157,7 +2172,7 @@ function Dock({
 
   const dockNotes = (
     <>
-      {note && <p className="dock-note" role="status">{note} <button className="link" onClick={() => { setNote(null); onIntel(); }}>Open Intelligence</button></p>}
+      {note && !ready && <p className="dock-note" role="status">{note} <button className="link" onClick={() => { setNote(null); onIntel(); }}>Open Intelligence</button></p>}
       {!note && notice && (
         <p className="dock-note" role="status">{notice.text}{" "}
           {notice.action && <button className="link" onClick={notice.action.run}>{notice.action.label}</button>}

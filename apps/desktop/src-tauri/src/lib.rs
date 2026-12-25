@@ -28,6 +28,7 @@ mod goals;
 mod hands;
 mod hardening;
 mod home;
+mod ideas;
 mod inbox;
 mod keychain;
 mod knowledge;
@@ -40,6 +41,7 @@ mod mail;
 mod mascot;
 mod mcp;
 mod mcp_oauth;
+mod office;
 mod parallel;
 mod personalize;
 mod pointer;
@@ -1186,6 +1188,10 @@ pub fn run() {
             hands::computer_workflow,
             hands::hands_session,
             hands::hands_hold,
+            ideas::ideas_state,
+            ideas::ideas_set,
+            ideas::ideas_look,
+            ideas::ideas_take,
             goals::goals_state,
             goals::goals_create,
             goals::goals_control,

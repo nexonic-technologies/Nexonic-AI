@@ -712,6 +712,7 @@ fn test_provider_blocking(app: &AppHandle, id: &str) -> Result<String, String> {
             // Models that think first need room for it before the "OK".
             max_tokens: 1_024,
             temperature: 0.0,
+            ..Default::default()
         };
         let mut noop = |_: &str| {};
         let reply = chat_local_runtime(rt, &base, &model, &prompt, opts, &stop, &mut noop)
@@ -742,6 +743,7 @@ fn test_provider_blocking(app: &AppHandle, id: &str) -> Result<String, String> {
     let opts = GenOptions {
         max_tokens: 1_024,
         temperature: 0.0,
+        ..Default::default()
     };
     let mut noop = |_: &str| {};
     let reply =
@@ -798,6 +800,7 @@ pub async fn agent_reply(
     app: AppHandle,
     agent: String,
     history: Vec<HistoryItem>,
+    working: Option<bool>,
     on_event: Channel<ReplyEvent>,
 ) -> Result<String, String> {
     let asked = history
@@ -814,7 +817,12 @@ pub async fn agent_reply(
     }
     let app2 = app.clone();
     let out = tauri::async_runtime::spawn_blocking(move || {
-        reply_blocking(&app, &agent, history, &on_event, false)
+        let how = if working == Some(true) {
+            How::Working
+        } else {
+            How::Chat
+        };
+        reply_blocking(&app, &agent, history, &on_event, how)
     })
     .await
     .map_err(|e| format!("reply worker failed: {e}"))?;
@@ -885,7 +893,7 @@ pub(crate) fn ask(app: &AppHandle, talk: &[(bool, String)]) -> Result<String, St
                 images: Vec::new(),
             })
             .collect();
-        let out = reply_blocking(app, "Nexo", history, &Channel::new(|_| Ok(())), true);
+        let out = reply_blocking(app, "Nexo", history, &Channel::new(|_| Ok(())), How::Alone);
         tries += 1;
         if out.is_ok() || !YIELDED.swap(false, Ordering::AcqRel) || tries >= 6 {
             return out;
@@ -977,25 +985,39 @@ fn with_custom(
     (!out.is_empty()).then_some(out)
 }
 
+/// What a reply is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum How {
+    Chat,
+    /// A step in an app while the user watches: speed counts.
+    Working,
+    /// In the background; steps aside for the user.
+    Alone,
+}
+
 fn reply_blocking(
     app: &AppHandle,
     agent: &str,
     history: Vec<HistoryItem>,
     on_event: &Channel<ReplyEvent>,
-    alone: bool,
+    how: How,
 ) -> Result<String, String> {
     let state = app.state::<AppState>();
     let brain = app.state::<BrainState>();
     let _turn = brain.busy.lock().map_err(|e| e.to_string())?;
     brain.stop.reset();
-    let _mark = alone.then(Alone::start);
+    let _mark = (how == How::Alone).then(Alone::start);
 
     let history: Vec<Message> = history
         .into_iter()
         .map(|h| Message::new(h.role, h.content).with_images(h.images))
         .collect();
     let st = status(app, &state, &brain);
-    let opts = GenOptions::default();
+    let working = how == How::Working;
+    let opts = GenOptions {
+        quick: working,
+        ..Default::default()
+    };
     // What the user actually said last (the partner's lines are labelled "[Name]: …").
     let user_text = history
         .iter()
@@ -1032,12 +1054,16 @@ fn reply_blocking(
     if auto_route(&state) {
         let pictures = history.last().is_some_and(|m| !m.images.is_empty());
         let total: usize = history.iter().map(|m| m.content.len()).sum();
-        let complex =
-            crate::custom::is_complex_ask(&user_text) || user_text.len() > 600 || total > 12_000;
+        // Work in an app needs a brain that understands screens, however short the request is.
+        let complex = working
+            || crate::custom::is_complex_ask(&user_text)
+            || user_text.len() > 600
+            || total > 12_000;
         order = route(order, &st.active, local_ready, &keyed, pictures, complex);
     }
     let mut failures: Vec<String> = Vec::new();
-    let allow_thinking = show_reasoning(&state) && crate::custom::is_complex_ask(&user_text);
+    let allow_thinking =
+        !working && show_reasoning(&state) && crate::custom::is_complex_ask(&user_text);
     for (i, id) in order.iter().enumerate() {
         let note = (i > 0).then(|| format!("{} · answered instead", failures.join(" · ")));
         let streamed = std::cell::Cell::new(false);
@@ -1457,6 +1483,7 @@ fn consolidate_blocking(app: &AppHandle) -> Result<usize, String> {
     let opts = GenOptions {
         max_tokens: 320,
         temperature: 0.2,
+        ..Default::default()
     };
     let text =
         local_reply(app, &brain, messages, opts, &mut |_: &str| {}).map_err(|e| e.to_string())?;
@@ -1490,6 +1517,7 @@ pub(crate) fn local_quiet(
     let opts = GenOptions {
         max_tokens,
         temperature: 0.2,
+        ..Default::default()
     };
     match local_reply(app, &brain, messages, opts, &mut |_: &str| {}) {
         Ok(text) => Ok(Some(text)),

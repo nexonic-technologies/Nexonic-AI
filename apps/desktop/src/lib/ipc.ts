@@ -280,6 +280,8 @@ export interface ProactiveAdvice {
   body: string;
   createdAt: number;
   seen: boolean;
+  /** What Nexo does when you say yes (only for ideas). */
+  task?: string;
 }
 
 export interface ProactiveState {
@@ -615,7 +617,7 @@ export interface MascotPrefs {
   side: MascotSide;
 }
 
-export type TriggerKind = "folder_watch" | "web_diff" | "countdown";
+export type TriggerKind = "new_mail" | "folder_watch" | "web_diff" | "before_meeting" | "countdown";
 export type TimelineCategory = "trigger" | "routine" | "tool" | "proactive" | "rule" | "sensor";
 export type MotionSensitivity = "low" | "medium" | "high";
 export type MotionSource = "camera" | "camera_move" | "hand" | "expression" | "device" | "screen";
@@ -711,6 +713,8 @@ export interface EventTrigger {
   lastChecked?: number;
   lastTriggered?: number;
   fireCount: number;
+  /** Why the last look did not work. */
+  problem?: string;
 }
 export interface TimelineEvent {
   id: string;
@@ -799,6 +803,9 @@ export interface Goal {
   asks: GoalAsk[];
   result: string;
   why: string;
+  /** Belongs to something it watches (an older computer does not say). */
+  watcher?: string;
+  events?: { at: number; text: string }[];
 }
 export interface GoalsView { goals: Goal[]; working: string | null; off: boolean }
 export type GoalStep = "pause" | "resume" | "now" | "delete";
@@ -881,6 +888,7 @@ export type RuleTargetKind =
   | "page"
   | "goal"
   | "remind"
+  | "watch"
   | "schedule"
   | "reminders"
   | "background";
@@ -1039,8 +1047,8 @@ export const ipc = {
   ambientToggle: () => call<boolean>("ambient_toggle"),
   ambientHide: () => call<void>("ambient_hide"),
   ambientOpenMain: () => call<void>("ambient_open_main"),
-  ambientShortcut: () => call<ShortcutView>("ambient_shortcut"),
-  ambientShortcutSet: (shortcut: string) => call<ShortcutView>("ambient_shortcut_set", { shortcut }),
+  ambientShortcut: (what: "window" | "talk") => call<ShortcutView>("ambient_shortcut", { what }),
+  ambientShortcutSet: (shortcut: string, what: "window" | "talk") => call<ShortcutView>("ambient_shortcut_set", { shortcut, what }),
   /** Menu-bar running and Open at login (background reminders). */
   backgroundSettings: () => call<BackgroundSettings>("background_settings"),
   backgroundSet: (p: { keepRunning?: boolean; openAtLogin?: boolean }) => call<BackgroundSettings>("background_set", p),
@@ -1059,6 +1067,11 @@ export const ipc = {
   releaseAudit: () => call<ReleaseAudit>("release_audit"),
   /** M34: On-device proactive advice notes gated by BackgroundReasoning. */
   proactiveList: () => call<ProactiveState>("proactive_list"),
+  /** M119: ideas Nexo finds by looking around. */
+  ideasState: () => call<{ on: boolean; looking: boolean }>("ideas_state"),
+  ideasSet: (on: boolean) => call<{ on: boolean; looking: boolean }>("ideas_set", { on }),
+  ideasLook: () => call<number>("ideas_look"),
+  ideasTake: (id: string) => call<string>("ideas_take", { id }),
   proactiveCheck: () => call<ProactiveCheckResult>("proactive_check"),
   proactiveDismiss: (id: string) => call<ProactiveState>("proactive_dismiss", { id }),
   proactiveMarkSeen: (id: string) => call<ProactiveState>("proactive_mark_seen", { id }),
@@ -1204,10 +1217,11 @@ export const ipc = {
   listenStop: () => call<void>("listen_stop"),
   listenCancel: () => call<void>("listen_cancel"),
   /** Streams one reply from Nexo; resolves with the full text. */
-  agentReply: (agent: "Nexo", history: ChatTurn[], onEvent: (e: ReplyEvent) => void) => {
+  /** `working`: a step in an app while you watch, so the brain thinks briefly. */
+  agentReply: (agent: "Nexo", history: ChatTurn[], onEvent: (e: ReplyEvent) => void, working = false) => {
     const channel = new Channel<ReplyEvent>();
     channel.onmessage = onEvent;
-    return call<string>("agent_reply", { agent, history, onEvent: channel });
+    return call<string>("agent_reply", { agent, history, working, onEvent: channel });
   },
   /** M88: email account for sending (password goes to the OS secret store). */
   mailAccountGet: () => call<MailAccountView>("mail_account_get"),

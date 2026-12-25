@@ -12,9 +12,10 @@ import {
 } from "./agent";
 import { inDesktop, ipc, type HandsEvent } from "./ipc";
 import { isStop } from "./voiceConversation";
+import { firstLook, wantsHands } from "./workContext";
 
 type Context = Turn["context"];
-type Sender = (text: string, context?: Context, opts?: { internal?: boolean }) => Promise<void>;
+type Sender = (text: string, context?: Context, opts?: { internal?: boolean; working?: boolean }) => Promise<void>;
 
 /**
  * Drives Nexo's multi-step agent loop on top of `useConversation().send`:
@@ -39,6 +40,7 @@ export function useAgentChain(send: Sender) {
   const said = useRef<string[]>([]);
   /** The step that was ready when you took the mouse. */
   const later = useRef<(() => void) | null>(null);
+  const rounds = useRef(0);
 
   const setPaused = useCallback((on: boolean) => {
     pausedRef.current = on;
@@ -79,13 +81,23 @@ export function useAgentChain(send: Sender) {
       setPaused(false);
       setStep(0);
       setNote(null);
-      setOperating(watching);
-      if (!watching) return send(text, context);
+      if (!watching) { setOperating(false); return send(text, context); }
       // Watch mode: the operating guide travels with the request (shown as a pill).
-      const guided: Context = context
-        ? { ...context, label: `${context.label} · Watch mode`, text: `${OPERATE_GUIDE}\n\n${context.text}` }
-        : { label: "Watch mode", text: OPERATE_GUIDE };
-      return send(text, guided);
+      const started = chain.current;
+      const round = ++rounds.current;
+      const go = (seen?: Context) => {
+        // Stopped or asked something else while looking.
+        if (rounds.current !== round || !started.active) return Promise.resolve();
+        const guided: Context = seen
+          ? { ...seen, label: `${seen.label} · Watch mode`, text: `${OPERATE_GUIDE}\n\n${seen.text}` }
+          : { label: "Watch mode", text: OPERATE_GUIDE };
+        // Together with the question, or the last answer would count as the end of the work.
+        setOperating(true);
+        return send(text, guided, { working: true });
+      };
+      // The first look goes along with a task, instead of costing a whole question of its own.
+      if (context || !inDesktop() || !wantsHands(text)) return go(context);
+      return firstLook().then(go);
     },
     [send, setOperating, setPaused],
   );
@@ -103,7 +115,7 @@ export function useAgentChain(send: Sender) {
         // Stopped, or a new request started, while we were waiting: do nothing.
         if (chain.current.used !== verdict.step) return;
         const words = steerLine(said.current.splice(0));
-        void send([message(verdict.step, chain.current.max), words].filter(Boolean).join(" "), context, { internal: true });
+        void send([message(verdict.step, chain.current.max), words].filter(Boolean).join(" "), context, { internal: true, working: operatingRef.current });
       };
       if (pausedRef.current) later.current = go;
       else go();

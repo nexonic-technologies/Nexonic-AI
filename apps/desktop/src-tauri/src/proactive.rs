@@ -45,6 +45,9 @@ pub struct ProactiveAdvice {
     pub body: String,
     pub created_at: u64,
     pub seen: bool,
+    /// What to do when the user says yes (ideas.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -245,6 +248,7 @@ pub fn parse_advice(answer: &str, now_secs: u64) -> Option<ProactiveAdvice> {
             body,
             created_at: now_secs,
             seen: false,
+            task: None,
         });
     }
     None
@@ -644,6 +648,7 @@ ADVICE | Nexo | care | Take a short breather | You cleared two heavy tasks alrea
             body: "Start with your open PR review while morning quiet holds.".into(),
             created_at: 10,
             seen: false,
+            task: None,
         }];
         let dup_dismissed = parse_advice(
             "ADVICE | Nexo | routine | Morning review! | Time to check open routines.",

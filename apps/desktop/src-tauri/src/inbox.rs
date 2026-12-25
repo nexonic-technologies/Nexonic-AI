@@ -163,6 +163,24 @@ impl<S: Read + Write> Imap<S> {
             Search::New => self.cmd("UID SEARCH UNSEEN")?,
             Search::Since(day) => self.cmd(&format!("UID SEARCH SINCE {day}"))?,
             Search::All => self.cmd("UID SEARCH ALL")?,
+            Search::After(uid, which) => {
+                let (field, w) = match which.get(..5) {
+                    Some(f) if f.eq_ignore_ascii_case("from ") => ("FROM", which[5..].trim()),
+                    _ => ("TEXT", which.trim()),
+                };
+                let range = format!("UID SEARCH UID {}:*", uid.saturating_add(1));
+                if w.is_empty() {
+                    self.cmd(&range)?
+                } else if w.is_ascii() {
+                    self.cmd(&format!("{range} {field} {}", quoted(w)))?
+                } else {
+                    let head = format!(
+                        "UID SEARCH CHARSET UTF-8 UID {}:* {field} ",
+                        uid.saturating_add(1)
+                    );
+                    self.run(&[Part::Text(&head), Part::Block(w.as_bytes())])?
+                }
+            }
             Search::Words(w) if w.is_ascii() => {
                 self.cmd(&format!("UID SEARCH TEXT {}", quoted(w)))?
             }
@@ -177,6 +195,10 @@ impl<S: Read + Write> Imap<S> {
             .flat_map(str::split_whitespace)
             .filter_map(|n| n.parse().ok())
             .collect();
+        if let Search::After(uid, _) = what {
+            // "9:*" always names the last message too, also when it is older.
+            ids.retain(|id| id > uid);
+        }
         ids.sort_unstable_by(|a, b| b.cmp(a));
         ids.dedup();
         Ok(ids)
@@ -217,6 +239,8 @@ enum Search {
     /// "25-Dec-2026"
     Since(String),
     Words(String),
+    /// Newer than this number; from someone ("from ali"), or with these words.
+    After(u32, String),
 }
 
 /// "NO [AUTHENTICATIONFAILED] Invalid credentials" → "Invalid credentials".
@@ -410,6 +434,42 @@ pub fn look(state: &AppState, what: &str) -> Result<(String, String), String> {
     answer(&mut m, count, what)
 }
 
+/// Emails that came after number `last` (from someone, or with some words; "any" for all): the
+/// newest number now, and one line each. Without `last` it only finds out where to start. Blocking.
+pub fn newer(
+    state: &AppState,
+    last: Option<u32>,
+    which: &str,
+) -> Result<(u32, Vec<String>), String> {
+    let a = crate::mail::reading_account(state).ok_or("Reading email is off.")?;
+    let (mut m, _) = open(&a)?;
+    since(&mut m, last, which)
+}
+
+fn since<S: Read + Write>(
+    m: &mut Imap<S>,
+    last: Option<u32>,
+    which: &str,
+) -> Result<(u32, Vec<String>), String> {
+    let all = m.search(&Search::All)?;
+    let newest = all.first().copied().unwrap_or(0);
+    // The first time, or the mailbox was numbered anew.
+    let Some(last) = last.filter(|l| *l <= newest) else {
+        return Ok((newest, Vec::new()));
+    };
+    if last == newest {
+        return Ok((newest, Vec::new()));
+    }
+    let words = if which.eq_ignore_ascii_case("any") {
+        ""
+    } else {
+        which
+    };
+    let ids = m.search(&Search::After(last, words.to_string()))?;
+    let heads = m.heads(&ids[..ids.len().min(MAX_LIST)])?;
+    Ok((newest, heads.iter().map(Head::line).collect()))
+}
+
 fn answer<S: Read + Write>(
     m: &mut Imap<S>,
     count: u32,
@@ -530,6 +590,29 @@ mod tests {
         assert!(text.contains("Attached: plan.pdf"), "{text}");
         assert!(text.contains("Hello") && text.contains("See you") && !text.contains("bad()"));
         assert!(answer(&mut server(""), 1, "read latest").is_err());
+    }
+
+    #[test]
+    fn tells_which_emails_came_since_the_last_look() {
+        let mut m = server("* SEARCH 4 9\r\nnx1 OK\r\n");
+        assert_eq!(since(&mut m, None, "any").unwrap(), (9, vec![]));
+        let mut m = server("* SEARCH 4 9\r\nnx1 OK\r\n");
+        assert_eq!(since(&mut m, Some(9), "any").unwrap(), (9, vec![]));
+        let head = "From: Ali <ali@example.com>\r\nSubject: Rent\r\nDate: Fri, 25 Dec 2026 09:30:00 +0500\r\n\r\n";
+        let mut m = server(&format!(
+            "* SEARCH 4 9 12\r\nnx1 OK\r\n* SEARCH 12\r\nnx2 OK\r\n* 3 FETCH (UID 12 FLAGS () BODY[HEADER.FIELDS (FROM SUBJECT DATE)] {{{}}}\r\n{head})\r\nnx3 OK\r\n",
+            head.len()
+        ));
+        let (newest, mails) = since(&mut m, Some(9), "from ali@example.com").unwrap();
+        assert_eq!((newest, mails.len()), (12, 1));
+        assert!(mails[0].starts_with("[12] new ·") && mails[0].contains("Rent"));
+        assert!(heard(&m).contains("UID SEARCH UID 10:* FROM \"ali@example.com\"\r\n"));
+        // Nothing from Ali: the last message, which the server names anyway, is not new.
+        let mut m = server("* SEARCH 4 12\r\nnx1 OK\r\n* SEARCH 9\r\nnx2 OK\r\n");
+        assert_eq!(since(&mut m, Some(9), "from sara").unwrap(), (12, vec![]));
+        // The mailbox was numbered anew: start again instead of telling old news.
+        let mut m = server("* SEARCH 1 2\r\nnx1 OK\r\n");
+        assert_eq!(since(&mut m, Some(9), "any").unwrap(), (2, vec![]));
     }
 
     #[test]

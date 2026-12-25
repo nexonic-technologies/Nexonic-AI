@@ -81,7 +81,7 @@ pub fn normalize_target_kind(raw: &str) -> Result<&'static str, String> {
         | "browse_web" | "calendar" | "see_screen" | "screen_ui" | "camera_detect"
         | "send_email" | "system_setting" | "file_op" | "clipboard" | "action" | "background"
         | "search_files" | "research" | "browser" | "document" | "sheet" | "mcp" | "undo"
-        | "show" | "email" | "page" | "goal" | "remind" | "schedule" | "reminders" => {
+        | "show" | "email" | "page" | "goal" | "remind" | "schedule" | "reminders" | "watch" => {
             Ok(match raw.trim().to_ascii_lowercase().as_str() {
                 "read_file" => "read_file",
                 "list_folder" => "list_folder",
@@ -113,6 +113,7 @@ pub fn normalize_target_kind(raw: &str) -> Result<&'static str, String> {
                 "remind" => "remind",
                 "schedule" => "schedule",
                 "reminders" => "reminders",
+                "watch" => "watch",
                 _ => "background",
             })
         }
@@ -195,7 +196,7 @@ fn classify_action(kind: &str, target: &str) -> ActionCategory {
         }
         // A reminder is only a note to yourself; planning a task or removing one is a change.
         "remind" => return ActionCategory::ReadOnly,
-        "schedule" => return ActionCategory::Mutating,
+        "schedule" | "watch" => return ActionCategory::Mutating,
         "reminders" => {
             return if matches!(lower_t.as_str(), "" | "list") {
                 ActionCategory::ReadOnly

@@ -30,5 +30,6 @@ export const TOOL_LABEL: Record<ToolKind, string> = {
   goal: "Start a goal",
   remind: "Set a reminder",
   schedule: "Plan a task",
+  watch: "Watch",
   reminders: "Reminders",
 };

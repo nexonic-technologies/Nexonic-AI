@@ -1,9 +1,10 @@
-//! Event-Driven Triggers, Persistent Background Watcher & Live Activity Timeline (M70).
+//! Watchers and the activity timeline (M70, M119).
 //!
-//! All watcher inspections (`folder_watch`, `web_diff`, `countdown`) execute in
-//! strictly read-only mode, enforce home-folder / SSRF boundaries via shared helpers,
-//! evaluate M68 Custom Rules (`ExecutionMode::BackgroundReadOnly`), obey Emergency Stop,
-//! and persist an inspectable Activity View timeline inside encrypted SQLite (`AppState`).
+//! A watcher looks at one thing: a folder, a web page, new email, the calendar or the clock. When
+//! something happened it says what, and, if the user wrote what to do then, Nexo does it: the event
+//! goes to the goal that belongs to the watcher (goals.rs), with the same limits as every goal.
+//! Looking changes nothing, stays inside the home folder and on public addresses, and follows the
+//! user's rules and the emergency stop.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -27,6 +28,22 @@ const MAX_TRIGGERS: usize = 24;
 const MAX_TIMELINE: usize = 64;
 const WATCHER_INTERVAL_SECS: u64 = 60;
 const MAX_FOLDER_ITEMS: usize = 5_000;
+/// Pages and mail servers belong to others: look less often than at a folder.
+const WEB_EVERY_SECS: u64 = 15 * 60;
+const MAIL_EVERY_SECS: u64 = 3 * 60;
+const CALENDAR_EVERY_SECS: u64 = 2 * 60;
+/// Most of a folder list and of a page that is kept to tell what changed.
+const MAX_LIST: usize = 100_000;
+const MAX_PAGE: usize = 30_000;
+/// Downloads that are not finished, and files an open document leaves next to it.
+const UNFINISHED: &[&str] = &[
+    ".crdownload",
+    ".part",
+    ".partial",
+    ".download",
+    ".tmp",
+    ".opdownload",
+];
 /// Files the system writes on its own: not a change the user cares about.
 const SYSTEM_FILES: &[&str] = &[".DS_Store", ".localized", "desktop.ini", "Thumbs.db"];
 
@@ -38,7 +55,7 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 pub struct EventTrigger {
     pub id: String,
     pub title: String,
-    /// `"folder_watch"` | `"web_diff"` | `"countdown"`
+    /// `"folder_watch"` | `"web_diff"` | `"new_mail"` | `"before_meeting"` | `"countdown"`
     pub kind: String,
     pub target: String,
     #[serde(default)]
@@ -55,6 +72,9 @@ pub struct EventTrigger {
     pub last_triggered: Option<u64>,
     #[serde(default)]
     pub fire_count: u32,
+    /// Why the last look did not work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -107,13 +127,38 @@ pub fn normalize_trigger_kind(raw: &str) -> Result<&'static str, String> {
         "folder_watch" | "folder" => Ok("folder_watch"),
         "web_diff" | "web" | "url" => Ok("web_diff"),
         "countdown" | "timer" => Ok("countdown"),
-        _ => Err("Unsupported trigger kind (choose folder_watch, web_diff, or countdown).".into()),
+        "new_mail" | "email" | "mail" | "inbox" => Ok("new_mail"),
+        "before_meeting" | "meeting" | "meetings" | "calendar" => Ok("before_meeting"),
+        _ => {
+            Err("Nexo can watch: a folder, a web page, email, meetings, or a date and time.".into())
+        }
     }
 }
 
-/// Validates and normalizes the target for `folder_watch`, `web_diff`, or `countdown`.
+/// Checks what a watcher should look at.
 pub fn validate_trigger_target(kind: &str, raw: &str) -> Result<String, String> {
     let clean = raw.trim();
+    match kind {
+        // Every email, or only those from someone or with some words.
+        "new_mail" => {
+            let words: String = clean
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(120)
+                .collect();
+            return Ok(match words.to_ascii_lowercase().as_str() {
+                "" | "any" | "all" | "every" | "inbox" => "any".into(),
+                _ => words,
+            });
+        }
+        // How many minutes before.
+        "before_meeting" => {
+            let digits: String = clean.chars().filter(char::is_ascii_digit).take(4).collect();
+            let minutes = digits.parse::<u32>().unwrap_or(15);
+            return Ok(minutes.clamp(2, 120).to_string());
+        }
+        _ => {}
+    }
     if clean.is_empty() {
         return Err("Trigger target cannot be empty.".into());
     }
@@ -144,34 +189,259 @@ pub fn validate_trigger_target(kind: &str, raw: &str) -> Result<String, String> 
     }
 }
 
-/// Computes a deterministic read-only SHA-256 fingerprint over a folder's entries.
-pub fn fingerprint_folder(path: &Path) -> Result<(String, String), String> {
+/// What is in a folder, one line per item: `name\tsize\tchanged`. `None` while something in it is
+/// still being written.
+fn folder_rows(path: &Path, now: u64) -> Result<Option<Vec<String>>, String> {
     let rd =
         std::fs::read_dir(path).map_err(|e| format!("Could not watch {}: {e}", path.display()))?;
     let mut rows = Vec::new();
     for entry in rd.flatten().take(MAX_FOLDER_ITEMS) {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if SYSTEM_FILES.contains(&name.as_str()) {
+        let lower = name.to_ascii_lowercase();
+        if SYSTEM_FILES.contains(&name.as_str())
+            || name.starts_with("~$")
+            || UNFINISHED.iter().any(|e| lower.ends_with(e))
+        {
             continue;
         }
-        let meta = match entry.metadata() {
-            Ok(m) => m,
-            Err(_) => continue,
+        let Ok(meta) = entry.metadata() else {
+            continue;
         };
-        let kind = if meta.is_dir() { "d" } else { "f" };
-        let mtime = meta
+        let changed = meta
             .modified()
             .ok()
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        rows.push(format!("{kind}:{name}:{}:{mtime}", meta.len()));
+            .map_or(0, |d| d.as_secs());
+        if meta.is_file() && changed <= now && now - changed < 5 {
+            return Ok(None);
+        }
+        let size = if meta.is_dir() { 0 } else { meta.len() };
+        rows.push(format!("{name}\t{size}\t{changed}"));
     }
     rows.sort();
-    let count = rows.len();
-    let joined = rows.join("\n");
-    let digest = sha256_hex(joined.as_bytes());
-    Ok((digest, format!("{count} item(s) in {}", path.display())))
+    Ok(Some(rows))
+}
+
+/// "New: a.pdf, b.pdf. Changed: c.txt. Gone: d.txt." `None` when nothing happened.
+fn folder_news(before: &str, rows: &[String]) -> Option<String> {
+    let name = |row: &str| row.split('\t').next().unwrap_or("").to_string();
+    let old: std::collections::HashMap<String, &str> =
+        before.lines().map(|r| (name(r), r)).collect();
+    let (mut new, mut changed) = (Vec::new(), Vec::new());
+    let mut still = std::collections::HashSet::new();
+    for r in rows {
+        let n = name(r);
+        match old.get(&n) {
+            None => new.push(n.clone()),
+            Some(o) if *o != r => changed.push(n.clone()),
+            _ => {}
+        }
+        still.insert(n);
+    }
+    let mut gone: Vec<String> = old
+        .keys()
+        .filter(|n| !still.contains(*n))
+        .cloned()
+        .collect();
+    gone.sort();
+    let list = |what: &str, names: &[String]| {
+        if names.is_empty() {
+            return None;
+        }
+        let more = names.len().saturating_sub(10);
+        let shown = names
+            .iter()
+            .take(10)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ");
+        Some(if more > 0 {
+            format!("{what}: {shown} and {more} more.")
+        } else {
+            format!("{what}: {shown}.")
+        })
+    };
+    let parts: Vec<String> = [
+        list("New", &new),
+        list("Changed", &changed),
+        list("Gone", &gone),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
+/// The lines that are new on a page (or, when there are none, those that went away).
+fn page_news(before: &str, after: &str) -> Option<String> {
+    let lines = |t: &str| -> Vec<String> {
+        t.lines()
+            .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|l| !l.is_empty())
+            .collect()
+    };
+    let (old, new) = (lines(before), lines(after));
+    let missing = |a: &[String], b: &[String]| -> Vec<String> {
+        let b: std::collections::HashSet<&String> = b.iter().collect();
+        let mut seen = std::collections::HashSet::new();
+        a.iter()
+            .filter(|l| !b.contains(*l) && seen.insert((*l).clone()))
+            .take(12)
+            .map(|l| l.chars().take(200).collect())
+            .collect()
+    };
+    let added = missing(&new, &old);
+    if !added.is_empty() {
+        return Some(format!("New on the page:\n{}", added.join("\n")));
+    }
+    let gone = missing(&old, &new);
+    (!gone.is_empty()).then(|| format!("No longer on the page:\n{}", gone.join("\n")))
+}
+
+fn seen_key(id: &str) -> String {
+    format!("triggers.seen.{id}")
+}
+
+/// What a watcher saw this time.
+struct Look {
+    /// To recognise next time what was there.
+    mark: String,
+    /// The text behind `mark`, to tell what changed.
+    seen: Option<String>,
+    /// What happened, in words.
+    news: Option<String>,
+    note: String,
+    /// It was for one time only.
+    over: bool,
+}
+
+/// How long a watcher rests between two looks.
+fn rest(kind: &str) -> u64 {
+    match kind {
+        "web_diff" => WEB_EVERY_SECS,
+        "new_mail" => MAIL_EVERY_SECS,
+        "before_meeting" => CALENDAR_EVERY_SECS,
+        _ => 0,
+    }
+}
+
+/// Looks once. `Ok(None)`: not now, ask again later. Blocking.
+fn look(state: &AppState, tr: &EventTrigger, now: u64) -> Result<Option<Look>, String> {
+    let quiet = |mark: String, note: String| Look {
+        mark,
+        seen: None,
+        news: None,
+        note,
+        over: false,
+    };
+    let before = || {
+        state
+            .memory
+            .lock()
+            .ok()
+            .and_then(|m| m.get_value(&seen_key(&tr.id)).ok().flatten())
+    };
+    match tr.kind.as_str() {
+        "folder_watch" => {
+            let home = crate::computer::home_dir()?;
+            let dir = crate::computer::home_path(&tr.target, &home, Some(true))
+                .map_err(|_| "This folder is gone or outside your home folder.".to_string())?;
+            let Some(rows) = folder_rows(&dir, now)? else {
+                return Ok(None);
+            };
+            let text = rows.join("\n");
+            let mark = sha256_hex(text.as_bytes());
+            let note = format!("{} item(s) in {}", rows.len(), dir.display());
+            let mut out = quiet(mark, note);
+            let same = tr.last_fingerprint.as_deref() == Some(out.mark.as_str());
+            let known = before();
+            if !same && tr.last_fingerprint.is_some() {
+                out.news = match &known {
+                    Some(old) => {
+                        folder_news(old, &rows).map(|n| format!("{} · {n}", dir.display()))
+                    }
+                    // Watched since before the list was kept.
+                    None => None,
+                };
+            }
+            if !same || known.is_none() {
+                out.seen = (text.len() <= MAX_LIST).then_some(text);
+                if out.seen.is_none() && !same && tr.last_fingerprint.is_some() {
+                    out.news = Some(format!("Something changed in {}.", dir.display()));
+                }
+            }
+            Ok(Some(out))
+        }
+        "web_diff" => {
+            let page = crate::context::fetch_website_text_sync(&tr.target)?;
+            let text: String = page.text.chars().take(MAX_PAGE).collect();
+            let mut out = quiet(sha256_hex(text.as_bytes()), page.label.clone());
+            let same = tr.last_fingerprint.as_deref() == Some(out.mark.as_str());
+            let known = before();
+            if !same && tr.last_fingerprint.is_some() {
+                out.news = known
+                    .as_deref()
+                    .and_then(|old| page_news(old, &text))
+                    .map(|n| format!("{} ({})\n{n}", page.label, tr.target));
+            }
+            if !same || known.is_none() {
+                out.seen = Some(text);
+            }
+            Ok(Some(out))
+        }
+        "new_mail" => {
+            let last = tr.last_fingerprint.as_deref().and_then(|f| f.parse().ok());
+            let (newest, mails) = crate::inbox::newer(state, last, &tr.target)?;
+            let mut out = quiet(newest.to_string(), "Inbox checked".into());
+            if !mails.is_empty() {
+                out.news = Some(format!("New email:\n{}", mails.join("\n")));
+            }
+            Ok(Some(out))
+        }
+        "before_meeting" => {
+            let clock = crate::background::Now::local();
+            let minutes = tr.target.parse().unwrap_or(15);
+            let cal = crate::calendars::read(state, "today")?;
+            let mut told: Vec<String> = tr
+                .last_fingerprint
+                .as_deref()
+                .unwrap_or("")
+                .lines()
+                .filter(|l| l.starts_with(&clock.day))
+                .map(str::to_string)
+                .collect();
+            let mut news = Vec::new();
+            for (title, at, left) in crate::briefing::upcoming(&cal.content, &clock, minutes) {
+                let key = format!("{} {at} {title}", clock.day);
+                if !told.contains(&key) {
+                    told.push(key);
+                    news.push(format!("“{title}” starts at {at}, in {left} minutes."));
+                }
+            }
+            let mut out = quiet(told.join("\n"), "Calendar checked".into());
+            if !news.is_empty() {
+                out.news = Some(news.join("\n"));
+            }
+            Ok(Some(out))
+        }
+        "countdown" => {
+            let at: u64 = tr
+                .target
+                .parse()
+                .map_err(|_| "This time is not readable.")?;
+            if now < at {
+                return Ok(Some(quiet(
+                    "waiting".into(),
+                    format!("{} min remaining", (at - now).div_ceil(60)),
+                )));
+            }
+            let mut out = quiet("fired".into(), "The time has come.".into());
+            out.news = Some(out.note.clone());
+            out.over = true;
+            Ok(Some(out))
+        }
+        _ => Err("Unknown watcher.".into()),
+    }
 }
 
 pub fn load_triggers(mem: &PersistentMemory) -> Vec<EventTrigger> {
@@ -241,6 +511,8 @@ fn preflight_kind_for(kind: &str) -> &'static str {
     match kind {
         "folder_watch" => "list_folder",
         "web_diff" => "fetch_web",
+        "new_mail" => "email",
+        "before_meeting" => "calendar",
         _ => "read_file",
     }
 }
@@ -271,13 +543,18 @@ pub(crate) fn state_snapshot(state: &AppState) -> TriggersState {
 }
 
 struct FiredEvent {
+    id: String,
     title: String,
     detail: String,
+    /// What the user wants done when it happens.
+    order: String,
     status: String,
 }
 
 /// Evaluates triggers using read-only probes outside locks, then returns events to record.
-fn evaluate_once(state: &AppState) -> Vec<FiredEvent> {
+/// `all`: also those that still rest.
+fn evaluate_once(state: &AppState, all: bool) -> Vec<FiredEvent> {
+    let now = now_secs();
     let stopped = state
         .permissions
         .lock()
@@ -307,6 +584,12 @@ fn evaluate_once(state: &AppState) -> Vec<FiredEvent> {
             if !tr.enabled || tr.paused {
                 continue;
             }
+            let rested = tr
+                .last_checked
+                .map_or(true, |t| now.saturating_sub(t) >= rest(&tr.kind));
+            if !(all || rested) {
+                continue;
+            }
             let cap_ok = match tr.kind.as_str() {
                 "folder_watch" => {
                     perms.check(
@@ -323,6 +606,8 @@ fn evaluate_once(state: &AppState) -> Vec<FiredEvent> {
             };
             if !cap_ok {
                 blocked_events.push(FiredEvent {
+                    id: tr.id.clone(),
+                    order: String::new(),
                     title: format!("Trigger blocked: {}", tr.title),
                     detail: "Required Files & Folders or Website capability is turned off.".into(),
                     status: "blocked".to_string(),
@@ -340,6 +625,8 @@ fn evaluate_once(state: &AppState) -> Vec<FiredEvent> {
                 );
                 if verdict.verdict == "deny" {
                     blocked_events.push(FiredEvent {
+                        id: tr.id.clone(),
+                        order: String::new(),
                         title: format!("Trigger blocked: {}", tr.title),
                         detail: verdict.reason.clone(),
                         status: "blocked".to_string(),
@@ -351,166 +638,63 @@ fn evaluate_once(state: &AppState) -> Vec<FiredEvent> {
         }
     }
 
-    let now = now_secs();
-    struct AppliedEval {
-        id: String,
-        fp: Option<String>,
-        fired: bool,
-        disable: bool,
-        detail: String,
-        trace: Option<String>,
-    }
-    let mut updates: Vec<AppliedEval> = Vec::new();
-    let home = crate::computer::home_dir().ok();
-    for idx in allowed_indices {
-        let tr = &list[idx];
-        match tr.kind.as_str() {
-            "folder_watch" => {
-                let valid_path = home
-                    .as_deref()
-                    .and_then(|h| crate::computer::home_path(&tr.target, h, Some(true)).ok());
-                let res = match valid_path {
-                    Some(ref safe_dir) => fingerprint_folder(safe_dir),
-                    None => Err("Folder watch path is missing or outside home boundaries.".into()),
-                };
-                match res {
-                    Ok((dig, summary)) => {
-                        let changed = tr
-                            .last_fingerprint
-                            .as_deref()
-                            .is_some_and(|prev| prev != dig);
-                        let detail = if changed {
-                            format!("Folder changed · {summary}")
-                        } else {
-                            summary
-                        };
-                        let prev_short: String = tr
-                            .last_fingerprint
-                            .as_deref()
-                            .map(|s| s.chars().take(12).collect())
-                            .unwrap_or_else(|| "baseline".into());
-                        let trace = Some(format!(
-                            "Read-only SHA-256={} (prev={})",
-                            dig.chars().take(12).collect::<String>(),
-                            prev_short
-                        ));
-                        updates.push(AppliedEval {
-                            id: tr.id.clone(),
-                            fp: Some(dig),
-                            fired: changed,
-                            disable: false,
-                            detail,
-                            trace,
-                        });
-                    }
-                    Err(e) => {
-                        updates.push(AppliedEval {
-                            id: tr.id.clone(),
-                            fp: tr.last_fingerprint.clone(),
-                            fired: false,
-                            disable: false,
-                            detail: e.clone(),
-                            trace: Some(e),
-                        });
-                    }
-                }
-            }
-            "web_diff" => match crate::context::fetch_website_text_sync(&tr.target) {
-                Ok(page) => {
-                    let dig = sha256_hex(page.text.as_bytes());
-                    let changed = tr
-                        .last_fingerprint
-                        .as_deref()
-                        .is_some_and(|prev| prev != dig);
-                    let detail = if changed {
-                        format!("Web page updated: {}", page.label)
-                    } else {
-                        page.label
-                    };
-                    let trace = Some(format!(
-                        "SSRF-verified read-only fetch {} SHA-256={}",
-                        tr.target,
-                        dig.chars().take(12).collect::<String>()
-                    ));
-                    updates.push(AppliedEval {
-                        id: tr.id.clone(),
-                        fp: Some(dig),
-                        fired: changed,
-                        disable: false,
-                        detail,
-                        trace,
-                    });
-                }
-                Err(e) => {
-                    updates.push(AppliedEval {
-                        id: tr.id.clone(),
-                        fp: tr.last_fingerprint.clone(),
-                        fired: false,
-                        disable: false,
-                        detail: e.clone(),
-                        trace: Some(e),
-                    });
-                }
-            },
-            "countdown" => {
-                if let Ok(target_ts) = tr.target.parse::<u64>() {
-                    if now >= target_ts {
-                        let detail = if tr.action_prompt.is_empty() {
-                            format!("Countdown reached for {}", tr.title)
-                        } else {
-                            tr.action_prompt.clone()
-                        };
-                        updates.push(AppliedEval {
-                            id: tr.id.clone(),
-                            fp: Some("fired".into()),
-                            fired: true,
-                            disable: true,
-                            detail,
-                            trace: Some(format!("Target timestamp {target_ts} reached at {now}.")),
-                        });
-                    } else {
-                        let rem_mins = (target_ts - now).div_ceil(60);
-                        updates.push(AppliedEval {
-                            id: tr.id.clone(),
-                            fp: tr.last_fingerprint.clone(),
-                            fired: false,
-                            disable: false,
-                            detail: format!("{rem_mins} min remaining"),
-                            trace: None,
-                        });
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
+    let looks: Vec<(String, Result<Option<Look>, String>)> = allowed_indices
+        .into_iter()
+        .map(|i| (list[i].id.clone(), look(state, &list[i], now)))
+        .collect();
 
     let mut fired_events = blocked_events;
     if let Ok(mut mem) = state.memory.lock() {
         let mut latest = load_triggers(&mem);
-        for u in updates {
-            let Some(tr) = latest.iter_mut().find(|x| x.id == u.id) else {
+        for (id, saw) in looks {
+            // Deleted meanwhile.
+            let Some(tr) = latest.iter_mut().find(|x| x.id == id) else {
                 continue;
             };
-            tr.last_checked = Some(now);
-            tr.last_fingerprint = u.fp;
-            if u.fired {
-                tr.last_triggered = Some(now);
-                tr.fire_count = tr.fire_count.saturating_add(1);
-                if u.disable {
-                    tr.enabled = false;
+            let saw = match saw {
+                Ok(Some(l)) => l,
+                Ok(None) => continue,
+                Err(e) => {
+                    tr.last_checked = Some(now);
+                    // Said once, not at every look.
+                    if tr.problem.as_deref() != Some(e.as_str()) {
+                        tr.problem = Some(e.clone());
+                        let title = format!("{} cannot look", tr.title);
+                        record_timeline_in_mem(&mut mem, "trigger", &title, &e, "blocked", None);
+                    }
+                    continue;
                 }
-                let ev_title = format!("{} triggered", tr.title);
-                let kind = tr.kind.clone();
-                let title = tr.title.clone();
-                record_timeline_in_mem(&mut mem, "trigger", &ev_title, &u.detail, "done", u.trace);
-                crate::spaces::add_stream_observation_in_mem(&mut mem, &title, &u.detail, &kind);
-                fired_events.push(FiredEvent {
-                    title,
-                    detail: u.detail,
-                    status: "done".into(),
-                });
+            };
+            tr.problem = None;
+            tr.last_checked = Some(now);
+            tr.last_fingerprint = Some(saw.mark);
+            if let Some(text) = saw.seen {
+                let _ = mem.put(&seen_key(&id), &text);
             }
+            let Some(news) = saw.news else {
+                continue;
+            };
+            tr.last_triggered = Some(now);
+            tr.fire_count = tr.fire_count.saturating_add(1);
+            tr.enabled &= !saw.over;
+            let (title, kind, order) =
+                (tr.title.clone(), tr.kind.clone(), tr.action_prompt.clone());
+            record_timeline_in_mem(
+                &mut mem,
+                "trigger",
+                &format!("{title}: something happened"),
+                &news,
+                "done",
+                None,
+            );
+            crate::spaces::add_stream_observation_in_mem(&mut mem, &title, &news, &kind);
+            fired_events.push(FiredEvent {
+                id,
+                title,
+                detail: news,
+                order,
+                status: "done".into(),
+            });
         }
         let _ = save_triggers(&mut mem, &latest);
     }
@@ -551,13 +735,26 @@ impl Drop for Checking {
 
 fn check_and_tell(app: &AppHandle) {
     let state = app.state::<AppState>();
-    let fired = evaluate_once(&state);
-    if fired.is_empty() {
-        return;
+    let fired = evaluate_once(&state, false);
+    if !fired.is_empty() {
+        act(app, &fired);
     }
+}
 
-    for ev in &fired {
-        if ev.status == "done" {
+/// Starts the work the user asked for, or just tells them.
+fn act(app: &AppHandle, fired: &[FiredEvent]) {
+    let state = app.state::<AppState>();
+    for ev in fired {
+        if ev.status != "done" {
+            continue;
+        }
+        // With Background reasoning on, the result is the news; otherwise at least the event is.
+        if !ev.order.is_empty()
+            && crate::goals::event(app, &ev.id, &ev.title, &ev.order, &ev.detail)
+        {
+            continue;
+        }
+        {
             let _ = app
                 .notification()
                 .builder()
@@ -579,6 +776,116 @@ pub fn triggers_state(state: State<'_, AppState>) -> TriggersState {
     state_snapshot(&state)
 }
 
+/// Starts watching something. The first look, which only remembers how things are, follows within a
+/// minute.
+pub fn add(
+    app: &AppHandle,
+    title: &str,
+    kind: &str,
+    target: &str,
+    order: &str,
+) -> Result<EventTrigger, String> {
+    let state = app.state::<AppState>();
+    let stopped = state.permissions.lock().map_or(true, |p| p.is_stopped());
+    if stopped {
+        return Err("Emergency Stop is active. Resume permissions before adding triggers.".into());
+    }
+    let kind = normalize_trigger_kind(kind)?;
+    let target = validate_trigger_target(kind, target)?;
+    if kind == "new_mail" && crate::mail::reading_account(&state).is_none() {
+        return Err(
+            "Add your account in Settings › Email and turn on “Let Nexo read my inbox” first."
+                .into(),
+        );
+    }
+    let title: String = title
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(72)
+        .collect();
+    if title.is_empty() {
+        return Err("Trigger title cannot be empty.".into());
+    }
+    let tr = EventTrigger {
+        id: make_id("tr"),
+        title: title.clone(),
+        kind: kind.to_string(),
+        target: target.clone(),
+        action_prompt: order.trim().chars().take(1_000).collect(),
+        enabled: true,
+        paused: false,
+        last_fingerprint: None,
+        last_checked: None,
+        last_triggered: None,
+        fire_count: 0,
+        problem: None,
+    };
+    {
+        let mut mem = state.memory.lock().map_err(|e| e.to_string())?;
+        let mut list = load_triggers(&mem);
+        if list.len() >= MAX_TRIGGERS {
+            return Err(format!("Maximum {MAX_TRIGGERS} triggers allowed."));
+        }
+        list.push(tr.clone());
+        save_triggers(&mut mem, &list)?;
+        record_timeline_in_mem(
+            &mut mem,
+            "trigger",
+            &format!("Watching: {title}"),
+            &target,
+            "waiting",
+            None,
+        );
+    }
+    let _ = app.emit("triggers-changed", state_snapshot(&state));
+    Ok(tr)
+}
+
+/// `TOOL: watch <email|folder|page|meeting> | <which> | <what to do then>` after the user's OK.
+pub fn add_from_tool(app: &AppHandle, target: &str) -> Result<String, String> {
+    let mut parts = target.splitn(3, '|').map(str::trim);
+    let what = parts.next().unwrap_or("");
+    let which = parts.next().unwrap_or("");
+    let order = parts.next().unwrap_or("");
+    let kind = normalize_trigger_kind(what)?;
+    let title = match kind {
+        "new_mail" if which.is_empty() || which.eq_ignore_ascii_case("any") => "New email".into(),
+        "new_mail" => format!("Email {which}"),
+        "folder_watch" => format!(
+            "Folder {}",
+            which
+                .rsplit(['/', '\\'])
+                .find(|p| !p.is_empty())
+                .unwrap_or(which)
+        ),
+        "web_diff" => format!(
+            "Page {}",
+            which
+                .split("://")
+                .nth(1)
+                .unwrap_or(which)
+                .split('/')
+                .next()
+                .unwrap_or(which)
+        ),
+        "before_meeting" => "Before meetings".into(),
+        _ => "Countdown".into(),
+    };
+    let tr = add(app, &title, kind, which, order)?;
+    let off = !order.is_empty() && !crate::goals::switched_on(&app.state::<AppState>());
+    Ok(format!(
+        "Watching from now on: {}. It is in the Activity Center, where you can pause or remove it.{}",
+        tr.title,
+        if off {
+            " Turn on Background reasoning in Privacy so I can do the task when it happens; until then I only tell you."
+        } else {
+            ""
+        }
+    ))
+}
+
 #[tauri::command]
 pub fn triggers_add(
     app: AppHandle,
@@ -588,68 +895,8 @@ pub fn triggers_add(
     target: String,
     action_prompt: String,
 ) -> Result<TriggersState, String> {
-    let stopped = state
-        .permissions
-        .lock()
-        .map(|p| p.is_stopped())
-        .unwrap_or(true);
-    if stopped {
-        return Err("Emergency Stop is active. Resume permissions before adding triggers.".into());
-    }
-    let norm_kind = normalize_trigger_kind(&kind)?;
-    let norm_target = validate_trigger_target(norm_kind, &target)?;
-    let clean_title: String = title
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(72)
-        .collect();
-    if clean_title.is_empty() {
-        return Err("Trigger title cannot be empty.".into());
-    }
-    let baseline = if norm_kind == "folder_watch" {
-        fingerprint_folder(Path::new(&norm_target))
-            .ok()
-            .map(|(d, _)| d)
-    } else {
-        None
-    };
-
-    {
-        let mut mem = state.memory.lock().map_err(|e| e.to_string())?;
-        let mut list = load_triggers(&mem);
-        if list.len() >= MAX_TRIGGERS {
-            return Err(format!("Maximum {MAX_TRIGGERS} triggers allowed."));
-        }
-        let tr = EventTrigger {
-            id: make_id("tr"),
-            title: clean_title.clone(),
-            kind: norm_kind.to_string(),
-            target: norm_target.clone(),
-            action_prompt: action_prompt.trim().chars().take(240).collect(),
-            enabled: true,
-            paused: false,
-            last_fingerprint: baseline,
-            last_checked: Some(now_secs()),
-            last_triggered: None,
-            fire_count: 0,
-        };
-        list.push(tr);
-        save_triggers(&mut mem, &list)?;
-        record_timeline_in_mem(
-            &mut mem,
-            "trigger",
-            &format!("Trigger added: {clean_title}"),
-            &format!("{norm_kind} watching {norm_target}"),
-            "waiting",
-            Some(format!("Read-only watcher initialized ({norm_kind}).")),
-        );
-    }
-
-    let snap = state_snapshot(&state);
-    let _ = app.emit("triggers-changed", &snap);
-    Ok(snap)
+    add(&app, &title, &kind, &target, &action_prompt)?;
+    Ok(state_snapshot(&state))
 }
 
 #[tauri::command]
@@ -752,7 +999,9 @@ pub fn triggers_delete(
             return Err("Trigger not found.".into());
         }
         save_triggers(&mut mem, &list)?;
+        let _ = mem.put(&seen_key(&id), "");
     }
+    crate::goals::forget_watcher(&app, &id);
     let snap = state_snapshot(&state);
     let _ = app.emit("triggers-changed", &snap);
     Ok(snap)
@@ -774,7 +1023,8 @@ pub async fn triggers_run_now(
     let handle = app.clone();
     let fired = tauri::async_runtime::spawn_blocking(move || {
         let st = handle.state::<AppState>();
-        let events = evaluate_once(&st);
+        let events = evaluate_once(&st, true);
+        act(&handle, &events);
         if let Ok(mut mem) = st.memory.lock() {
             record_timeline_in_mem(
                 &mut mem,
@@ -813,19 +1063,68 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_new_file_in_a_full_folder_is_noticed_and_system_files_are_not() {
+    fn a_folder_tells_which_files_are_new_and_skips_unfinished_ones() {
         let dir = std::env::temp_dir().join(format!("nx-watch-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         for i in 0..350 {
             std::fs::write(dir.join(format!("{i}.txt")), "x").unwrap();
         }
-        let before = fingerprint_folder(&dir).unwrap().0;
-        std::fs::write(dir.join(".DS_Store"), "system").unwrap();
-        assert_eq!(fingerprint_folder(&dir).unwrap().0, before);
+        let later = now_secs() + 60;
+        let before = folder_rows(&dir, later).unwrap().unwrap().join("\n");
+        for skipped in [".DS_Store", "film.mp4.crdownload", "~$letter.docx"] {
+            std::fs::write(dir.join(skipped), "x").unwrap();
+        }
+        assert_eq!(
+            folder_news(&before, &folder_rows(&dir, later).unwrap().unwrap()),
+            None
+        );
         std::fs::write(dir.join("invoice.pdf"), "new").unwrap();
-        assert_ne!(fingerprint_folder(&dir).unwrap().0, before);
+        std::fs::write(dir.join("7.txt"), "longer").unwrap();
+        std::fs::remove_file(dir.join("9.txt")).unwrap();
+        assert_eq!(
+            folder_rows(&dir, now_secs()).unwrap(),
+            None,
+            "still being written"
+        );
+        assert_eq!(
+            folder_news(&before, &folder_rows(&dir, later).unwrap().unwrap()).as_deref(),
+            Some("New: invoice.pdf. Changed: 7.txt. Gone: 9.txt.")
+        );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_page_tells_what_is_new_on_it() {
+        let old = "Flat A 50,000\nFlat B  60,000\nCall us";
+        assert_eq!(
+            page_news(old, "Flat B 60,000\n\nFlat A 50,000\nCall us"),
+            None
+        );
+        assert_eq!(
+            page_news(old, "Flat A 45,000\nFlat B 60,000\nCall us").as_deref(),
+            Some("New on the page:\nFlat A 45,000")
+        );
+        assert_eq!(
+            page_news(old, "Flat A 50,000\nCall us").as_deref(),
+            Some("No longer on the page:\nFlat B 60,000")
+        );
+    }
+
+    #[test]
+    fn email_and_meetings_take_loose_words() {
+        let ok = |k: &str, t: &str| validate_trigger_target(k, t).unwrap();
+        assert_eq!(ok("new_mail", ""), "any");
+        assert_eq!(ok("new_mail", " Any "), "any");
+        assert_eq!(
+            ok("new_mail", "from ali@example.com\r\n"),
+            "from ali@example.com"
+        );
+        assert_eq!(ok("before_meeting", "20 minutes"), "20");
+        assert_eq!(ok("before_meeting", ""), "15");
+        assert_eq!(normalize_trigger_kind("Email").unwrap(), "new_mail");
+        assert_eq!(normalize_trigger_kind("meeting").unwrap(), "before_meeting");
+        assert!(rest("web_diff") > rest("new_mail") && rest("folder_watch") == 0);
     }
 
     #[test]
@@ -847,23 +1146,6 @@ mod tests {
         assert!(validate_trigger_target("countdown", "1900000000").is_ok());
         assert!(validate_trigger_target("countdown", "2026-12-31T18:00:00").is_ok());
         assert!(validate_trigger_target("countdown", "not-a-date").is_err());
-    }
-
-    #[test]
-    fn folder_fingerprint_detects_new_or_changed_file_read_only() {
-        let dir = std::env::temp_dir().join(format!("nexonic-m70-watch-{}", now_secs()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("alpha.txt"), b"hello").unwrap();
-
-        let (fp1, summary1) = fingerprint_folder(&dir).unwrap();
-        assert!(summary1.contains("1 item(s)"));
-
-        std::fs::write(dir.join("beta.txt"), b"world").unwrap();
-        let (fp2, summary2) = fingerprint_folder(&dir).unwrap();
-        assert!(summary2.contains("2 item(s)"));
-        assert_ne!(fp1, fp2);
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

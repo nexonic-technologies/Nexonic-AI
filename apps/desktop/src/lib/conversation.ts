@@ -42,7 +42,8 @@ export type ToolKind =
   | "goal"
   | "remind"
   | "schedule"
-  | "reminders";
+  | "reminders"
+  | "watch";
 
 export interface TurnTool {
   kind: ToolKind;
@@ -162,6 +163,7 @@ const TOOL_LINES: [RegExp, ToolKind, string?][] = [
   [/^reminders(?:\s+(.+))?$/i, "reminders", "list"],
   [/^remind(?:er|\s+me)?\s+(.+)$/i, "remind"],
   [/^schedule\s+(.+)$/i, "schedule"],
+  [/^watch\s+(.+)$/i, "watch"],
   [/^calendar(?:\s+(today|upcoming))?$/i, "calendar", "upcoming"],
   [/^see\s+screen$/i, "see_screen", "active window"],
   [/^screen\s+ui$/i, "screen_ui", "accessibility tree"],
@@ -417,7 +419,7 @@ export function useConversation(
   const patch = (id: number, p: Partial<Turn>) =>
     commit(log.current.map((t) => (t.id === id ? { ...t, ...p } : t)));
 
-  const send = useCallback(async (text: string, context?: Turn["context"], opts?: { internal?: boolean }) => {
+  const send = useCallback(async (text: string, context?: Turn["context"], opts?: { internal?: boolean; working?: boolean }) => {
     const msg = text.trim();
     if (!msg || busy.current) return;
     busy.current = true;
@@ -451,7 +453,7 @@ export function useConversation(
               patch(id, { text: parsed.text, reasoning: parsed.reasoning, plan: parsed.plan });
               if (parsed.text) textSink.current?.(agent, id, parsed.text, false);
             }
-          });
+          }, opts?.working);
           if (full === null) {
             patch(id, { streaming: false, error: "Replies need the desktop app." });
           } else {
