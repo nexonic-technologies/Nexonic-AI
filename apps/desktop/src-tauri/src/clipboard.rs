@@ -100,7 +100,7 @@ pub fn parse(target: &str) -> Result<Option<String>, String> {
     match op.to_ascii_lowercase().as_str() {
         "read" | "get" | "paste" | "" => Ok(None),
         "write" | "set" | "copy" => match rest {
-            Some(t) if !t.is_empty() => Ok(Some(t.to_string())),
+            Some(t) if !t.is_empty() => Ok(Some(crate::tools::line_breaks(t))),
             _ => Err("Add the text to copy after `write |`.".into()),
         },
         _ => Err("Use `clipboard read` or `clipboard write | text`.".into()),

@@ -293,10 +293,18 @@ pub struct GenOptions {
     pub temperature: f32,
 }
 
+impl GenOptions {
+    /// Room for a long answer. Models that think first count their thoughts too, so a small
+    /// limit would leave nothing for the answer itself.
+    pub const LONG: u32 = 8_192;
+    /// The same for the small model on this device, which shares its memory with the prompt.
+    pub const LONG_ON_DEVICE: u32 = 2_048;
+}
+
 impl Default for GenOptions {
     fn default() -> Self {
         Self {
-            max_tokens: 700,
+            max_tokens: Self::LONG,
             temperature: 0.7,
         }
     }
@@ -329,9 +337,9 @@ impl std::fmt::Display for RouterError {
 
 impl std::error::Error for RouterError {}
 
-/// Shared stop flag for a running reply.
+/// Shared stop flag for a running reply, and whether the last one ended at the length limit.
 #[derive(Debug, Default)]
-pub struct StopFlag(AtomicBool);
+pub struct StopFlag(AtomicBool, AtomicBool);
 
 impl StopFlag {
     pub fn stop(&self) {
@@ -339,6 +347,14 @@ impl StopFlag {
     }
     pub fn reset(&self) {
         self.0.store(false, Ordering::SeqCst);
+        self.1.store(false, Ordering::SeqCst);
+    }
+    /// The reply stopped because there was no room left, not because it was finished.
+    pub fn mark_cut(&self) {
+        self.1.store(true, Ordering::SeqCst);
+    }
+    pub fn was_cut(&self) -> bool {
+        self.1.load(Ordering::SeqCst)
     }
     pub fn is_stopped(&self) -> bool {
         self.0.load(Ordering::SeqCst)

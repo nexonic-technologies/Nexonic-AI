@@ -50,7 +50,7 @@
       var here = r.bottom > 0 && r.top < innerHeight;
       var it = { el: el, kind: kind(el), label: label(el) };
       if (!it.label && it.kind !== "field" && it.kind !== "password") return;
-      if (it.kind === "field" || it.kind === "list") it.value = say(el.tagName === "SELECT" ? (el.selectedOptions[0] || {}).text : el.value).slice(0, 60);
+      if (it.kind === "field" || it.kind === "list") it.value = /^cc-/.test(el.autocomplete || "") ? "" : say(el.tagName === "SELECT" ? (el.selectedOptions[0] || {}).text : el.value).slice(0, 60);
       if (/^(checkbox|radio|switch)$/.test(it.kind)) it.value = el.checked || el.getAttribute("aria-checked") === "true" ? "on" : "off";
       if (it.kind === "list") it.options = Array.prototype.slice.call(el.options, 0, 25).map(function (o) { return say(o.text); });
       (here ? near : far).push(it);
@@ -63,7 +63,8 @@
       url: location.href, title: document.title, text: text.slice(cmd.from || 0, (cmd.from || 0) + 8000), length: text.length,
       scrolled: down > 4 ? Math.round(100 * Math.min(1, scrollY / down)) : 100,
       items: items.map(function (i) { return { kind: i.kind, label: i.label, value: i.value || "", options: i.options || [] }; }),
-      more: near.length + far.length - items.length
+      more: near.length + far.length - items.length,
+      said: (window.__nexoSaid || []).splice(0)
     };
   };
   var pick = function () {
@@ -101,6 +102,7 @@
     if (go && el.form && el.tagName !== "TEXTAREA") { if (el.form.requestSubmit) el.form.requestSubmit(); else el.form.submit(); }
   };
   try {
+    if (/^(click|type|back|signin)$/.test(cmd.do)) { window.__nexoActing = Date.now(); window.__nexoYes = !!cmd.yes; }
     switch (cmd.do) {
       case "state":
         return { ready: document.readyState === "complete", mark: location.href + "|" + (document.body ? document.body.innerText.length : 0) + "|" + document.getElementsByTagName("*").length };

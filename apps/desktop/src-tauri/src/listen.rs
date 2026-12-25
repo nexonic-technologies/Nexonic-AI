@@ -6,9 +6,9 @@
 //! granted in the app's own permissions, and stops on the emergency stop. Audio
 //! is never written to disk or sent anywhere; only the recognised text comes back.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin};
 use std::sync::{Arc, Mutex};
 
 use nexonic_permissions::{Actor, Capability, Decision};
@@ -58,6 +58,9 @@ pub struct ListenStatus {
     pub available: bool,
     /// Why listening is unavailable, in words for the user.
     pub reason: Option<String>,
+    /// What the user should know about how it listens.
+    #[serde(default)]
+    pub note: Option<String>,
     /// macOS permission for speech recognition: authorized, denied, notDetermined, …
     pub speech: String,
     /// macOS permission for the microphone.
@@ -67,7 +70,7 @@ pub struct ListenStatus {
     pub preferred: Vec<String>,
 }
 
-#[cfg(any(test, not(target_os = "linux")))]
+#[cfg(any(test, not(any(target_os = "linux", target_os = "windows"))))]
 #[derive(Deserialize)]
 struct HelperStatus {
     speech: String,
@@ -82,13 +85,14 @@ pub fn parse_event(line: &str) -> Option<ListenEvent> {
 }
 
 /// The status line of `nexonic-listen status`.
-#[cfg(any(test, not(target_os = "linux")))]
+#[cfg(any(test, not(any(target_os = "linux", target_os = "windows"))))]
 pub fn parse_status(output: &str) -> Option<ListenStatus> {
     let line = output.lines().find(|l| l.contains("\"status\""))?;
     let s: HelperStatus = serde_json::from_str(line).ok()?;
     Some(ListenStatus {
         available: true,
         reason: None,
+        note: None,
         speech: s.speech,
         microphone: s.microphone,
         locales: s.locales,
@@ -112,6 +116,7 @@ pub struct ListenState {
 }
 
 struct Session {
+    #[cfg_attr(target_os = "windows", allow(dead_code))]
     id: u64,
     child: Child,
     input: ChildStdin,
@@ -119,6 +124,8 @@ struct Session {
 
 impl ListenState {
     fn send(&self, command: &str) -> bool {
+        #[cfg(target_os = "windows")]
+        crate::listen_windows::stop();
         let Ok(mut guard) = self.session.lock() else {
             return false;
         };
@@ -130,6 +137,8 @@ impl ListenState {
 
     /// Ends listening at once (emergency stop, Microphone turned off, app closing).
     pub fn cancel(&self) {
+        #[cfg(target_os = "windows")]
+        crate::listen_windows::cancel();
         if let Ok(mut guard) = self.session.lock() {
             if let Some(mut s) = guard.take() {
                 let _ = writeln!(s.input, "cancel");
@@ -198,6 +207,7 @@ fn default_bridge_locales() -> Vec<ListenLocale> {
 
 #[cfg(target_os = "linux")]
 fn has_cmd(bin: &str) -> bool {
+    use std::process::{Command, Stdio};
     Command::new("which")
         .arg(bin)
         .stdout(Stdio::null())
@@ -212,21 +222,19 @@ pub async fn listen_status(app: AppHandle) -> ListenStatus {
         return ListenStatus {
             available: true,
             reason: None,
+            note: None,
             speech: "bridge".into(),
             microphone: "prompt".into(),
             locales: default_bridge_locales(),
             preferred: vec!["en-US".into(), "ur-PK".into()],
         };
     }
-    if cfg!(target_os = "windows") {
-        return ListenStatus {
-            available: true,
-            reason: None,
-            speech: "bridge".into(),
-            microphone: "prompt".into(),
-            locales: default_bridge_locales(),
-            preferred: vec!["en-US".into(), "ur-PK".into()],
-        };
+    #[cfg(target_os = "windows")]
+    {
+        let _ = app;
+        tauri::async_runtime::spawn_blocking(crate::listen_windows::status)
+            .await
+            .unwrap_or_else(|_| unavailable("Windows' speech recognition did not answer."))
     }
     #[cfg(target_os = "linux")]
     {
@@ -237,11 +245,9 @@ pub async fn listen_status(app: AppHandle) -> ListenStatus {
                 "Install PipeWire / PulseAudio / ALSA tools for Linux microphone capture.",
             );
         }
-        unavailable(
-            "Linux microphone capture is detected, but offline speech-to-text requires a local STT backend (currently macOS/Android/Windows Web Speech).",
-        )
+        unavailable("Talking is not part of Nexonic AI for Linux yet. Typing works everywhere.")
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         let Some(helper) = helper_path(&app) else {
             return unavailable(
@@ -249,7 +255,7 @@ pub async fn listen_status(app: AppHandle) -> ListenStatus {
             );
         };
         let out = tauri::async_runtime::spawn_blocking(move || {
-            Command::new(helper).arg("status").output()
+            std::process::Command::new(helper).arg("status").output()
         })
         .await;
         match out {
@@ -273,13 +279,34 @@ pub async fn listen_start(
     if !valid_locale(&locale) {
         return Err(format!("Unknown language: {locale}"));
     }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = &listen;
+        crate::wake::pause(&app);
+        crate::listen_windows::start(app, locale, on_event);
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    start_helper(app, &listen, &locale, on_event)
+}
+
+/// The bundled helper of macOS listens and writes down what it hears.
+#[cfg(not(target_os = "windows"))]
+fn start_helper(
+    app: AppHandle,
+    listen: &ListenState,
+    locale: &str,
+    on_event: Channel<ListenEvent>,
+) -> Result<(), String> {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
     let helper = helper_path(&app).ok_or("Listening is not included in this build.")?;
     listen.cancel();
     // M98: the wake word gives the microphone to this session and waits.
     crate::wake::pause(&app);
 
     let mut child = Command::new(helper)
-        .args(["listen", &locale])
+        .args(["listen", locale])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

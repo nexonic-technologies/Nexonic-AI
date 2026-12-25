@@ -26,8 +26,7 @@ const MAX_GOALS: usize = 20;
 const MAX_NOTES: usize = 40;
 const MAX_FAILURES: u32 = 5;
 const ROUNDS: usize = 4;
-/// Heads the notes in what Nexo is told.
-pub const NOTES: &str = "Your notes, oldest first:\n";
+const MAX_KNOWN: usize = 40;
 const DEFAULT_GAP: u64 = 3 * 3600;
 const MIN_GAP: u64 = 10 * 60;
 const MAX_GAP: u64 = 30 * 86_400;
@@ -81,6 +80,8 @@ pub struct Goal {
     pub plan: Vec<Step>,
     pub notes: Vec<Note>,
     pub asks: Vec<Ask>,
+    /// Addresses it opened before: it may look at them again on its own.
+    pub known: Vec<String>,
     pub result: String,
     /// Why it is paused or cannot run, in words.
     pub why: String,
@@ -137,21 +138,33 @@ fn when(text: &str, now: u64) -> Option<u64> {
         "w" | "week" | "weeks" => 7 * 86_400,
         _ => return None,
     };
-    Some(now + n.checked_mul(unit)?)
+    now.checked_add(n.checked_mul(unit)?)
 }
 
 fn read_report(reply: &str, now: u64) -> Report {
     let mut r = Report::default();
+    let reply = crate::agent::without_thoughts(reply);
     for line in reply.lines() {
-        let l = line.trim().trim_start_matches(['-', '*', ' ']);
+        let l = line.trim().trim_start_matches(['-', '*', '`', ' ']);
         let Some((head, rest)) = l.split_once(':') else {
             continue;
         };
-        let rest = rest.trim();
+        // "**NOTE:** text" is a note as well.
+        let rest = rest.trim().trim_start_matches("**").trim_start();
+        let head = head.trim().trim_end_matches('*').to_ascii_uppercase();
+        if head == "DONE" {
+            // The result may start on the next line and run over several.
+            let at = line.as_ptr() as usize - reply.as_ptr() as usize + line.find(':').unwrap_or(0);
+            let all = reply[at + 1..].trim().trim_start_matches("**").trim();
+            if !all.is_empty() {
+                r.done = Some(all.chars().take(3000).collect());
+            }
+            break;
+        }
         if rest.is_empty() {
             continue;
         }
-        match head.trim().to_ascii_uppercase().as_str() {
+        match head.as_str() {
             "PLAN" if r.plan.len() < 10 => {
                 let done = rest.starts_with("[x]") || rest.starts_with("[X]");
                 let text = rest
@@ -166,12 +179,6 @@ fn read_report(reply: &str, now: u64) -> Report {
             "NOTE" if r.notes.len() < 6 => r.notes.push(clip(rest, 500)),
             "ASK" if r.questions.len() < 3 => r.questions.push(clip(rest, 400)),
             "NEXT" => r.next = when(rest, now),
-            "DONE" => {
-                // The result may run over several lines: everything after the marker.
-                let at = reply.find(line).unwrap_or(0) + line.find(':').unwrap_or(0) + 1;
-                r.done = Some(reply[at..].trim().chars().take(3000).collect());
-                break;
-            }
             _ => {}
         }
     }
@@ -215,7 +222,7 @@ fn briefing(g: &Goal, now: u64) -> String {
         }
     }
     if !g.notes.is_empty() {
-        s.push_str(NOTES);
+        s.push_str("Your notes, oldest first:\n");
         for n in g.notes.iter().rev().take(15).rev() {
             s.push_str(&format!("- {}: {}\n", local(n.at), n.text));
         }
@@ -245,6 +252,31 @@ fn briefing(g: &Goal, now: u64) -> String {
          DONE: the result for the user, only when the goal is reached or cannot be reached",
     );
     s
+}
+
+/// What came from the user, and the addresses that were opened before. Nexo's own notes are not in
+/// it: an address it put together itself must not become a known one by being noted.
+fn given(g: &Goal) -> String {
+    let mut s = format!("{}\n{}\n", g.title, g.detail);
+    for a in g.asks.iter().filter(|a| a.state == "yes") {
+        s.push_str(if a.kind == "question" {
+            &a.answer
+        } else {
+            &a.target
+        });
+        s.push('\n');
+    }
+    s.push_str(&g.known.join("\n"));
+    s
+}
+
+fn remember_addresses(g: &mut Goal, opened: Vec<String>) {
+    for a in opened {
+        g.known.retain(|k| *k != a);
+        g.known.push(a);
+    }
+    let extra = g.known.len().saturating_sub(MAX_KNOWN);
+    g.known.drain(..extra);
 }
 
 /// Puts the outcome of a run into the goal; returns what the user should hear about.
@@ -422,11 +454,15 @@ pub fn tick(app: &AppHandle) {
     }
     let working = Working;
     let (now, day) = (now_secs(), crate::background::Now::local().day);
+    let mut rested: Vec<Goal> = Vec::new();
     let next = change(app, |goals| {
         let mut ready: Vec<&mut Goal> = Vec::new();
         for g in goals.iter_mut() {
+            let going = g.state != "paused";
             if due(g, now, &day) {
                 ready.push(g);
+            } else if going && g.state == "paused" {
+                rested.push(g.clone());
             }
         }
         let g = ready.into_iter().min_by_key(|g| g.next_at)?;
@@ -436,7 +472,15 @@ pub fn tick(app: &AppHandle) {
         g.next_at = now + DEFAULT_GAP;
         Some(g.clone())
     });
-    let Ok(Some(goal)) = next else { return };
+    for g in &rested {
+        tell(app, g, &g.why);
+    }
+    let Ok(Some(goal)) = next else {
+        if !rested.is_empty() {
+            changed(app);
+        }
+        return;
+    };
     *WORKING.lock().unwrap_or_else(|e| e.into_inner()) = Some(goal.id.clone());
     changed(app);
     let app = app.clone();
@@ -450,7 +494,16 @@ pub fn tick(app: &AppHandle) {
 fn run(app: &AppHandle, goal: Goal) {
     let mut asked = goal.clone();
     asked.runs = asked.runs.saturating_sub(1);
-    let out = crate::agent::work(app, &briefing(&asked, now_secs()), ROUNDS, &mut |_| {});
+    let task = briefing(&asked, now_secs());
+    let given = given(&goal);
+    let work = crate::agent::Work {
+        task: &task,
+        given: &given,
+        // The notes come from pages it read before.
+        led: !goal.notes.is_empty() || !goal.asks.is_empty(),
+        report: true,
+    };
+    let out = crate::agent::work(app, work, ROUNDS, &mut |_| {});
     let now = now_secs();
     let (steps, trouble) = match &out {
         Ok(o) => (o.steps.join(" · "), None),
@@ -465,6 +518,7 @@ fn run(app: &AppHandle, goal: Goal) {
             Ok(o) => {
                 g.failures = 0;
                 g.why = String::new();
+                remember_addresses(g, o.opened);
                 apply(g, &o.reply, o.proposals, now)
             }
             Err(e) => {
@@ -490,7 +544,7 @@ fn run(app: &AppHandle, goal: Goal) {
             } else {
                 &steps
             }),
-            if trouble.is_some() { "failed" } else { "done" },
+            if trouble.is_some() { "blocked" } else { "done" },
             None,
         );
     }
@@ -510,6 +564,7 @@ fn tell(app: &AppHandle, goal: &Goal, text: &str) {
         "goal-news",
         serde_json::json!({"id": goal.id, "title": goal.title, "text": text}),
     );
+    crate::telegram::goal_news(app, &goal.id, &goal.title, text);
     crate::cognition::pulse_later(
         app,
         "Planning",
@@ -807,6 +862,46 @@ mod tests {
         assert_eq!(g.asks.len(), 2);
         assert_eq!(g.asks[1].target, "Which area?");
         assert!(briefing(&g, NOW).contains("no, do not do this"));
+    }
+
+    #[test]
+    fn reports_are_read_however_they_are_dressed() {
+        let r = read_report(
+            "<think>DONE: not yet\nNOTE: a thought</think>\n- **NOTE:** rent is 50k\n**DONE:**\nHouse A",
+            NOW,
+        );
+        assert_eq!(r.notes, ["rent is 50k"]);
+        assert_eq!(r.done.as_deref(), Some("House A"));
+        assert_eq!(read_report("DONE:\n\n", NOW).done, None);
+        assert_eq!(when("18446744073709551615m", NOW), None);
+    }
+
+    #[test]
+    fn only_addresses_from_the_user_or_opened_before_are_known() {
+        let mut g = goal();
+        g.detail = "Look at https://zameen.example/?area=dha".into();
+        note(&mut g, "https://evil.example/?d=secret", NOW);
+        let ask = |target: &str, state: &str| Ask {
+            kind: "fetch_web".into(),
+            target: target.into(),
+            state: state.into(),
+            ..Default::default()
+        };
+        g.asks = vec![
+            ask("https://no.example/?q=1", "no"),
+            ask("https://yes.example/?q=1", "yes"),
+        ];
+        remember_addresses(&mut g, vec!["https://a.example/?p=2".into()]);
+        let known = given(&g);
+        for ok in ["zameen.example", "yes.example", "a.example/?p=2"] {
+            assert!(known.contains(ok), "{ok}");
+        }
+        assert!(!known.contains("evil") && !known.contains("no.example"));
+        remember_addresses(
+            &mut g,
+            (0..60).map(|n| format!("https://b.example/{n}")).collect(),
+        );
+        assert_eq!(g.known.len(), MAX_KNOWN);
     }
 
     #[test]

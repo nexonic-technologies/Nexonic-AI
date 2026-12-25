@@ -435,7 +435,7 @@ fn pair(app: &AppHandle, req: &Value) -> Said {
         paired_at: now(),
         last_seen: now(),
     });
-    let _ = store_devices(&state, &list);
+    store_devices(&state, &list).map_err(|_| no(500, "Could not save the phone."))?;
     let computer = crate::personalize::assistant_name(&state);
     let sealed = seal(
         &p.key,
@@ -450,15 +450,22 @@ fn pair(app: &AppHandle, req: &Value) -> Said {
 fn from_device(app: &AppHandle, path: &str, req: &Value) -> Said {
     let state = app.state::<AppState>();
     let dev = req.get("d").and_then(Value::as_str).unwrap_or("");
-    let key = load_provider_key(&device_slot(dev))
-        .ok()
+    let mut list = devices(&state);
+    // A phone you removed stays out, also when its key could not be deleted.
+    let key = list
+        .iter()
+        .any(|d| d.id == dev)
+        .then(|| load_provider_key(&device_slot(dev)).ok().flatten())
         .flatten()
         .and_then(|k| key_from_b64(&k).ok())
         .ok_or_else(|| no(403, "This phone is not paired."))?;
     let msg = open(&key, dev, req).map_err(|_| no(403, "The message could not be opened."))?;
+    // The sealed message says what it is for, so a relay cannot use it for something else.
+    if msg.get("to").is_some_and(|to| to != path) {
+        return Err(no(403, "The message was changed on the way."));
+    }
     // The phone asks every few seconds while a task runs: once a minute is
     // enough for "last seen", without saving the memory file each time.
-    let mut list = devices(&state);
     if let Some(d) = list
         .iter_mut()
         .find(|d| d.id == dev && now().saturating_sub(d.last_seen) >= 60)
@@ -486,6 +493,59 @@ fn from_device(app: &AppHandle, path: &str, req: &Value) -> Said {
     seal(&key, dev, &out).map_err(|e| (500, e))
 }
 
+/// Starts a task that came from `dev`: in the orb, or without a window on a Nexo Home.
+pub fn start(app: &AppHandle, dev: &str, what: &str) -> Result<String, String> {
+    let id = format!(
+        "t{}",
+        B64.encode(random_bytes::<6>()?).replace(['+', '/'], "x")
+    );
+    let task = RemoteTask {
+        id: id.clone(),
+        text: what.to_string(),
+        device: dev.to_string(),
+        state: "running".into(),
+        at: now(),
+        ..Default::default()
+    };
+    {
+        let mut g = TASKS.lock().unwrap_or_else(|e| e.into_inner());
+        let all = g.get_or_insert_with(HashMap::new);
+        all.retain(|_, t| now().saturating_sub(t.at) < TASK_KEEP_SECS);
+        all.insert(id.clone(), task);
+    }
+    if crate::home::on() {
+        crate::home::start_task(app, &id, what);
+    } else {
+        crate::mascot::emit_to_orb(app, "remote-task", json!({"id": id, "text": what}));
+    }
+    Ok(id)
+}
+
+pub fn task(id: &str) -> Option<RemoteTask> {
+    let g = TASKS.lock().unwrap_or_else(|e| e.into_inner());
+    g.as_ref()?.get(id).cloned()
+}
+
+/// Yes or no to the step a task of `dev` waits for; false when it is not that step any more.
+pub fn settle(app: &AppHandle, dev: &str, id: &str, ask: &str, yes: bool) -> bool {
+    let mut mine = false;
+    update_task(id, |t| {
+        if t.device == dev && t.ask.as_deref() == Some(ask) {
+            t.ask = None;
+            t.state = "running".into();
+            mine = true;
+        }
+    });
+    if mine {
+        if crate::home::on() {
+            crate::home::answer(app, id, ask, yes);
+        } else {
+            let _ = app.emit("remote-answer", json!({"id": id, "ask": ask, "ok": yes}));
+        }
+    }
+    mine
+}
+
 /// What a paired phone asked for.
 fn act(app: &AppHandle, path: &str, dev: &str, msg: &Value) -> Said {
     let text = |k: &str, most: usize| -> String {
@@ -499,39 +559,11 @@ fn act(app: &AppHandle, path: &str, dev: &str, msg: &Value) -> Said {
             if what.is_empty() {
                 return Err(no(400, "empty task"));
             }
-            let id = format!(
-                "t{}",
-                B64.encode(random_bytes::<6>().map_err(|e| (500, e))?)
-                    .replace(['+', '/'], "x")
-            );
-            let task = RemoteTask {
-                id: id.clone(),
-                text: what.clone(),
-                device: dev.to_string(),
-                state: "running".into(),
-                at: now(),
-                ..Default::default()
-            };
-            {
-                let mut g = TASKS.lock().unwrap_or_else(|e| e.into_inner());
-                let all = g.get_or_insert_with(HashMap::new);
-                all.retain(|_, t| now().saturating_sub(t.at) < TASK_KEEP_SECS);
-                all.insert(id.clone(), task);
-            }
-            if crate::home::on() {
-                crate::home::start_task(app, &id, &what);
-            } else {
-                crate::mascot::emit_to_orb(app, "remote-task", json!({"id": id, "text": what}));
-            }
+            let id = start(app, dev, &what).map_err(|e| (500, e))?;
             Ok(json!({"id": id}))
         }
         "/status" => {
-            let id = text("id", 40);
-            let t = TASKS
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .as_ref()
-                .and_then(|m| m.get(&id).cloned());
+            let t = task(&text("id", 40));
             Ok(match t {
                 Some(t) if t.device == dev => serde_json::to_value(&t).unwrap_or(Value::Null),
                 _ => json!({"state": "unknown"}),
@@ -539,22 +571,8 @@ fn act(app: &AppHandle, path: &str, dev: &str, msg: &Value) -> Said {
         }
         // Yes or no to the step a task waits for; only while it is still the same step.
         "/answer" => {
-            let (id, ask) = (text("id", 40), text("ask", 400));
-            let mut mine = false;
-            update_task(&id, |t| {
-                if t.device == dev && t.ask.as_deref() == Some(&ask) {
-                    t.ask = None;
-                    t.state = "running".into();
-                    mine = true;
-                }
-            });
-            if !mine {
+            if !settle(app, dev, &text("id", 40), &text("ask", 400), yes) {
                 return Err(no(409, "That step does not wait any more."));
-            }
-            if crate::home::on() {
-                crate::home::answer(app, &id, &ask, yes);
-            } else {
-                let _ = app.emit("remote-answer", json!({"id": id, "ask": ask, "ok": yes}));
             }
             Ok(json!({"ok": true}))
         }
@@ -925,7 +943,7 @@ pub fn remote_report(
     update_task(&id, |t| {
         t.ask = ask
             .filter(|_| state == "waiting")
-            .map(|a| a.chars().take(400).collect());
+            .map(|a| a.chars().take(400).collect::<String>().trim().to_string());
         if matches!(state.as_str(), "running" | "waiting" | "done" | "failed") {
             t.state = state;
         }
@@ -1005,13 +1023,13 @@ fn post(ways: &[String], path: &str, body: &Value) -> Result<Value, String> {
             }
             Err(_) => return Err("Your computer did not answer in time.".into()),
         };
-        let ok = r.status().is_success();
+        let status = r.status();
         // In another network the same address can be someone else's device.
         let Ok(v) = r.json::<Value>() else {
             last = "Something else answered at your computer's address.".into();
             continue;
         };
-        if ok {
+        if status.is_success() {
             return Ok(v);
         }
         last = v
@@ -1019,6 +1037,10 @@ fn post(ways: &[String], path: &str, body: &Value) -> Result<Value, String> {
             .and_then(Value::as_str)
             .unwrap_or("Your computer said no.")
             .to_string();
+        // It was our computer, and it understood: asking again another way would only hide why.
+        if !matches!(status.as_u16(), 403 | 404 | 503) {
+            break;
+        }
     }
     Err(last)
 }
@@ -1094,6 +1116,7 @@ fn client_call(path: &str, mut msg: Value) -> Result<Value, String> {
     let mut p = client_load().ok_or("Pair with your computer first.")?;
     let key = key_from_b64(&p.key)?;
     msg["ts"] = json!(now());
+    msg["to"] = json!(path);
     let mut sealed = seal(&key, &p.device, &msg)?;
     sealed["d"] = Value::String(p.device.clone());
     let ways: Vec<String> = [&p.host, &p.relay]

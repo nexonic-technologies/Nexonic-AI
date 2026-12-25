@@ -6,6 +6,7 @@
 //! interface token by token over a Tauri channel.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use nexonic_model_router::{
@@ -77,6 +78,63 @@ pub fn build_messages(
     build_messages_as(agent, agent, history, max_chars, remembered)
 }
 
+/// The day and time, which no model knows by itself ("remind me tomorrow", "who plays today").
+fn right_now() -> String {
+    let now = jiff::Zoned::now();
+    let zone = now.time_zone().iana_name().unwrap_or("local time");
+    format!(
+        "\n\nIt is {} ({zone}) now.",
+        now.strftime("%A, %-d %B %Y, %H:%M")
+    )
+}
+
+/// `text` in at most `max` bytes: its start and its end, with a note where something is missing.
+fn shorten(text: &str, max: usize) -> String {
+    const GAP: &str = "\n[… shortened …]\n";
+    if text.len() <= max {
+        return text.to_string();
+    }
+    let room = max.saturating_sub(GAP.len());
+    let mut head = room * 3 / 4;
+    while !text.is_char_boundary(head) {
+        head -= 1;
+    }
+    let mut tail = text.len() - (room - room * 3 / 4);
+    while !text.is_char_boundary(tail) {
+        tail += 1;
+    }
+    format!("{}{GAP}{}", &text[..head], &text[tail..])
+}
+
+/// The newest part of a conversation that fits into `max_chars` bytes. What is too long is
+/// shortened, so one large page neither breaks the reply nor pushes out all that was said before.
+fn fit(history: &[Message], max_chars: usize) -> Vec<Message> {
+    /// Below this an older message says nothing any more.
+    const WORTH: usize = 300;
+    let mut kept: Vec<Message> = Vec::new();
+    let mut left = max_chars;
+    let mut newest = true;
+    for m in history.iter().rev() {
+        if m.role == Role::System || m.content.trim().is_empty() {
+            continue;
+        }
+        // The newest message may take most of the room, an older one at most half of the rest.
+        let most = if newest { left * 4 / 5 } else { left / 2 };
+        if m.content.len() > most && most < WORTH && !newest {
+            break;
+        }
+        let mut m = m.clone();
+        if m.content.len() > most {
+            m.content = shorten(&m.content, most.max(WORTH));
+        }
+        left = left.saturating_sub(m.content.len());
+        newest = false;
+        kept.push(m);
+    }
+    kept.reverse();
+    kept
+}
+
 /// Like [`build_messages`], with the assistant introducing itself by the
 /// user's chosen `name` (the persona is the same; only the name changes).
 pub fn build_messages_as(
@@ -86,19 +144,7 @@ pub fn build_messages_as(
     max_chars: usize,
     remembered: Option<&str>,
 ) -> Result<Vec<Message>, String> {
-    let mut kept: Vec<Message> = Vec::new();
-    let mut used = 0;
-    for m in history.iter().rev() {
-        if m.role == Role::System || m.content.trim().is_empty() {
-            continue;
-        }
-        used += m.content.len();
-        if used > max_chars && !kept.is_empty() {
-            break;
-        }
-        kept.push(m.clone());
-    }
-    kept.reverse();
+    let mut kept = fit(history, max_chars);
     if kept.first().is_some_and(|m| m.role == Role::Assistant) {
         kept.remove(0);
     }
@@ -109,6 +155,7 @@ pub fn build_messages_as(
     if name != "Nexo" && !name.trim().is_empty() {
         system = system.replacen("You are Nexo,", &format!("You are {},", name.trim()), 1);
     }
+    system.push_str(&right_now());
     if let Some(r) = remembered {
         system.push_str(r);
     }
@@ -662,7 +709,8 @@ fn test_provider_blocking(app: &AppHandle, id: &str) -> Result<String, String> {
         ];
         let stop = StopFlag::default();
         let opts = GenOptions {
-            max_tokens: 24,
+            // Models that think first need room for it before the "OK".
+            max_tokens: 1_024,
             temperature: 0.0,
         };
         let mut noop = |_: &str| {};
@@ -692,7 +740,7 @@ fn test_provider_blocking(app: &AppHandle, id: &str) -> Result<String, String> {
     ];
     let stop = StopFlag::default();
     let opts = GenOptions {
-        max_tokens: 24,
+        max_tokens: 1_024,
         temperature: 0.0,
     };
     let mut noop = |_: &str| {};
@@ -731,6 +779,8 @@ pub enum ReplyEvent {
     Token {
         text: String,
     },
+    /// The answer ended at the length limit, not because it was finished.
+    Cut,
 }
 
 #[derive(Debug, Deserialize)]
@@ -756,10 +806,15 @@ pub async fn agent_reply(
         .find(|h| matches!(h.role, Role::User))
         .map(|h| h.content.clone())
         .unwrap_or_default();
-    LAST_CHAT.store(crate::now_secs(), std::sync::atomic::Ordering::Relaxed);
+    LAST_CHAT.store(crate::now_secs(), Ordering::Relaxed);
+    // You come first: a reply for a goal in the background stops and is asked again later.
+    if ALONE.load(Ordering::Acquire) {
+        YIELDED.store(true, Ordering::Release);
+        app.state::<BrainState>().stop.stop();
+    }
     let app2 = app.clone();
     let out = tauri::async_runtime::spawn_blocking(move || {
-        reply_blocking(&app, &agent, history, &on_event)
+        reply_blocking(&app, &agent, history, &on_event, false)
     })
     .await
     .map_err(|e| format!("reply worker failed: {e}"))?;
@@ -787,25 +842,58 @@ pub async fn agent_reply(
 }
 
 /// When the user last talked with Nexo (seconds): background work keeps out of the way.
-static LAST_CHAT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static LAST_CHAT: AtomicU64 = AtomicU64::new(0);
 
 /// Whether the user has not talked with Nexo for `secs` seconds.
 pub(crate) fn quiet_for(secs: u64) -> bool {
-    crate::now_secs().saturating_sub(LAST_CHAT.load(std::sync::atomic::Ordering::Relaxed)) >= secs
+    crate::now_secs().saturating_sub(LAST_CHAT.load(Ordering::Relaxed)) >= secs
+}
+
+/// A reply without a window is being made, and it was stopped because the user asked something.
+static ALONE: AtomicBool = AtomicBool::new(false);
+static YIELDED: AtomicBool = AtomicBool::new(false);
+
+/// Marks work the user is not waiting for, while it holds the brain.
+struct Alone;
+impl Alone {
+    fn start() -> Self {
+        YIELDED.store(false, Ordering::Release);
+        ALONE.store(true, Ordering::Release);
+        Alone
+    }
+}
+impl Drop for Alone {
+    fn drop(&mut self) {
+        ALONE.store(false, Ordering::Release);
+    }
 }
 
 /// A reply for work that has no window: the same brain, memory, tools and rules as the chat.
-/// `talk` alternates between the user's side (`true`) and Nexo's. Blocking.
+/// `talk` alternates between the user's side (`true`) and Nexo's. Blocking. Steps aside while the
+/// user talks with Nexo, and then goes on.
 pub(crate) fn ask(app: &AppHandle, talk: &[(bool, String)]) -> Result<String, String> {
-    let history = talk
-        .iter()
-        .map(|(user, text)| HistoryItem {
-            role: if *user { Role::User } else { Role::Assistant },
-            content: text.clone(),
-            images: Vec::new(),
-        })
-        .collect();
-    reply_blocking(app, "Nexo", history, &Channel::new(|_| Ok(())))
+    // One of these at a time, so that stopping one never stops another.
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tries = 0;
+    loop {
+        let history = talk
+            .iter()
+            .map(|(user, text)| HistoryItem {
+                role: if *user { Role::User } else { Role::Assistant },
+                content: text.clone(),
+                images: Vec::new(),
+            })
+            .collect();
+        let out = reply_blocking(app, "Nexo", history, &Channel::new(|_| Ok(())), true);
+        tries += 1;
+        if out.is_ok() || !YIELDED.swap(false, Ordering::AcqRel) || tries >= 6 {
+            return out;
+        }
+        while !quiet_for(20) {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+    }
 }
 
 /// The user's Personality Studio settings, active acquired skills, and, while
@@ -894,11 +982,13 @@ fn reply_blocking(
     agent: &str,
     history: Vec<HistoryItem>,
     on_event: &Channel<ReplyEvent>,
+    alone: bool,
 ) -> Result<String, String> {
     let state = app.state::<AppState>();
     let brain = app.state::<BrainState>();
     let _turn = brain.busy.lock().map_err(|e| e.to_string())?;
     brain.stop.reset();
+    let _mark = alone.then(Alone::start);
 
     let history: Vec<Message> = history
         .into_iter()
@@ -973,7 +1063,12 @@ fn reply_blocking(
             &mut send,
         );
         match attempt {
-            Ok(text) => return Ok(text),
+            Ok(text) => {
+                if brain.stop.was_cut() {
+                    let _ = on_event.send(ReplyEvent::Cut);
+                }
+                return Ok(text);
+            }
             // Stopped by the user, or failed part-way through a reply: never
             // start the reply again with another brain.
             Err(e) if e.cancelled || streamed.get() => return Err(e.message),
@@ -1152,20 +1247,36 @@ fn try_brain(
 ) -> Result<String, BrainError> {
     if id == LOCAL {
         let name = crate::personalize::assistant_name(state);
-        let messages = without_pictures(build_messages_as(agent, &name, history, 6_000, section)?);
         let _ = on_event.send(ReplyEvent::Start {
             brain: format!("{} · on this computer", BUNDLED_MODEL.name),
             remembered,
             note,
         });
-        return Ok(local_reply_with_thinking(
-            app,
-            brain,
-            messages,
-            opts,
-            allow_thinking,
-            send,
-        )?);
+        let opts = GenOptions {
+            max_tokens: GenOptions::LONG_ON_DEVICE,
+            ..opts
+        };
+        // Languages differ a lot in how much room their words take: when it does not fit, less
+        // of the conversation goes along instead of giving up.
+        let mut tried = Err(BrainError::from("the conversation is too long".to_string()));
+        // Last, without the notes on tools and memories: a computer with little memory answers too.
+        let ways = [
+            (9_000, section),
+            (4_500, section),
+            (2_000, section),
+            (1_500, None),
+        ];
+        for (budget, section) in ways {
+            let messages =
+                without_pictures(build_messages_as(agent, &name, history, budget, section)?);
+            tried = local_reply_with_thinking(app, brain, messages, opts, allow_thinking, send)
+                .map_err(BrainError::from);
+            match &tried {
+                Err(e) if e.message.contains(nexonic_model_router::local::TOO_LONG) => {}
+                _ => break,
+            }
+        }
+        return tried;
     }
     if let Some(rt) = LocalRuntimeKind::from_id(id) {
         let name = crate::personalize::assistant_name(state);
@@ -1199,7 +1310,7 @@ fn try_brain(
         .into());
     }
     let name = crate::personalize::assistant_name(state);
-    let mut messages = build_messages_as(agent, &name, history, 24_000, section)?;
+    let mut messages = build_messages_as(agent, &name, history, 60_000, section)?;
     let pictures = messages.iter().any(|m| !m.images.is_empty());
     if pictures && p.id != "openrouter" && !accepts_images(p.id, &model) {
         messages = without_pictures(messages);
@@ -1337,6 +1448,7 @@ fn consolidate_blocking(app: &AppHandle) -> Result<usize, String> {
         return Ok(0);
     }
     brain.stop.reset();
+    let _mark = Alone::start();
     let (system, user) = crate::recall::consolidation_request(&batch);
     let messages = vec![
         Message::new(Role::System, system),
@@ -1370,6 +1482,7 @@ pub(crate) fn local_quiet(
         return Ok(None);
     }
     brain.stop.reset();
+    let _mark = Alone::start();
     let messages = vec![
         Message::new(Role::System, system),
         Message::new(Role::User, user),
@@ -1378,9 +1491,12 @@ pub(crate) fn local_quiet(
         max_tokens,
         temperature: 0.2,
     };
-    local_reply(app, &brain, messages, opts, &mut |_: &str| {})
-        .map(Some)
-        .map_err(|e| e.to_string())
+    match local_reply(app, &brain, messages, opts, &mut |_: &str| {}) {
+        Ok(text) => Ok(Some(text)),
+        // The user asked something meanwhile: another time.
+        Err(RouterError::Cancelled) => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 const REASONING_KEY: &str = "brain.reasoning";
@@ -1489,6 +1605,36 @@ mod tests {
         assert_eq!(out.len(), 2);
         assert_eq!(out[1].images.len(), 1);
         assert!(without_pictures(out).iter().all(|x| x.images.is_empty()));
+    }
+
+    #[test]
+    fn a_long_page_is_shortened_and_what_came_before_stays() {
+        let page = format!("START {} END", "پرواز ".repeat(9_000));
+        let h = [
+            m(Role::User, "Compare the two pages"),
+            m(Role::Assistant, "Reading them."),
+            m(Role::User, &page),
+            m(Role::Assistant, "Next."),
+            m(Role::User, &page),
+        ];
+        let kept = fit(&h, 20_000);
+        assert_eq!(kept.len(), 5);
+        assert_eq!(kept[0].content, "Compare the two pages");
+        assert!(kept.iter().map(|m| m.content.len()).sum::<usize>() <= 20_000);
+        for i in [2, 4] {
+            assert!(kept[i].content.starts_with("START") && kept[i].content.ends_with("END"));
+            assert!(kept[i].content.contains("shortened"));
+        }
+        // The newest is never dropped, however little room there is.
+        assert_eq!(fit(&h, 100).len(), 1);
+        assert_eq!(shorten("abc", 3), "abc");
+    }
+
+    #[test]
+    fn nexo_knows_the_day_and_the_time() {
+        let out = build_messages("Nexo", &[m(Role::User, "hi")], 1_000, None).unwrap();
+        let year = jiff::Zoned::now().strftime("%Y").to_string();
+        assert!(out[0].content.contains("It is ") && out[0].content.contains(&year));
     }
 
     #[test]

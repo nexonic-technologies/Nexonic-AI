@@ -37,16 +37,55 @@ struct Waiting {
     /// What Nexo said so far and what came of each step, for the last word.
     so_far: Vec<String>,
     asks: Vec<Call>,
+    led: bool,
 }
 
 static WAITING: Mutex<Option<HashMap<String, Waiting>>> = Mutex::new(None);
 
 fn words(c: &Call) -> String {
+    // The phone sends these words back, without spaces at the end: they must be the same then.
     let t: String = c.target.chars().take(300).collect();
-    format!("{}: {t}", c.kind.replace('_', " "))
+    format!("{}: {}", c.kind.replace('_', " "), t.trim())
+        .trim()
+        .to_string()
 }
 
-fn finish(id: &str, state: &str, outcome: &str) {
+/// One request and how it ended.
+struct Said {
+    dev: String,
+    at: u64,
+    text: String,
+    answer: String,
+    /// The answer may hold words from outside.
+    led: bool,
+}
+
+/// What was said lately from each phone or chat, so "and tomorrow?" is understood.
+static TALK: Mutex<Vec<Said>> = Mutex::new(Vec::new());
+const TALK_FOR: u64 = 3 * 3600;
+
+/// A task as it goes on: what came before it, and whether that came from outside.
+struct Going<'a> {
+    task: &'a str,
+    /// What the user said before.
+    said: &'a str,
+    before: Vec<String>,
+    led: bool,
+}
+
+fn finish(id: &str, state: &str, outcome: &str, led: bool) {
+    if let Some(t) = remote::task(id).filter(|_| state == "done") {
+        let mut all = TALK.lock().unwrap_or_else(|e| e.into_inner());
+        all.push(Said {
+            dev: t.device,
+            at: crate::now_secs(),
+            text: t.text,
+            answer: outcome.chars().take(800).collect(),
+            led,
+        });
+        let extra = all.len().saturating_sub(60);
+        all.drain(..extra);
+    }
     remote::update_task(id, |t| {
         t.state = state.into();
         t.ask = None;
@@ -60,16 +99,45 @@ pub fn start_task(app: &AppHandle, id: &str, text: &str) {
         // One at a time: the brain answers one question after the other anyway.
         static TURN: Mutex<()> = Mutex::new(());
         let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let dev = remote::task(&id).map(|t| t.device).unwrap_or_default();
+        let (mut said, mut talk, mut led) = (String::new(), String::new(), false);
+        {
+            let mut all = TALK.lock().unwrap_or_else(|e| e.into_inner());
+            all.retain(|t| crate::now_secs().saturating_sub(t.at) < TALK_FOR);
+            let mine: Vec<&Said> = all.iter().filter(|t| t.dev == dev).collect();
+            for t in &mine[mine.len().saturating_sub(6)..] {
+                said.push_str(&format!("{}\n", t.text));
+                talk.push_str(&format!("User: {}\nYou: {}\n", t.text, t.answer));
+                led |= t.led;
+            }
+        }
+        let before = if talk.is_empty() {
+            String::new()
+        } else {
+            format!("What you two said before that:\n{talk}\n")
+        };
         let ask = format!(
             "The user sent this from their phone and is not at this computer:\n{text}\n\n\
-             This computer has no screen: ACTION: lines do not work, TOOL: lines do. Work on it until it is done, then answer in a few short sentences. \
+             {before}This computer has no screen: ACTION: lines do not work, TOOL: lines do. Work on it until it is done, then answer in a few short sentences. \
              Steps that change something or write to someone wait for the user's yes on the phone; name them with their TOOL: line."
         );
-        run(&app, &id, &text, &ask, Vec::new());
+        let going = Going {
+            task: &text,
+            said: &said,
+            before: Vec::new(),
+            led,
+        };
+        run(&app, &id, &ask, going);
     });
 }
 
-fn run(app: &AppHandle, id: &str, task: &str, ask: &str, before: Vec<String>) {
+fn run(app: &AppHandle, id: &str, ask: &str, going: Going<'_>) {
+    let Going {
+        task,
+        said,
+        before,
+        led,
+    } = going;
     let show = |steps: &[String]| {
         remote::update_task(id, |t| {
             t.steps = before
@@ -80,13 +148,20 @@ fn run(app: &AppHandle, id: &str, task: &str, ask: &str, before: Vec<String>) {
                 .collect();
         });
     };
-    match agent::work(app, ask, ROUNDS, &mut |s| show(s)) {
-        Err(e) => finish(id, "failed", &e),
+    let work = agent::Work {
+        task: ask,
+        given: &format!("{said}{task}"),
+        led,
+        report: false,
+    };
+    match agent::work(app, work, ROUNDS, &mut |s| show(s)) {
+        Err(e) => finish(id, "failed", &e, led),
         Ok(o) => {
             show(&o.steps);
             let said = agent::prose(&o.reply);
             if o.proposals.is_empty() {
-                return finish(id, "done", if said.is_empty() { "Done." } else { &said });
+                let last = if said.is_empty() { "Done." } else { &said };
+                return finish(id, "done", last, o.led);
             }
             let first = words(&o.proposals[0]);
             let mut so_far = before.clone();
@@ -101,6 +176,7 @@ fn run(app: &AppHandle, id: &str, task: &str, ask: &str, before: Vec<String>) {
                         task: task.into(),
                         so_far,
                         asks: o.proposals,
+                        led: o.led,
                     },
                 );
             remote::update_task(id, |t| {
@@ -109,6 +185,14 @@ fn run(app: &AppHandle, id: &str, task: &str, ask: &str, before: Vec<String>) {
                 t.outcome = said;
             });
         }
+    }
+}
+
+/// A planned task ("every weekday at eight …") on a computer without windows: done alone, and the
+/// report goes to Telegram. Steps that need a yes wait there.
+pub fn planned(app: &AppHandle, text: &str) {
+    if !crate::telegram::planned(app, text) {
+        let _ = remote::start(app, "planned", text);
     }
 }
 
@@ -166,7 +250,13 @@ pub fn answer(app: &AppHandle, id: &str, ask: &str, yes: bool) {
                     w.task,
                     w.so_far.join("\n")
                 );
-                run(&app, &id, &w.task, &ask, w.so_far);
+                let going = Going {
+                    task: &w.task,
+                    said: "",
+                    before: w.so_far,
+                    led: w.led,
+                };
+                run(&app, &id, &ask, going);
             }
         }
     });
@@ -191,6 +281,9 @@ pub fn start(app: &AppHandle) {
         std::thread::sleep(Duration::from_secs(2));
         let (new, at) = remote::overview(&state);
         println!("Nexo Home is running. Address: {}", at.join("  or  "));
+        if let Some(how) = crate::telegram::to_link(&state) {
+            println!("{how}");
+        }
         if new || arg("--pair") {
             match remote::open_pairing(Duration::from_secs(15 * 60)) {
                 Ok(code) => println!(
@@ -270,6 +363,16 @@ fn setup(app: &AppHandle) -> Result<(), String> {
     if !relay.is_empty() {
         let password = secret("   Password of the relay, or Enter: ")?;
         remote::set_relay(app, &relay, &password)?;
+    }
+    println!("\n4. Talking to it on Telegram (optional): make a bot with @BotFather and paste its token.");
+    println!("   Telegram can read those messages; the Nexo Android app is the private way.");
+    let token = secret("   Token, or Enter to skip: ")?;
+    if !token.is_empty() {
+        let set = crate::telegram::set_up(app, &token)?;
+        println!(
+            "   @{} is ready. The code to link it comes when Nexo Home starts.",
+            set.bot
+        );
     }
     remote::switch_on(&state)?;
     let me = std::env::args().next().unwrap_or_default();

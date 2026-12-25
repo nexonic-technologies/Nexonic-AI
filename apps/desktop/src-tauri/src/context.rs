@@ -1786,6 +1786,68 @@ fn strip_inline_html(raw: &str) -> String {
         .join(" ")
 }
 
+/// The results on a DuckDuckGo page: title, address and description, without the adverts.
+fn search_hits(html: &str) -> Vec<String> {
+    const MARK: &str = "class=\"result__a\"";
+    let starts: Vec<usize> = html.match_indices(MARK).map(|(p, _)| p).collect();
+    let mut hits = Vec::new();
+    for (i, &pos) in starts.iter().enumerate() {
+        // Byte offsets must land on UTF-8 boundaries (non-English results would panic).
+        let win_start = floor_char_boundary(html, pos.saturating_sub(220));
+        let a_start = html[win_start..pos]
+            .rfind("<a ")
+            .map(|rel| win_start + rel)
+            .unwrap_or(pos);
+        // Up to the next result, so that a long address does not cost the description.
+        let next = starts.get(i + 1).copied().unwrap_or(html.len());
+        let a_end = floor_char_boundary(html, next.min(pos + 6_000));
+        let tag_head = html[a_start..a_end].split('>').next().unwrap_or("");
+        let link = tag_head
+            .split("href=\"")
+            .nth(1)
+            .and_then(|h| h.split('"').next())
+            .unwrap_or("");
+        let mut clean_link = decode_entities(link);
+        if let Some(uddg_pos) = clean_link.find("uddg=") {
+            let encoded = clean_link[uddg_pos + 5..].split('&').next().unwrap_or("");
+            clean_link = percent_decode(encoded);
+        }
+        let advert = clean_link.contains("duckduckgo.com/y.js");
+        let after_cls = &html[pos..a_end];
+        let title = strip_inline_html(
+            after_cls
+                .split_once('>')
+                .and_then(|(_, rest)| rest.split_once("</a>"))
+                .map(|(t, _)| t)
+                .unwrap_or(""),
+        );
+        let snippet = strip_inline_html(
+            after_cls
+                .split("result__snippet")
+                .nth(1)
+                .and_then(|r| r.split_once('>'))
+                .map(|(_, r)| {
+                    let end = r.find("</a>").or_else(|| r.find("</div>"));
+                    &r[..end.unwrap_or(r.len())]
+                })
+                .unwrap_or(""),
+        );
+        if advert || title.is_empty() || !clean_link.starts_with("http") {
+            continue;
+        }
+        let n = hits.len() + 1;
+        hits.push(if snippet.is_empty() {
+            format!("{n}. {title}\n   {clean_link}")
+        } else {
+            format!("{n}. {title}\n   {clean_link}\n   {snippet}")
+        });
+        if n == 8 {
+            break;
+        }
+    }
+    hits
+}
+
 /// Searches the public web cleanly via DuckDuckGo HTML endpoint (SSRF-guarded).
 pub(crate) fn web_search_sync(raw_query: &str) -> Result<ContextText, String> {
     let clean = raw_query.trim();
@@ -1828,55 +1890,18 @@ pub(crate) fn web_search_sync(raw_query: &str) -> Result<ContextText, String> {
         .map_err(|e| e.to_string())?;
     let html = String::from_utf8_lossy(&bytes);
 
-    let mut hits = Vec::new();
-    for (pos, _) in html.match_indices("class=\"result__a\"").take(8) {
-        // Byte offsets must land on UTF-8 boundaries (non-English results would panic).
-        let win_start = floor_char_boundary(&html, pos.saturating_sub(220));
-        let a_start = html[win_start..pos]
-            .rfind("<a ")
-            .map(|rel| win_start + rel)
-            .unwrap_or(pos);
-        let a_end = floor_char_boundary(&html, (pos + 900).min(html.len()));
-        let chunk = &html[a_start..a_end];
-        let tag_head = chunk.split('>').next().unwrap_or("");
-        let link = tag_head
-            .split("href=\"")
-            .nth(1)
-            .and_then(|h| h.split('"').next())
-            .unwrap_or("");
-        let mut clean_link = decode_entities(link);
-        if let Some(uddg_pos) = clean_link.find("uddg=") {
-            let encoded = clean_link[uddg_pos + 5..].split('&').next().unwrap_or("");
-            clean_link = percent_decode(encoded);
-        }
-        let after_cls = &html[pos..a_end];
-        let title_raw = after_cls
-            .split_once('>')
-            .and_then(|(_, rest)| rest.split_once("</a>"))
-            .map(|(t, _)| t)
-            .unwrap_or("");
-        let title = strip_inline_html(title_raw);
-        let snippet_raw = after_cls
-            .split("result__snippet")
-            .nth(1)
-            .and_then(|r| r.split_once('>'))
-            .and_then(|(_, r)| r.split_once("</"))
-            .map(|(s, _)| s)
-            .unwrap_or("");
-        let snippet = strip_inline_html(snippet_raw);
-        if !title.is_empty() && clean_link.starts_with("http") {
-            let entry = if snippet.is_empty() {
-                format!("{}. {title}\n   {clean_link}", hits.len() + 1)
-            } else {
-                format!("{}. {title}\n   {clean_link}\n   {snippet}", hits.len() + 1)
-            };
-            hits.push(entry);
-        }
-    }
+    let hits = search_hits(&html);
     if hits.is_empty() {
+        // Said as an error, so nobody takes "the search was refused" for "there is nothing about this".
+        if !html.contains("no-results") {
+            return Err(
+                "The search site did not answer with results this time (it may be asking whether a person is searching). Try again in a minute, or open the search in the browser."
+                    .into(),
+            );
+        }
         return Ok(ContextText {
             label: format!("Web Search · {clean}"),
-            text: format!("No direct web results were extracted for \"{clean}\". Try providing a direct URL with fetch web."),
+            text: format!("Nothing was found for \"{clean}\"."),
             truncated: false,
             preview: None,
         });
@@ -1892,6 +1917,24 @@ pub(crate) fn web_search_sync(raw_query: &str) -> Result<ContextText, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_results_keep_their_descriptions_and_drop_adverts() {
+        let long = "x".repeat(1_200);
+        let page = format!(
+            r#"<div class="result result--ad"><a rel="nofollow" class="result__a" href="https://duckduckgo.com/y.js?ad_domain=shop.example&amp;u3={long}">Buy now</a><a class="result__snippet" href="z">Advert</a></div>
+<div class="result"><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.example%2Fdocs&amp;rut={long}">The <b>docs</b> &amp; more</a><a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.example&amp;rut={long}">How the <b>thing</b> works, موسم</a></div>
+<div class="result"><a rel="nofollow" class="result__a" href="https://b.example/">B</a></div>"#
+        );
+        assert_eq!(
+            search_hits(&page),
+            [
+                "1. The docs & more\n   https://a.example/docs\n   How the thing works, موسم",
+                "2. B\n   https://b.example/"
+            ]
+        );
+        assert!(search_hits("<p>Please confirm you are a person</p>").is_empty());
+    }
 
     #[test]
     fn camera_answers_carry_only_jpeg_previews() {

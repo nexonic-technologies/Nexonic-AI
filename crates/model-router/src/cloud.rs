@@ -123,6 +123,18 @@ pub fn reasoning_delta_text(wire: Wire, data: &str) -> Option<String> {
     (!text.is_empty()).then(|| text.to_string())
 }
 
+/// Whether this SSE payload says the reply ended at the length limit.
+pub fn ended_at_limit(data: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<Value>(data) else {
+        return false;
+    };
+    let why = v
+        .pointer("/choices/0/finish_reason")
+        .or_else(|| v.pointer("/delta/stop_reason"))
+        .and_then(Value::as_str);
+    matches!(why, Some("length" | "max_tokens"))
+}
+
 /// The provider's own error message from an error body or SSE error event.
 pub fn error_message(body: &str) -> Option<String> {
     let v: Value = serde_json::from_str(body).ok()?;
@@ -132,14 +144,37 @@ pub fn error_message(body: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Removes `temperature` when that is what the provider refused. True when it is worth
-/// asking again.
-fn drop_temperature(status: u16, answer: &str, body: &mut Value) -> bool {
-    matches!(status, 400 | 422)
-        && answer.to_ascii_lowercase().contains("temperature")
-        && body
-            .as_object_mut()
-            .is_some_and(|b| b.remove("temperature").is_some())
+/// Changes what the provider refused: its own `temperature`, or a shorter answer for models (and
+/// credit balances) that do not allow a long one. True when it is worth asking again.
+fn adapt(status: u16, answer: &str, body: &mut Value) -> bool {
+    if !matches!(status, 400 | 402 | 422) {
+        return false;
+    }
+    let said = answer.to_ascii_lowercase();
+    let Some(b) = body.as_object_mut() else {
+        return false;
+    };
+    if said.contains("temperature") {
+        return b.remove("temperature").is_some();
+    }
+    if [
+        "max_tokens",
+        "max_completion_tokens",
+        "max tokens",
+        "output tokens",
+        "can only afford",
+    ]
+    .iter()
+    .any(|w| said.contains(w))
+    {
+        for key in ["max_tokens", "max_completion_tokens"] {
+            if let Some(now) = b.get(key).and_then(Value::as_u64).filter(|n| *n > 1_024) {
+                b.insert(key.into(), json!(if now > 4_096 { 4_096 } else { 1_024 }));
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn refusal(p: &Provider, status: reqwest::StatusCode, text: &str) -> RouterError {
@@ -167,7 +202,7 @@ pub fn chat(
     }
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(180))
+        .timeout(Duration::from_secs(600))
         .build()
         .map_err(|e| RouterError::Provider(format!("Could not start the network client: {e}")))?;
 
@@ -189,78 +224,118 @@ pub fn chat(
             .send()
             .map_err(|e| RouterError::Provider(format!("{} could not be reached: {e}", p.name)))
     };
-    let first = send(&body)?;
-    let resp = if first.status().is_success() {
-        first
-    } else {
-        let status = first.status();
-        let text = first.text().unwrap_or_default();
-        // Newer reasoning models only take their own temperature: ask again without it.
-        if !drop_temperature(status.as_u16(), &text, &mut body) {
+    let mut resp = send(&body)?;
+    // Newer reasoning models only take their own temperature, some allow less text: ask again.
+    let mut tries = 0;
+    while !resp.status().is_success() {
+        let status = resp.status();
+        let text = resp.text().unwrap_or_default();
+        tries += 1;
+        if tries > 3 || !adapt(status.as_u16(), &text, &mut body) {
             return Err(refusal(p, status, &text));
         }
-        let second = send(&body)?;
-        if !second.status().is_success() {
-            let status = second.status();
-            return Err(refusal(p, status, &second.text().unwrap_or_default()));
-        }
-        second
-    };
+        resp = send(&body)?;
+    }
 
-    let mut full = String::new();
-    let mut in_think = false;
+    let mut out = Written::new(on_token);
     for line in BufReader::new(resp).lines() {
         if stop.is_stopped() {
             return Err(RouterError::Cancelled);
         }
         let line =
             line.map_err(|e| RouterError::Provider(format!("{} stream broke: {e}", p.name)))?;
-        let Some(data) = line.strip_prefix("data:") else {
-            continue;
-        };
-        let data = data.trim();
-        if data == "[DONE]" {
-            break;
-        }
-        if let Some(r) = reasoning_delta_text(p.wire, data) {
-            if !in_think {
-                in_think = true;
-                full.push_str("<think>\n");
-                on_token("<think>\n");
-            }
-            full.push_str(&r);
-            on_token(&r);
-        }
-        if let Some(t) = delta_text(p.wire, data) {
-            if in_think {
-                in_think = false;
-                full.push_str("\n</think>\n");
-                on_token("\n</think>\n");
-            }
-            full.push_str(&t);
-            on_token(&t);
-        } else if data.contains("\"error\"") {
-            if let Ok(v) = serde_json::from_str::<Value>(data) {
-                if v.pointer("/error/code").and_then(|c| c.as_u64()) == Some(429) {
-                    return Err(RouterError::RateLimited(p.name.into()));
-                }
-            }
-            if let Some(why) = error_message(data) {
+        match out.event(p.wire, &line, stop) {
+            Next::More => {}
+            Next::End => break,
+            Next::Busy => return Err(RouterError::RateLimited(p.name.into())),
+            Next::Failed(why) => {
                 return Err(RouterError::Provider(format!("{}: {why}", p.name)));
             }
         }
     }
-    if in_think {
-        full.push_str("\n</think>\n");
-        on_token("\n</think>\n");
+    out.finish()
+        .ok_or_else(|| RouterError::Provider(format!("{} returned an empty reply.", p.name)))
+}
+
+pub(crate) enum Next {
+    More,
+    End,
+    Busy,
+    Failed(String),
+}
+
+/// A reply as it arrives: thoughts go between `<think>` tags, and every piece is passed on.
+pub(crate) struct Written<'a> {
+    full: String,
+    thinking: bool,
+    on_token: &'a mut dyn FnMut(&str),
+}
+
+impl<'a> Written<'a> {
+    pub(crate) fn new(on_token: &'a mut dyn FnMut(&str)) -> Self {
+        Self {
+            full: String::new(),
+            thinking: false,
+            on_token,
+        }
     }
-    if full.trim().is_empty() {
-        return Err(RouterError::Provider(format!(
-            "{} returned an empty reply.",
-            p.name
-        )));
+
+    fn add(&mut self, t: &str) {
+        self.full.push_str(t);
+        (self.on_token)(t);
     }
-    Ok(full)
+
+    pub(crate) fn thought(&mut self, t: &str) {
+        if !std::mem::replace(&mut self.thinking, true) {
+            self.add("<think>\n");
+        }
+        self.add(t);
+    }
+
+    pub(crate) fn text(&mut self, t: &str) {
+        if std::mem::take(&mut self.thinking) {
+            self.add("\n</think>\n");
+        }
+        self.add(t);
+    }
+
+    /// One line of a server-sent stream.
+    pub(crate) fn event(&mut self, wire: Wire, line: &str, stop: &StopFlag) -> Next {
+        let Some(data) = line.strip_prefix("data:").map(str::trim) else {
+            return Next::More;
+        };
+        if data == "[DONE]" {
+            return Next::End;
+        }
+        if ended_at_limit(data) {
+            stop.mark_cut();
+        }
+        if let Some(r) = reasoning_delta_text(wire, data) {
+            self.thought(&r);
+        }
+        if let Some(t) = delta_text(wire, data) {
+            self.text(&t);
+        } else if data.contains("\"error\"") {
+            let code = serde_json::from_str::<Value>(data)
+                .ok()
+                .and_then(|v| v.pointer("/error/code")?.as_u64());
+            if code == Some(429) {
+                return Next::Busy;
+            }
+            if let Some(why) = error_message(data) {
+                return Next::Failed(why);
+            }
+        }
+        Next::More
+    }
+
+    /// The whole reply; `None` when nothing came.
+    pub(crate) fn finish(mut self) -> Option<String> {
+        if std::mem::take(&mut self.thinking) {
+            self.add("\n</think>\n");
+        }
+        (!self.full.trim().is_empty()).then_some(self.full)
+    }
 }
 
 #[cfg(test)]
@@ -281,7 +356,7 @@ mod tests {
         let b = request_body(p, "openrouter/free", &msgs(), GenOptions::default());
         assert_eq!(b["model"], "openrouter/free");
         assert_eq!(b["messages"][0]["role"], "system");
-        assert_eq!(b["max_tokens"], 700);
+        assert_eq!(b["max_tokens"], GenOptions::LONG);
         assert_eq!(b["stream"], true);
     }
 
@@ -290,13 +365,48 @@ mod tests {
         let p = provider("openai").unwrap();
         let mut b = request_body(p, "gpt-6-luna", &msgs(), GenOptions::default());
         let no = r#"{"error":{"message":"Unsupported value: 'temperature' does not support 0.7 with this model."}}"#;
-        assert!(!drop_temperature(401, no, &mut b));
-        assert!(!drop_temperature(400, "model not found", &mut b));
+        assert!(!adapt(401, no, &mut b));
+        assert!(!adapt(400, "model not found", &mut b));
         assert!(b.get("temperature").is_some());
-        assert!(drop_temperature(400, no, &mut b));
+        assert!(adapt(400, no, &mut b));
         assert!(b.get("temperature").is_none());
         // Refused again: no endless retries.
-        assert!(!drop_temperature(400, no, &mut b));
+        assert!(!adapt(400, no, &mut b));
+    }
+
+    #[test]
+    fn a_model_that_allows_less_text_is_asked_for_less() {
+        let mut b = request_body(
+            provider("anthropic").unwrap(),
+            "small",
+            &msgs(),
+            GenOptions::default(),
+        );
+        let no = r#"{"error":{"message":"max_tokens: 8192 > 4096, which is the maximum"}}"#;
+        assert!(adapt(400, no, &mut b));
+        assert_eq!(b["max_tokens"], 4_096);
+        assert!(adapt(402, "You can only afford 1500", &mut b));
+        assert_eq!(b["max_tokens"], 1_024);
+        assert!(!adapt(402, "You can only afford 10", &mut b));
+        assert!(!adapt(402, "Payment required", &mut b));
+    }
+
+    #[test]
+    fn a_reply_that_was_cut_is_noticed() {
+        assert!(ended_at_limit(
+            r#"{"choices":[{"delta":{},"finish_reason":"length"}]}"#
+        ));
+        assert!(ended_at_limit(
+            r#"{"type":"message_delta","delta":{"stop_reason":"max_tokens"}}"#
+        ));
+        for fine in [
+            r#"{"choices":[{"delta":{"content":"length"},"finish_reason":null}]}"#,
+            r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#,
+            r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"}}"#,
+            "not json",
+        ] {
+            assert!(!ended_at_limit(fine), "{fine}");
+        }
     }
 
     #[test]
@@ -304,7 +414,7 @@ mod tests {
         let p = provider("openai").unwrap();
         let b = request_body(p, "gpt-6-luna", &msgs(), GenOptions::default());
         assert!(b.get("max_tokens").is_none());
-        assert_eq!(b["max_completion_tokens"], 700);
+        assert_eq!(b["max_completion_tokens"], GenOptions::LONG);
     }
 
     #[test]
@@ -313,7 +423,7 @@ mod tests {
         let b = request_body(p, p.default_model, &msgs(), GenOptions::default());
         assert_eq!(b["model"], "gemini-2.5-flash");
         assert_eq!(b["messages"][0]["role"], "system");
-        assert_eq!(b["max_tokens"], 700);
+        assert_eq!(b["max_tokens"], GenOptions::LONG);
         assert_eq!(b["stream"], true);
     }
 
