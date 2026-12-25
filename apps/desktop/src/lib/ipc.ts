@@ -839,6 +839,13 @@ export type RuleTargetKind =
   | "send_email"
   | "system_setting"
   | "action"
+  | "search_files"
+  | "research"
+  | "browser"
+  | "document"
+  | "sheet"
+  | "mcp"
+  | "undo"
   | "background";
 
 export interface CustomRule {

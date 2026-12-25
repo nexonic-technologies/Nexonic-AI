@@ -130,6 +130,19 @@ pub fn web_link(raw: &str) -> Result<String, String> {
     }
 }
 
+/// Windows spells resolved paths as `\\?\C:\…`, which Explorer, the Recycle Bin
+/// and people do not expect: the plain form. Other systems: unchanged.
+pub(crate) fn plain_path(p: PathBuf) -> PathBuf {
+    let s = p.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        p
+    }
+}
+
 /// A file or folder inside `home` (`~/…` allowed); it must exist.
 pub fn home_path(raw: &str, home: &Path, want_dir: Option<bool>) -> Result<PathBuf, String> {
     let raw = raw.trim();
@@ -147,17 +160,7 @@ pub fn home_path(raw: &str, home: &Path, want_dir: Option<bool>) -> Result<PathB
     if !real.starts_with(&home_real) {
         return Err("Only files and folders inside your home folder can be opened.".into());
     }
-    #[cfg(target_os = "windows")]
-    let real = {
-        let s = real.to_string_lossy();
-        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
-            PathBuf::from(format!(r"\\{rest}"))
-        } else if let Some(rest) = s.strip_prefix(r"\\?\") {
-            PathBuf::from(rest)
-        } else {
-            real
-        }
-    };
+    let real = plain_path(real);
     match want_dir {
         Some(true) if !real.is_dir() => Err(format!("{raw} is not a folder.")),
         Some(false) if real.is_dir() => Err(format!("{raw} is a folder, not a file.")),
@@ -177,7 +180,7 @@ pub fn computer_apps() -> Vec<String> {
 /// Opens an app, a web link, a file or a folder, or shows a file in Finder.
 /// `kind`: "app" | "url" | "file" | "folder" | "reveal". Returns what was opened.
 #[tauri::command]
-pub fn computer_open(
+pub async fn computer_open(
     app: AppHandle,
     state: State<'_, AppState>,
     kind: String,
@@ -188,21 +191,23 @@ pub fn computer_open(
         Capability::ComputerAutomation,
         "Computer automation",
     )?;
+    crate::rules::refuse_if_never(&state, &kind, &target)?;
     if !cfg!(target_os = "macos") && kind == "app" {
         return Err(
             "Opening apps by name works on macOS for now; links, files and folders work here."
                 .into(),
         );
     }
-    if kind == "settings" {
-        let uri = settings_uri(&target, cfg!(target_os = "windows"));
-        open_external_scheme(&uri)?;
-        let label = settings_label(&target);
-        crate::cognition::pulse_later(&app, "Action", label.clone(), true);
-        return Ok(label);
-    }
-    let home = home_dir()?;
-    let out = open_with_dirs(&kind, &target, &home, &app_dirs());
+    // Starting another program can take a moment: never on the window's own thread.
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        if kind == "settings" {
+            let uri = settings_uri(&target, cfg!(target_os = "windows"));
+            return open_external_scheme(&uri).map(|_| settings_label(&target));
+        }
+        open_with_dirs(&kind, &target, &home_dir()?, &app_dirs())
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     if let Ok(msg) = &out {
         crate::cognition::pulse_later(&app, "Action", msg.clone(), true);
     }
@@ -664,6 +669,7 @@ Start-Sleep -Milliseconds 120
 /// spliced into the script.
 #[cfg(any(test, target_os = "windows"))]
 pub const WIN_TARGET_PRELUDE: &str = r#"
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 if (-not ('NexoWin' -as [type])) {
 Add-Type -TypeDefinition @"
@@ -883,6 +889,7 @@ pub async fn computer_act(
         "Computer automation",
     )?;
     let value = check_act(&kind, &value)?;
+    crate::rules::refuse_if_never(&state, &kind, &value)?;
     let out = run_act_helper(&app, &kind, &value).await;
     if out.is_ok() {
         crate::cognition::pulse_later(&app, "Action", describe_act(&kind, &value), true);
@@ -1190,9 +1197,10 @@ pub async fn computer_workflow(
         let mut completed = 0usize;
 
         for (idx, step) in validated.iter().enumerate() {
-            if let Err(err) =
+            let refused =
                 crate::see::allowed(&st, Capability::ComputerAutomation, "Computer automation")
-            {
+                    .and_then(|_| crate::rules::refuse_if_never(&st, &step.kind, &step.target));
+            if let Err(err) = refused {
                 results.push(WorkflowStepResult {
                     index: idx,
                     kind: step.kind.clone(),
@@ -1270,6 +1278,14 @@ pub async fn computer_workflow(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn windows_paths_lose_their_technical_prefix() {
+        let plain = |p: &str| plain_path(PathBuf::from(p)).to_string_lossy().into_owned();
+        assert_eq!(plain(r"\\?\C:\Users\ali\a.txt"), r"C:\Users\ali\a.txt");
+        assert_eq!(plain(r"\\?\UNC\nas\docs"), r"\\nas\docs");
+        assert_eq!(plain("/home/ali/a.txt"), "/home/ali/a.txt");
+    }
+
     #[test]
     fn only_simple_acts_pass() {
         assert_eq!(check_act("keys", "cmd+s").unwrap(), "cmd+s");
