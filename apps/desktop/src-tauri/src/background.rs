@@ -91,6 +91,18 @@ pub fn check(list: &mut [Routine], now: &Now) -> (Vec<Routine>, Vec<Routine>) {
         if !r.enabled || r.last_run.as_deref() == Some(now.day.as_str()) {
             continue;
         }
+        // A one-time reminder whose day went by while the app was closed: say so
+        // instead of keeping it in the list forever.
+        if r.repeat == "once"
+            && r.date
+                .as_deref()
+                .is_some_and(|d| d.len() == 10 && d < now.day.as_str())
+        {
+            r.last_run = Some(now.day.clone());
+            r.enabled = false;
+            missed.push(r.clone());
+            continue;
+        }
         let Some(at) = due_at(r, now) else { continue };
         if now.secs < at {
             continue;
@@ -159,6 +171,14 @@ fn tick(app: &AppHandle) {
         crate::cognition::pulse_later(app, "Planning", format!("Routine due: {}", r.text), true);
     }
     for r in &missed {
+        if r.repeat == "once" {
+            let _ = app
+                .notification()
+                .builder()
+                .title("Missed reminder")
+                .body(&r.text)
+                .show();
+        }
         let _ = app.emit("routine-missed", r);
     }
     let _ = app.emit("routines-changed", ());
@@ -258,7 +278,7 @@ pub fn tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItemBuilder::with_id("open", "Open Nexonic AI").build(app)?;
     let mascot_item = MenuItemBuilder::with_id("mascot", "Nexo Mascot").build(app)?;
     let ambient = MenuItemBuilder::with_id("ambient", "Ambient Assistant")
-        .accelerator("Cmd+Shift+Space")
+        .accelerator("CmdOrCtrl+Shift+Space")
         .build(app)?;
     let updates = MenuItemBuilder::with_id("updates", "Check for Updates…").build(app)?;
     let quit = MenuItemBuilder::with_id("quit", "Quit Nexonic AI").build(app)?;
@@ -348,6 +368,19 @@ mod tests {
         assert_eq!(check(&mut once, &at(30, 9, 5)).0.len(), 1);
         assert!(!once[0].enabled);
         assert_eq!(check(&mut [r("daily", "9am")], &at(30, 9, 5)).0.len(), 0);
+        // The computer was off on that day: missed, and not kept forever.
+        let mut past = vec![r("once", "09:00")];
+        past[0].date = Some("2026-11-29".into());
+        let (run, missed) = check(&mut past, &at(30, 8, 0));
+        assert_eq!((run.len(), missed.len()), (0, 1));
+        assert!(!past[0].enabled);
+        assert_eq!(check(&mut past, &at(30, 9, 5)).1.len(), 0);
+        // Still to come.
+        past[0].enabled = true;
+        past[0].last_run = None;
+        past[0].date = Some("2026-12-01".into());
+        assert_eq!(check(&mut past, &at(30, 9, 5)).1.len(), 0);
+        assert!(past[0].enabled);
     }
 
     #[test]

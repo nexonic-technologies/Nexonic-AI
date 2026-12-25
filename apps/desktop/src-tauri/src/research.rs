@@ -39,7 +39,7 @@ pub fn research(question: &str) -> Result<(String, String), String> {
         .map(|url| {
             let q = q.to_string();
             std::thread::spawn(move || {
-                crate::context::fetch_website_text_sync(&url)
+                crate::context::fetch_whole_website_sync(&url)
                     .map(|c| crate::context::focus_on_question(c, &q))
                     .map(|c| (url, c.text))
             })

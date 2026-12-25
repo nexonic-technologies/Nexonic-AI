@@ -126,6 +126,38 @@ pub fn list_home_folder(raw: &str, home: &Path) -> Result<ToolOutput, String> {
     })
 }
 
+/// Most calendar events listed at once.
+#[cfg(any(test, target_os = "macos"))]
+const MAX_EVENTS: usize = 20;
+
+/// JavaScript for Automation: events from now until the end of today (`days` = 1) or of the
+/// coming days, from every calendar, in order of time. Running and all-day events count too.
+#[cfg(any(test, target_os = "macos"))]
+fn calendar_script(days: u32) -> String {
+    format!(
+        "const app = Application('Calendar');
+const now = new Date();
+const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + {days});
+const p = (n) => String(n).padStart(2, '0');
+const found = [];
+for (const cal of app.calendars()) {{
+  try {{
+    const name = cal.name();
+    const evs = cal.events.whose({{ _and: [{{ endDate: {{ _greaterThan: now }} }}, {{ startDate: {{ _lessThan: end }} }}] }})();
+    for (const ev of evs.slice(0, 60)) {{
+      const d = ev.startDate();
+      const at = ev.alldayEvent() ? 'all day' : p(d.getHours()) + ':' + p(d.getMinutes());
+      found.push([d.getTime(), d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + at + ' · ' + ev.summary() + ' (' + name + ')']);
+    }}
+  }} catch (e) {{ /* a calendar that cannot be read does not hide the others */ }}
+}}
+found.sort((a, b) => a[0] - b[0]);
+const lines = found.slice(0, {MAX_EVENTS}).map((x) => x[1]);
+if (found.length > {MAX_EVENTS}) lines.push('… and ' + (found.length - {MAX_EVENTS}) + ' more');
+lines.join('\\n');"
+    )
+}
+
 /// Calendar events (local time) for today or the next 7 days; also used by briefings (M104).
 pub(crate) fn read_calendar(scope: &str) -> Result<ToolOutput, String> {
     #[cfg(not(target_os = "macos"))]
@@ -138,24 +170,9 @@ pub(crate) fn read_calendar(scope: &str) -> Result<ToolOutput, String> {
         let days = if scope.trim().eq_ignore_ascii_case("today") {
             1
         } else {
-            7
+            8
         };
-        let script = format!(
-            "const app = Application('Calendar');\n\
-             const now = new Date();\n\
-             const end = new Date(now.getTime() + {days} * 86400000);\n\
-             const out = [];\n\
-             for (const cal of app.calendars()) {{\n\
-               const name = cal.name();\n\
-               for (const ev of cal.events.whose({{ _and: [{{ startDate: {{ _greaterThanEquals: now }} }}, {{ startDate: {{ _lessThanEquals: end }} }}] }})()) {{\n\
-                 const d = ev.startDate(); const p = (n) => String(n).padStart(2, '0');\n\
-                 out.push(d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ' · ' + ev.summary() + ' (' + name + ')');\n\
-                 if (out.length >= 20) break;\n\
-               }}\n\
-               if (out.length >= 20) break;\n\
-             }}\n\
-             out.join('\\n');"
-        );
+        let script = calendar_script(days);
         let out = std::process::Command::new("osascript")
             .args(["-l", "JavaScript", "-e", &script])
             .output()
@@ -170,7 +187,11 @@ pub(crate) fn read_calendar(scope: &str) -> Result<ToolOutput, String> {
         }
         let body = String::from_utf8_lossy(&out.stdout).trim().to_string();
         let content = if body.is_empty() {
-            format!("No calendar events scheduled in the next {days} day(s).")
+            if days == 1 {
+                "No more calendar events today.".to_string()
+            } else {
+                "No calendar events scheduled in the next 7 days.".to_string()
+            }
         } else {
             body
         };
@@ -583,7 +604,10 @@ fn lock_screen() -> Result<String, String> {
         .arg("lock-session")
         .status()
         .is_ok_and(|s| s.success());
-    if ok {
+    if ok && cfg!(target_os = "macos") {
+        // macOS locks on display sleep only when a password is asked for right away.
+        Ok("Turned the display off. Your Mac locks if “Require password after display is turned off” is set to Immediately in System Settings › Lock Screen.".into())
+    } else if ok {
         Ok("Locked the screen.".into())
     } else {
         Err("Could not lock the screen.".into())
@@ -1346,6 +1370,15 @@ pub fn outcome_list(state: State<'_, AppState>) -> Vec<OutcomeEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_calendar_is_asked_for_the_right_days() {
+        let today = calendar_script(1);
+        assert!(today.contains("now.getDate() + 1)"));
+        assert!(today.contains("endDate: { _greaterThan: now }"));
+        assert!(today.ends_with("lines.join('\\n');"));
+        assert!(calendar_script(8).contains("now.getDate() + 8)"));
+    }
 
     #[test]
     fn home_file_and_folder_tools_read_safely_and_block_binary() {

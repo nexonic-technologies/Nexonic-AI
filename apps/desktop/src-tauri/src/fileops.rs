@@ -124,7 +124,7 @@ pub fn existing(raw: &str, home: &Path) -> Result<PathBuf, String> {
         .canonicalize()
         .map_err(|_| format!("{} was not found.", raw.trim()))?;
     check_inside(&real, &home_real)?;
-    Ok(real)
+    Ok(crate::computer::plain_path(real))
 }
 
 /// A path that must not exist yet, whose parent folder exists inside home.
@@ -144,6 +144,7 @@ pub fn fresh(raw: &str, home: &Path) -> Result<PathBuf, String> {
         .map_err(|_| "The folder it should go in does not exist.".to_string())?;
     let target = parent.join(&name);
     check_inside(&target, &home_real)?;
+    let target = crate::computer::plain_path(target);
     if target.exists() {
         return Err(format!(
             "{} already exists; Nexo never overwrites files.",

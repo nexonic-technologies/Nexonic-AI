@@ -6,7 +6,7 @@
 //! and persist an inspectable Activity View timeline inside encrypted SQLite (`AppState`).
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
 use nexonic_memory_engine::persist::PersistentMemory;
@@ -26,7 +26,9 @@ pub const WATCHER_PAUSED_KEY: &str = "triggers.paused";
 const MAX_TRIGGERS: usize = 24;
 const MAX_TIMELINE: usize = 64;
 const WATCHER_INTERVAL_SECS: u64 = 60;
-const MAX_FOLDER_ITEMS: usize = 200;
+const MAX_FOLDER_ITEMS: usize = 5_000;
+/// Files the system writes on its own: not a change the user cares about.
+const SYSTEM_FILES: &[&str] = &[".DS_Store", ".localized", "desktop.ini", "Thumbs.db"];
 
 static LAST_WATCHER_TICK: AtomicU64 = AtomicU64::new(0);
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -149,6 +151,9 @@ pub fn fingerprint_folder(path: &Path) -> Result<(String, String), String> {
     let mut rows = Vec::new();
     for entry in rd.flatten().take(MAX_FOLDER_ITEMS) {
         let name = entry.file_name().to_string_lossy().into_owned();
+        if SYSTEM_FILES.contains(&name.as_str()) {
+            continue;
+        }
         let meta = match entry.metadata() {
             Ok(m) => m,
             Err(_) => continue,
@@ -521,7 +526,30 @@ pub fn maybe_tick(app: &AppHandle) {
         return;
     }
     LAST_WATCHER_TICK.store(now, Ordering::Relaxed);
+    // Watched pages can take many seconds to answer: reminders must not wait for them.
+    if CHECKING
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
+        .is_err()
+    {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let _done = Checking;
+        check_and_tell(&app);
+    });
+}
 
+/// One background check at a time; the mark goes away however it ends.
+static CHECKING: AtomicBool = AtomicBool::new(false);
+struct Checking;
+impl Drop for Checking {
+    fn drop(&mut self) {
+        CHECKING.store(false, Ordering::Release);
+    }
+}
+
+fn check_and_tell(app: &AppHandle) {
     let state = app.state::<AppState>();
     let fired = evaluate_once(&state);
     if fired.is_empty() {
@@ -801,6 +829,22 @@ pub fn activity_log_event(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_file_in_a_full_folder_is_noticed_and_system_files_are_not() {
+        let dir = std::env::temp_dir().join(format!("nx-watch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for i in 0..350 {
+            std::fs::write(dir.join(format!("{i}.txt")), "x").unwrap();
+        }
+        let before = fingerprint_folder(&dir).unwrap().0;
+        std::fs::write(dir.join(".DS_Store"), "system").unwrap();
+        assert_eq!(fingerprint_folder(&dir).unwrap().0, before);
+        std::fs::write(dir.join("invoice.pdf"), "new").unwrap();
+        assert_ne!(fingerprint_folder(&dir).unwrap().0, before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn validates_trigger_kinds_and_blocks_private_urls_or_outside_home() {
