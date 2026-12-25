@@ -28,6 +28,14 @@ pub fn request_body(p: &Provider, model: &str, messages: &[Message], opts: GenOp
                 "max_tokens"
             };
             body[key] = json!(opts.max_tokens);
+            if opts.quick {
+                // Models without thinking refuse this one, then it is left out (adapt).
+                match p.id {
+                    "openrouter" => body["reasoning"] = json!({ "effort": "low" }),
+                    "openai" | "gemini" => body["reasoning_effort"] = json!("low"),
+                    _ => {}
+                }
+            }
             body
         }
         Wire::Anthropic => {
@@ -154,6 +162,15 @@ fn adapt(status: u16, answer: &str, body: &mut Value) -> bool {
     let Some(b) = body.as_object_mut() else {
         return false;
     };
+    if ["reasoning", "thinking", "effort"]
+        .iter()
+        .any(|w| said.contains(w))
+    {
+        let had = b.remove("reasoning_effort").is_some() | b.remove("reasoning").is_some();
+        if had {
+            return true;
+        }
+    }
     if said.contains("temperature") {
         return b.remove("temperature").is_some();
     }
@@ -231,7 +248,7 @@ pub fn chat(
         let status = resp.status();
         let text = resp.text().unwrap_or_default();
         tries += 1;
-        if tries > 3 || !adapt(status.as_u16(), &text, &mut body) {
+        if tries > 4 || !adapt(status.as_u16(), &text, &mut body) {
             return Err(refusal(p, status, &text));
         }
         resp = send(&body)?;
@@ -389,6 +406,28 @@ mod tests {
         assert_eq!(b["max_tokens"], 1_024);
         assert!(!adapt(402, "You can only afford 10", &mut b));
         assert!(!adapt(402, "Payment required", &mut b));
+    }
+
+    #[test]
+    fn small_steps_think_briefly_where_the_provider_knows_how() {
+        let quick = GenOptions {
+            quick: true,
+            ..Default::default()
+        };
+        let ask = |id: &str, o| request_body(provider(id).unwrap(), "m", &msgs(), o);
+        assert_eq!(ask("openai", quick)["reasoning_effort"], "low");
+        assert_eq!(ask("openrouter", quick)["reasoning"]["effort"], "low");
+        assert!(ask("anthropic", quick).get("reasoning_effort").is_none());
+        assert!(ask("openai", GenOptions::default())
+            .get("reasoning_effort")
+            .is_none());
+        // A model that does not think refuses it once, and is asked without.
+        let mut b = ask("openai", quick);
+        let no =
+            r#"{"error":{"message":"Unrecognized request argument supplied: reasoning_effort"}}"#;
+        assert!(adapt(400, no, &mut b));
+        assert!(b.get("reasoning_effort").is_none());
+        assert!(!adapt(400, no, &mut b));
     }
 
     #[test]

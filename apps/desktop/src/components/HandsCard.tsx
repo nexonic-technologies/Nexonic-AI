@@ -21,17 +21,17 @@ function shortcutFrom(e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "a
   return [...mods, e.code].join("+");
 }
 
-/** Shows the shortcut and lets you press a new one. */
-export function ShortcutRow() {
+/** Shows a shortcut and lets you press a new one. */
+export function ShortcutRow({ what = "window", says }: { what?: "window" | "talk"; says: string }) {
   const [view, setView] = useState<ShortcutView | null>(null);
   const [asking, setAsking] = useState(false);
   const [err, setErr] = useState("");
-  useEffect(() => { void ipc.ambientShortcut().then(setView).catch(() => undefined); }, []);
+  useEffect(() => { void ipc.ambientShortcut(what).then(setView).catch(() => undefined); }, [what]);
   const save = (s: string) => {
     setErr("");
-    void ipc.ambientShortcutSet(s).then((v) => { if (v) setView(v); setAsking(false); }).catch((e) => setErr(String(e)));
+    void ipc.ambientShortcutSet(s, what).then((v) => { if (v) setView(v); setAsking(false); }).catch((e) => setErr(String(e)));
   };
-  const keys = shortcutKeys(view?.shortcut ?? "CmdOrCtrl+Shift+Space");
+  const keys = shortcutKeys(view?.shortcut ?? (what === "talk" ? "Alt+Shift+Space" : "CmdOrCtrl+Shift+Space"));
   return (
     <>
       <div className="kbd-row">
@@ -46,7 +46,7 @@ export function ShortcutRow() {
                 if (s) save(s);
               }} />
           : keys.map((k) => <kbd key={k}>{k}</kbd>)}
-        <span className="muted">shows or hides it from any app · Esc hides it</span>
+        <span className="muted">{says}</span>
         {inDesktop() && !asking && <button type="button" className="ghost" onClick={() => { setErr(""); setAsking(true); }}>Change</button>}
         {view && !view.isDefault && !asking && <button type="button" className="ghost" onClick={() => save("")}>Reset</button>}
       </div>

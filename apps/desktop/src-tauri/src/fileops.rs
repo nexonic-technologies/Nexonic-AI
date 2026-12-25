@@ -187,11 +187,18 @@ pub fn run_recorded(op: &FileOp, home: &Path) -> Result<FileOutcome, String> {
                 return Err("That text is too long to write in one step.".into());
             }
             let file = fresh(p, home)?;
+            let ext = file
+                .extension()
+                .map(|e| e.to_string_lossy().to_ascii_lowercase())
+                .unwrap_or_default();
+            // Word and Excel files are made from the text; anything else is the text.
+            let made = crate::office::from_text(&ext, text).transpose()?;
+            let bytes = made.as_deref().unwrap_or(text.as_bytes());
             std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .open(&file)
-                .and_then(|mut f| std::io::Write::write_all(&mut f, text.as_bytes()))
+                .and_then(|mut f| std::io::Write::write_all(&mut f, bytes))
                 .map_err(|e| format!("Could not write the file: {e}"))?;
             Ok(FileOutcome {
                 summary: format!(

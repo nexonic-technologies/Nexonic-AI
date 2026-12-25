@@ -421,7 +421,7 @@ fn extract_zip_entry(bytes: &[u8], entry_name: &str) -> Result<Vec<u8>, String> 
     Err("Could not find the text body inside that document.".into())
 }
 
-fn extract_ooxml_or_odf_text(bytes: &[u8], is_docx: bool) -> Result<String, String> {
+pub(crate) fn extract_ooxml_or_odf_text(bytes: &[u8], is_docx: bool) -> Result<String, String> {
     use quick_xml::events::Event;
     use quick_xml::Reader;
 
@@ -515,6 +515,14 @@ fn extract_ooxml_or_odf_text(bytes: &[u8], is_docx: bool) -> Result<String, Stri
                     && ((is_docx && collect_text) || (!is_docx && odt_text_depth > 0))
                 {
                     out.push_str(&decode_entities(e.as_ref()));
+                }
+            }
+            // "R&amp;D": the reader hands over what stands for a sign on its own.
+            Ok(Event::GeneralRef(e)) => {
+                if skip_depth == 0
+                    && ((is_docx && collect_text) || (!is_docx && odt_text_depth > 0))
+                {
+                    out.push_str(&decode_entities(&format!("&{};", e.as_ref())));
                 }
             }
             Ok(Event::CData(e)) => {

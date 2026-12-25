@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
+import { Reply } from "./Reply";
 import type { TurnTool } from "../lib/conversation";
 import { inDesktop, ipc } from "../lib/ipc";
 import { batchAutoContinues, batchSettled, runsWithoutAsking } from "../lib/agent";
@@ -7,7 +8,7 @@ import { describeTool, useRemoteAnswer } from "../lib/answers";
 import { TOOL_LABEL } from "../lib/toolNames";
 
 /** Tools that change something or reach a person; they always show "Confirm". */
-const CONFIRM_TOOLS = new Set<TurnTool["kind"]>(["send_email", "system_setting", "file_op", "clipboard", "document", "sheet", "undo", "goal", "schedule", "reminders"]);
+const CONFIRM_TOOLS = new Set<TurnTool["kind"]>(["send_email", "system_setting", "file_op", "clipboard", "document", "sheet", "undo", "goal", "schedule", "reminders", "watch"]);
 
 /** What waits for your OK. An email or a file is shown as it will be, not as the line Nexo wrote. */
 function Asked({ tool }: { tool: TurnTool }) {
@@ -20,7 +21,8 @@ function Asked({ tool }: { tool: TurnTool }) {
         {mail
           ? <>{TOOL_LABEL.send_email} to <b dir="ltr">{parts[0]!.trim()}</b>: <b dir="auto">{parts[1]!.trim()}</b></>
           : <>{TOOL_LABEL.file_op}: <b dir="ltr">{parts[0]!.trim().replace(/_/g, " ")} · {parts[1]!.trim()}</b></>}
-        <span className="tool-text" dir="auto">{text}</span>
+        {/* Shown as the Word file or sheet will look, not with its marks. */}
+        {/\.(docx|xlsx)$/i.test(parts[1]!.trim()) ? <span className="tool-paper"><Reply text={text} /></span> : <span className="tool-text" dir="auto">{text}</span>}
       </span>
     );
   }

@@ -308,6 +308,27 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
       void listening.start();
     }
   };
+  // Without a microphone there is no conversation to wait for; the reason is shown in the chat.
+  useEffect(() => {
+    if (!listening.error) return;
+    voiceRef.current.end();
+    setDrawerOpen(true);
+  }, [listening.error]);
+
+  /** M119, the talk shortcut: start talking, or stop everything Nexo does right now. */
+  const talkRef = useRef<() => void>(() => undefined);
+  talkRef.current = () => {
+    if (voice.active || listening.phase !== "idle" || agent.operating || speaker.talking || convo.busy) {
+      agent.halt();
+      convo.stop();
+      speaker.stop();
+      voice.end();
+      void listening.stop();
+      setSay({ kind: ai(), text: "Stopped." });
+      return;
+    }
+    wakeRef.current("");
+  };
   /** Asked fresh each time: the brain can have changed in the main window, and this one may just have opened. */
   const brainReady = async (): Promise<boolean> => {
     const b = await ipc.brainStatus().catch(() => null);
@@ -370,6 +391,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
       const listen = <T,>(event: string, run: (e: { payload: T }) => void) => listenAny<T>(event, run, { target: "mascot" });
       const subs = await Promise.all([
         listen<{ rest: string }>("nexo-wake", (e) => wakeRef.current(e.payload?.rest ?? "")),
+        listen("nexo-talk", () => talkRef.current()),
         listen<{ kind: string; context: string }>("nexo-briefing", (e) => briefRef.current(e.payload.kind, e.payload.context)),
         listen<{ title: string; at: string; minutes: number }>("nexo-headsup", (e) => headsRef.current(e.payload)),
         listen<{ id: string; text: string }>("remote-task", (e) => remoteRef.current(e.payload.id, e.payload.text)),
@@ -982,6 +1004,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
                   </span>
                 </div>
               )}
+              {listening.error && <p className="chat-error" role="alert">{listening.error} <button type="button" className="link" onClick={listening.clearError}>OK</button></p>}
               <OperatingBanner agent={agent} className="nexo-watch-banner" buttonClass="nexo-qpill" onStop={() => { agent.halt(); convo.stop(); }} />
               {/* While Nexo works, the steps and what waits for your OK need the room. */}
               <div className="nexo-quick-pills" hidden={agent.operating || waitingStep}>

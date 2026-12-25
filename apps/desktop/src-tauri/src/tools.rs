@@ -1093,6 +1093,19 @@ async fn tool_run_inner(
                 truncated: false,
             })
         }
+        // M119: from now on Nexo looks at something, and does what was asked when it happens.
+        "watch" => {
+            if !confirmed.unwrap_or(false) {
+                return Err("Watching something needs your confirmation.".into());
+            }
+            Ok(ToolOutput {
+                content: crate::triggers::add_from_tool(&app, &target)?,
+                title: "Watching".into(),
+                kind,
+                target,
+                truncated: false,
+            })
+        }
         "reminders" => {
             let (title, content) = crate::reminders::run(&app, &target)?;
             Ok(ToolOutput {

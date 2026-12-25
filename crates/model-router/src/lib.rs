@@ -291,6 +291,8 @@ pub fn provider(id: &str) -> Option<&'static Provider> {
 pub struct GenOptions {
     pub max_tokens: u32,
     pub temperature: f32,
+    /// A small step in a row of many (work in an app): think briefly, someone is watching.
+    pub quick: bool,
 }
 
 impl GenOptions {
@@ -306,6 +308,7 @@ impl Default for GenOptions {
         Self {
             max_tokens: Self::LONG,
             temperature: 0.7,
+            quick: false,
         }
     }
 }

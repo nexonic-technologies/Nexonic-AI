@@ -30,6 +30,7 @@ function status(g: Goal, working: boolean, off: boolean): string {
   if (g.state === "done") return "Finished";
   if (g.state === "paused") return `Paused${g.why ? `: ${g.why}` : ""}`;
   if (g.state === "waiting") return "Waiting for you";
+  if (g.watcher && !g.events?.length) return "Rests until it happens again";
   if (off) return "Waiting: background reasoning is off";
   return `Next: ${time(g.nextAt)}${g.why ? ` (last time: ${g.why})` : ""}`;
 }
@@ -127,7 +128,7 @@ export function GoalsCard({ api = HERE, onPrivacy }: { api?: GoalsApi; onPrivacy
                   {g.state === "done" || g.state === "paused"
                     ? <button type="button" className="ghost" disabled={busy} onClick={() => void run(api.control(g.id, "resume"))}>Go on</button>
                     : <>
-                        {g.state === "active" && view?.working !== g.id && <button type="button" className="ghost" disabled={busy || view?.off} onClick={() => void run(api.control(g.id, "now"))}>Work now</button>}
+                        {g.state === "active" && view?.working !== g.id && (!g.watcher || !!g.events?.length) && <button type="button" className="ghost" disabled={busy || view?.off} onClick={() => void run(api.control(g.id, "now"))}>Work now</button>}
                         <button type="button" className="ghost" disabled={busy} onClick={() => void run(api.control(g.id, "pause"))}>Pause</button>
                       </>}
                   <button type="button" className="ghost danger" disabled={busy} onClick={() => void run(api.control(g.id, "delete"))}>Delete</button>
@@ -137,7 +138,7 @@ export function GoalsCard({ api = HERE, onPrivacy }: { api?: GoalsApi; onPrivacy
               {g.result && <p className="goal-result">{g.result}</p>}
               {(g.plan.length > 0 || g.notes.length > 0) && (
                 <details>
-                  <summary className="small">Plan and notes ({g.notes.length}) · round {g.runs} of {g.maxRuns}</summary>
+                  <summary className="small">Plan and notes ({g.notes.length}) {g.watcher ? ` · worked ${g.runs}×` : ` · round ${g.runs} of ${g.maxRuns}`}</summary>
                   {g.plan.length > 0 && <ul className="goal-plan">{g.plan.map((p, i) => <li key={i} className={p.done ? "done" : ""}>{p.done ? "✓" : "○"} {p.text}</li>)}</ul>}
                   <ul className="goal-notes">{[...g.notes].reverse().map((n, i) => <li key={i}><small className="muted">{time(n.at)}</small> {n.text}</li>)}</ul>
                 </details>

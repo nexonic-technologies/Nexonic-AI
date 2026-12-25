@@ -7,9 +7,9 @@ import type { PresenceState } from "@nexonic/design-system";
 import type { MotionLevel } from "@nexonic/design-system";
 import { Icon, type IconName } from "../components/Icon";
 import { describeStep } from "../lib/answers";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccessProfile, type AuthorityTier, type BackgroundSettings, type CustomRulesState, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type MascotPrefs, type MemorySummary, type MemoryView, type PermissionsView, type Personalization, type ProactiveState, type RuleTargetKind, type SkillsState, type SystemInfo, type TimelineCategory, type TriggerKind, type TriggersState, type VoiceStatus, type WakeStatus, type BriefingPrefs, type KnowledgePrefs, type PersonOrProject, type UndoEntry, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccessProfile, type AuthorityTier, type BackgroundSettings, type CustomRulesState, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type MascotPrefs, type MemorySummary, type MemoryView, type PermissionsView, type Personalization, type ProactiveState, type RuleTargetKind, type SkillsState, type SystemInfo, type TimelineCategory, type TriggersState, type VoiceStatus, type WakeStatus, type BriefingPrefs, type KnowledgePrefs, type PersonOrProject, type UndoEntry, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
 import { DEFAULT_MASCOT_PREFS, loadMascotPrefs, saveMascotPrefs } from "../lib/mascot";
-import { TRIGGER_KIND_LABEL, TRIGGER_PLACEHOLDER, WEB_EMPTY_TRIGGERS, createWebTrigger, filterTimelineEvents, validateWebTriggerInput } from "../lib/activityView";
+import { WEB_EMPTY_TRIGGERS, filterTimelineEvents } from "../lib/activityView";
 import type { Turn } from "../lib/conversation";
 import { DEFAULT_VOICE_PREFS, type VoicePrefs } from "../lib/voice";
 import { usePersisted } from "../lib/store";
@@ -26,6 +26,7 @@ const ShortcutRow = lazy(() => import("../components/HandsCard").then((m) => ({ 
 const PointerRow = lazy(() => import("../components/HandsCard").then((m) => ({ default: m.PointerRow })));
 const LicensingScreen = lazy(() => import("./Licensing").then((m) => ({ default: m.LicensingScreen })));
 const WebCard = lazy(() => import("../components/WebCard").then((m) => ({ default: m.WebCard })));
+const WatchersCard = lazy(() => import("../components/WatchersCard").then((m) => ({ default: m.WatchersCard })));
 const GoalsCard = lazy(() => import("../components/GoalsCard").then((m) => ({ default: m.GoalsCard })));
 const CalendarCard = lazy(() => import("../components/CalendarCard").then((m) => ({ default: m.CalendarCard })));
 const EmailAccountCard = lazy(() => import("../components/EmailAccountCard").then((m) => ({ default: m.EmailAccountCard })));
@@ -799,6 +800,17 @@ function ProactiveCard({ ctx }: { ctx: ScreenCtx }) {
   const [checking, setChecking] = useState(false);
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
+  const [ideas, setIdeas] = useState(false);
+  useEffect(() => { void ipc.ideasState().then((s) => { if (s) { setIdeas(s.on); setChecking(s.looking); } }).catch(() => undefined); }, []);
+  const lookAround = () => {
+    setNote("");
+    setErr("");
+    setChecking(true);
+    void ipc.ideasLook()
+      .then((n) => setNote(n ? `${n} new ${n === 1 ? "idea" : "ideas"}.` : "Looked around: nothing worth your time right now."))
+      .catch((e) => setErr(String(e)))
+      .finally(() => setChecking(false));
+  };
 
   useEffect(() => {
     let gone = false;
@@ -872,6 +884,13 @@ function ProactiveCard({ ctx }: { ctx: ScreenCtx }) {
           <Icon name="refresh" size={13} />{checking ? "Checking…" : "Check in now"}
         </button>
       </div>
+      <div className="proactive-bar">
+        <label className="inline-switch">Look around for things {ai()} could do for me
+          <Toggle on={ideas} disabled={!on || !inDesktop()} onChange={(v) => { setIdeas(v); void ipc.ideasSet(v).then((s) => { if (s) setIdeas(s.on); }).catch((e) => setErr(String(e))); }} label="Look around for ideas" />
+        </label>
+        {ideas && on && <button type="button" className="secondary" disabled={checking} onClick={lookAround}><Icon name="search" size={13} />{checking ? "Looking…" : "Look now"}</button>}
+      </div>
+      {ideas && <p className="muted small">Every three hours during the day {ai()} looks at what you allowed (unread email, calendar, files, web) and offers what it could do. It changes nothing by itself. What it reads goes to the brain you chose in Intelligence{ctx.brain && ctx.brain.active !== "local" ? <>, now <b>{ctx.brainName}</b></> : null}.</p>}
       {state === null ? null : items.length === 0
         ? <p className="muted">{inDesktop() ? (on ? `No proactive notes yet. ${ai()} checks in quietly on this device every 30 minutes when Focus items or routines exist.` : "Turn on Background reasoning above to receive occasional helpful nudges about Today's Focus and routines.") : "Proactive check-ins and background notes run on this device in the desktop app."}</p>
         : (
@@ -883,9 +902,15 @@ function ProactiveCard({ ctx }: { ctx: ScreenCtx }) {
                   <div className="sug-copy">
                     <b>{a.title}</b>
                     <small>{a.body}</small>
-                    <small>{a.kind === "focus" ? "Focus" : a.kind === "routine" ? "Routine" : "Check-in"} · {ago(a.createdAt)}</small>
+                    <small>{a.kind === "idea" ? "Idea" : a.kind === "focus" ? "Focus" : a.kind === "routine" ? "Routine" : "Check-in"} · {ago(a.createdAt)}</small>
                   </div>
-                  <button className="primary-btn" onClick={() => {
+                  {a.task && <button type="button" className="primary-btn" title={a.task} onClick={() => {
+                    if (!ctx.brain?.ready) { setErr(`${ai()} needs a brain for that: pick one in Intelligence.`); return; }
+                    void ipc.ideasTake(a.id)
+                      .then((task) => { if (task) ctx.runRoutine({ id: a.id, kind: "ask", text: task, time: "00:00", repeat: "once", enabled: true }); })
+                      .catch((e) => setErr(String(e)));
+                  }}>Do it</button>}
+                  <button type="button" className={a.task ? "secondary" : "primary-btn"} onClick={() => {
                     void ipc.proactiveMarkSeen(a.id);
                     ctx.talkTo("Nexo", `"${a.title}"`);
                   }}>Ask {ai()}</button>
@@ -899,137 +924,6 @@ function ProactiveCard({ ctx }: { ctx: ScreenCtx }) {
       {err && <p className="small proactive-err" role="alert">{err}</p>}
       {note && <p className="small sug-note" role="status">{note}</p>}
       <p className="muted small">Runs locally at most once per 30 minutes using Today&apos;s Focus, active routines, and learned notes — nothing leaves your device for background checks.{voiceOn ? " Proactive voice is on, so new notes can also be read aloud." : " Proactive voice is off, so notes stay visual until you open them."}</p>
-    </Card>
-  );
-}
-
-function EventTriggersCard({
-  ctx,
-  ts,
-  setTs,
-}: {
-  ctx: ScreenCtx;
-  ts: TriggersState;
-  setTs: React.Dispatch<React.SetStateAction<TriggersState>>;
-}) {
-  const [title, setTitle] = useState("");
-  const [kind, setKind] = useState<TriggerKind>("folder_watch");
-  const [target, setTarget] = useState("");
-  const [prompt, setPrompt] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-
-  const add = (e: FormEvent) => {
-    e.preventDefault();
-    setErr("");
-    if (!inDesktop()) {
-      const msg = validateWebTriggerInput(kind, title, target);
-      if (msg) { setErr(msg); return; }
-      const item = createWebTrigger(title, kind, target, prompt);
-      setTs((cur) => ({
-        ...cur,
-        triggers: [...cur.triggers, item],
-        timeline: [
-          ...cur.timeline,
-          { id: `ev-${Date.now()}`, at: Math.floor(Date.now() / 1000), category: "trigger", title: `Trigger added: ${item.title}`, detail: `${TRIGGER_KIND_LABEL[kind]} watching ${item.target}`, status: "waiting", trace: `Preview watcher (${kind})` },
-        ],
-      }));
-      setTitle(""); setTarget(""); setPrompt("");
-      ctx.log("activity", `Added event trigger: ${item.title}`);
-      return;
-    }
-    setBusy(true);
-    void ipc.triggersAdd(title, kind, target, prompt)
-      .then((res) => { if (res) setTs(res); setTitle(""); setTarget(""); setPrompt(""); ctx.log("activity", `Added event trigger: ${title.trim()}`); })
-      .catch((ex) => setErr(String(ex)))
-      .finally(() => setBusy(false));
-  };
-
-  const pauseAll = () => {
-    const next = !ts.watcherPaused;
-    if (!inDesktop()) { setTs((cur) => ({ ...cur, watcherPaused: next })); return; }
-    void ipc.triggersPause("__all__", next).then((res) => { if (res) setTs(res); });
-  };
-
-  const runNow = () => {
-    setErr("");
-    if (!inDesktop()) {
-      setTs((cur) => ({
-        ...cur,
-        timeline: [
-          ...cur.timeline,
-          { id: `ev-${Date.now()}`, at: Math.floor(Date.now() / 1000), category: "trigger", title: "Preview watcher check", detail: `${cur.triggers.filter((t) => t.enabled && !t.paused).length} active trigger(s) checked (full OS watch runs in desktop tray).`, status: "done" },
-        ],
-      }));
-      return;
-    }
-    setBusy(true);
-    void ipc.triggersRunNow().then((res) => { if (res) setTs(res); }).catch((ex) => setErr(String(ex))).finally(() => setBusy(false));
-  };
-
-  return (
-    <Card
-      title="Event triggers & background watcher (M70)"
-      icon="radar"
-      meta={<Tag kind={ts.stopped || ts.watcherPaused ? "off" : "live"}>{ts.stopped ? "Emergency stop" : ts.watcherPaused ? "Paused" : `${ts.triggers.filter((t) => t.enabled && !t.paused).length} watching`}</Tag>}
-      wide
-    >
-      <div className="proactive-bar" style={{ marginBottom: 8 }}>
-        <p className="muted small" style={{ margin: 0 }}>Watch folders inside your home directory, public web page changes, or deadlines cleanly in strictly read-only mode (obeys M68 Custom Rules &amp; Emergency Stop).</p>
-        <div className="ft-actions" style={{ marginTop: 0 }}>
-          <button type="button" className="secondary" onClick={pauseAll}>{ts.watcherPaused ? "Resume all" : "Pause all"}</button>
-          <button type="button" className="primary-btn" disabled={busy || ts.stopped} onClick={runNow}>{busy ? "Checking…" : "Check now"}</button>
-        </div>
-      </div>
-
-      <form className="wf-add-row" onSubmit={add} style={{ marginBottom: 10 }}>
-        <select className="field" aria-label="Trigger kind" value={kind} onChange={(e) => setKind(e.target.value as TriggerKind)}>
-          <option value="folder_watch">Folder change</option>
-          <option value="web_diff">Web page diff</option>
-          <option value="countdown">Countdown timer</option>
-        </select>
-        <input className="field" aria-label="Trigger title" placeholder="Title (e.g. Watch Downloads)" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <input className="field" aria-label="Trigger target" placeholder={TRIGGER_PLACEHOLDER[kind]} value={target} onChange={(e) => setTarget(e.target.value)} />
-        <button type="submit" className="secondary" disabled={busy || !title.trim() || !target.trim()}><Icon name="plus" size={13} />Add</button>
-      </form>
-      <input className="field" aria-label="Optional action note" placeholder="Optional note/prompt when triggered (e.g. Summarize new PDFs)" value={prompt} onChange={(e) => setPrompt(e.target.value)} style={{ marginBottom: 8 }} />
-      {err && <p className="small proactive-err" role="alert">{err}</p>}
-
-      {ts.triggers.length === 0 ? (
-        <p className="muted">No event triggers yet. Add a home folder, public webpage, or countdown above to run persistent read-only watches.</p>
-      ) : (
-        <ul className="list trigger-list">
-          {ts.triggers.map((t) => (
-            <li key={t.id}>
-              <Tag kind={t.enabled && !t.paused ? "live" : "off"}>{TRIGGER_KIND_LABEL[t.kind]}</Tag>
-              <div className="sug-copy">
-                <b>{t.title}</b>
-                <small>{t.target} · fired {t.fireCount}x{t.paused ? " · paused" : ""}</small>
-              </div>
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => inDesktop() ? void ipc.triggersPause(t.id, !t.paused).then((r) => r && setTs(r)) : setTs((c) => ({ ...c, triggers: c.triggers.map((x) => x.id === t.id ? { ...x, paused: !x.paused } : x) }))}
-              >
-                {t.paused ? "Resume" : "Pause"}
-              </button>
-              <Toggle
-                on={t.enabled}
-                onChange={(v) => inDesktop() ? void ipc.triggersToggle(t.id, v).then((r) => r && setTs(r)) : setTs((c) => ({ ...c, triggers: c.triggers.map((x) => x.id === t.id ? { ...x, enabled: v } : x) }))}
-                label={`Enable trigger ${t.title}`}
-              />
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label={`Delete trigger ${t.title}`}
-                onClick={() => inDesktop() ? void ipc.triggersDelete(t.id).then((r) => r && setTs(r)) : setTs((c) => ({ ...c, triggers: c.triggers.filter((x) => x.id !== t.id) }))}
-              >
-                <Icon name="x" size={12} />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
     </Card>
   );
 }
@@ -1117,8 +1011,9 @@ function ActivityScreen({ ctx }: { ctx: ScreenCtx }) {
     <Page id="activity" actions={ts.stopped ? <button type="button" className="secondary" onClick={() => ctx.go("privacy")}>Resume in Privacy</button> : undefined}>
       <div className="page-grid two">
         <Suspense fallback={null}><GoalsCard onPrivacy={() => ctx.go("privacy")} /></Suspense>
+        <Suspense fallback={null}><WatchersCard ts={ts} setTs={setTs} thinks={!!ctx.perms && !ctx.perms.stopped && ctx.perms.items.some((i) => i.capability === "BackgroundReasoning" && i.granted)} onPrivacy={() => ctx.go("privacy")} log={(t) => ctx.log("radar", t)} /></Suspense>
+        <ProactiveCard ctx={ctx} />
         <LiveActivityTimelineCard ctx={ctx} ts={ts} setTs={setTs} />
-        <EventTriggersCard ctx={ctx} ts={ts} setTs={setTs} />
         <Card title="Reminders & routines" icon="bell" meta={list === null ? "…" : <Tag kind="live">{list.filter((r) => r.enabled).length} on</Tag>} wide>
           <RoutineForm onAdd={(r) => ctx.updateRoutines((l) => [...l, r])} />
           {sorted.length === 0
@@ -1142,7 +1037,6 @@ function ActivityScreen({ ctx }: { ctx: ScreenCtx }) {
                 <li key={`${a.at}-${a.text}`}><Icon name={a.icon} size={14} /><span>{a.text}</span><small>{new Date(a.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</small></li>
               ))}</ul>}
         </Card>
-        <ProactiveCard ctx={ctx} />
         <Suspense fallback={null}>
           <ParallelTasksCard />
         </Suspense>
@@ -1488,6 +1382,7 @@ const TARGET_LABEL: Record<RuleTargetKind, string> = {
   remind: "Set reminders",
   schedule: "Plan tasks",
   reminders: "Reminder list",
+  watch: "Watch for something",
   background: "Background scans",
 };
 
@@ -1733,7 +1628,10 @@ function AmbientScreen({ ctx }: { ctx: ScreenCtx }) {
         <MascotControlsCard ctx={ctx} />
         <Card title={`${ai()} beside your work`} icon="layers" meta={<Tag kind={inDesktop() ? "live" : "partial"}>{inDesktop() ? "Active" : "Desktop app"}</Tag>} wide>
           <p>A small floating window that stays above your other apps. Type or talk to {ai()} without leaving what you're doing.</p>
-          <Suspense fallback={null}><ShortcutRow /></Suspense>
+          <Suspense fallback={null}>
+            <ShortcutRow says="shows or hides it from any app · Esc hides it" />
+            <ShortcutRow what="talk" says={`starts talking with ${ai()} from any app, and stops it`} />
+          </Suspense>
           <ul className="checks">
             <li><Icon name="check" size={14} />Same brain, voices, memory and permissions as this window.</li>
             <li><Icon name="check" size={14} />Includes quick context tools right beside your input (Screen, Selected text, Files &amp; Spotlight search, Website, Camera) plus file drag-and-drop.</li>

@@ -50,5 +50,10 @@
   { "about": "reminders and tasks at a time",
     "reply": "TOOL: remind me tomorrow 17:00 | Call Ali\nTOOL: schedule 08:00 | Sum up my unread email | weekdays\nTOOL: reminders",
     "text": "",
-    "tools": [["remind", "tomorrow 17:00 | Call Ali"], ["schedule", "08:00 | Sum up my unread email | weekdays"], ["reminders", "list"]] }
+    "tools": [["remind", "tomorrow 17:00 | Call Ali"], ["schedule", "08:00 | Sum up my unread email | weekdays"], ["reminders", "list"]] },
+  {
+    "about": "something to watch",
+    "reply": "I will look out for it.\nTOOL: watch email | from ali@example.com | Sum it up in two lines",
+    "text": "I will look out for it.",
+    "tools": [["watch", "email | from ali@example.com | Sum it up in two lines"]] }
 ]

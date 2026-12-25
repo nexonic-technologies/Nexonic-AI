@@ -523,6 +523,7 @@ mod tests {
                 GenOptions {
                     max_tokens: 80,
                     temperature: 0.2,
+                    ..Default::default()
                 },
                 Arc::new(StopFlag::default()),
                 &mut |t| {

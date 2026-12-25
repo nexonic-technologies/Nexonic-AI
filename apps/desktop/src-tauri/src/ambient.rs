@@ -1,25 +1,50 @@
 //! Ambient Assistant (M14, first step): a small floating Core window
 //! that stays above other apps. A shortcut of the user's choice (⌘⇧Space, or
 //! Ctrl+Shift+Space elsewhere, unless changed) shows or hides it from anywhere;
-//! Escape or its close button hides it again.
+//! Escape or its close button hides it again. A second shortcut (M119) starts talking with Nexo
+//! from any app, or stops it.
 
 use serde::Serialize;
 use tauri::State;
 
 use crate::AppState;
 
-const KEY: &str = "ambient.shortcut";
 pub const DEFAULT_SHORTCUT: &str = "CmdOrCtrl+Shift+Space";
+const DEFAULT_TALK: &str = "Alt+Shift+Space";
+
+/// What a shortcut is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Use {
+    #[default]
+    Window,
+    Talk,
+}
+
+impl Use {
+    fn key(self) -> &'static str {
+        match self {
+            Use::Window => "ambient.shortcut",
+            Use::Talk => "talk.shortcut",
+        }
+    }
+    fn usual(self) -> &'static str {
+        match self {
+            Use::Window => DEFAULT_SHORTCUT,
+            Use::Talk => DEFAULT_TALK,
+        }
+    }
+}
 
 /// The shortcut the user chose, else the usual one.
-pub fn chosen(state: &AppState) -> String {
+pub fn chosen(state: &AppState, what: Use) -> String {
     state
         .memory
         .lock()
         .ok()
-        .and_then(|m| m.get_value(KEY).ok().flatten())
+        .and_then(|m| m.get_value(what.key()).ok().flatten())
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| DEFAULT_SHORTCUT.into())
+        .unwrap_or_else(|| what.usual().into())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -41,8 +66,10 @@ mod desktop {
 
     pub const LABEL: &str = "ambient";
 
-    /// The shortcut registered now, if the system gave it to us.
-    static ACTIVE: Mutex<Option<Shortcut>> = Mutex::new(None);
+    use super::Use;
+
+    /// The shortcuts registered now, if the system gave them to us: window, talk.
+    static ACTIVE: Mutex<[Option<Shortcut>; 2]> = Mutex::new([None, None]);
 
     fn escape() -> Shortcut {
         Shortcut::new(None, Code::Escape)
@@ -69,8 +96,13 @@ mod desktop {
                 }
                 if sc == &escape() {
                     crate::hands::escape(app);
-                } else if ACTIVE.lock().is_ok_and(|a| a.as_ref() == Some(sc)) {
+                    return;
+                }
+                let active = ACTIVE.lock().map(|a| *a).unwrap_or_default();
+                if active[Use::Window as usize].as_ref() == Some(sc) {
                     let _ = toggle(app);
+                } else if active[Use::Talk as usize].as_ref() == Some(sc) {
+                    crate::mascot::emit_to_orb(app, "nexo-talk", ());
                 }
             })
             .build()
@@ -136,31 +168,36 @@ mod desktop {
         main.set_focus().map_err(|e| e.to_string())
     }
 
-    pub fn works() -> bool {
-        ACTIVE.lock().is_ok_and(|a| a.is_some())
+    pub fn works(what: Use) -> bool {
+        ACTIVE.lock().is_ok_and(|a| a[what as usize].is_some())
     }
 
     /// Makes `text` the shortcut. The old one stays when the new one cannot be had.
-    pub fn set(app: &AppHandle, text: &str) -> Result<(), String> {
+    pub fn set(app: &AppHandle, what: Use, text: &str) -> Result<(), String> {
         let new = parse(text)?;
         let gs = app.global_shortcut();
         let mut active = ACTIVE.lock().map_err(|e| e.to_string())?;
-        if active.as_ref() == Some(&new) {
+        if active[what as usize] == Some(new) {
             return Ok(());
+        }
+        if active.contains(&Some(new)) {
+            return Err("Nexo already uses that shortcut for something else.".into());
         }
         gs.register(new)
             .map_err(|_| "Another app already uses that shortcut. Try a different one.")?;
-        if let Some(old) = active.replace(new) {
+        if let Some(old) = active[what as usize].replace(new) {
             let _ = gs.unregister(old);
         }
         Ok(())
     }
 
-    /// Registers the shortcut at start; a clash is reported on the Ambient page.
+    /// Registers the shortcuts at start; a clash is reported on the Ambient page.
     pub fn register(app: &AppHandle) {
-        let chosen = super::chosen(&app.state::<crate::AppState>());
-        if let Err(e) = set(app, &chosen) {
-            eprintln!("ambient shortcut not registered: {e}");
+        for what in [Use::Window, Use::Talk] {
+            let chosen = super::chosen(&app.state::<crate::AppState>(), what);
+            if let Err(e) = set(app, what, &chosen) {
+                eprintln!("shortcut {chosen} not registered: {e}");
+            }
         }
     }
 }
@@ -212,13 +249,13 @@ pub fn ambient_open_main(app: tauri::AppHandle) -> Result<(), String> {
     }
 }
 
-fn view(state: &AppState) -> ShortcutView {
-    let shortcut = chosen(state);
+fn view(state: &AppState, what: Use) -> ShortcutView {
+    let shortcut = chosen(state, what);
     ShortcutView {
-        is_default: shortcut == DEFAULT_SHORTCUT,
+        is_default: shortcut == what.usual(),
         shortcut,
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        works: desktop::works(),
+        works: desktop::works(what),
         #[cfg(any(target_os = "android", target_os = "ios"))]
         works: false,
     }
@@ -226,8 +263,8 @@ fn view(state: &AppState) -> ShortcutView {
 
 /// The global shortcut and whether the system gave it to us (another app may own it).
 #[tauri::command]
-pub fn ambient_shortcut(state: State<'_, AppState>) -> ShortcutView {
-    view(&state)
+pub fn ambient_shortcut(state: State<'_, AppState>, what: Option<Use>) -> ShortcutView {
+    view(&state, what.unwrap_or_default())
 }
 
 /// Changes the global shortcut; empty text goes back to the usual one.
@@ -236,19 +273,21 @@ pub fn ambient_shortcut_set(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     shortcut: String,
+    what: Option<Use>,
 ) -> Result<ShortcutView, String> {
+    let what = what.unwrap_or_default();
     let text = Some(shortcut.trim())
         .filter(|s| !s.is_empty())
-        .unwrap_or(DEFAULT_SHORTCUT);
+        .unwrap_or(what.usual());
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    desktop::set(&app, text)?;
+    desktop::set(&app, what, text)?;
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let _ = app;
     {
         let mut m = state.memory.lock().map_err(|e| e.to_string())?;
-        m.put(KEY, text).map_err(|e| e.to_string())?;
+        m.put(what.key(), text).map_err(|e| e.to_string())?;
     }
-    Ok(view(&state))
+    Ok(view(&state, what))
 }
 
 #[cfg(test)]
@@ -258,7 +297,7 @@ mod tests {
 
     #[test]
     fn shortcuts_need_a_real_modifier() {
-        assert!(parse(DEFAULT_SHORTCUT).is_ok());
+        assert!(parse(DEFAULT_SHORTCUT).is_ok() && parse(DEFAULT_TALK).is_ok());
         assert!(parse("Alt+Space").is_ok() && parse("CmdOrCtrl+Alt+N").is_ok());
         assert!(parse("Space").is_err() && parse("Shift+A").is_err());
         assert!(parse("").is_err() && parse("Ctrl+Nonsense").is_err());

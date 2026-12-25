@@ -193,13 +193,14 @@ pub fn tools_note(email: bool, screen: bool) -> String {
         "\n\nYou have real tools. When you need one, end your reply with TOOL: lines, from:\n\
 TOOL: web search <query> | TOOL: research <question> (reads the top three sources; for comparing) | TOOL: web find <https://…> | <question> | TOOL: browse <https://…> | <question> (pages that need JavaScript) | TOOL: fetch web <https://…>\n\
 TOOL: page open | <https://…>, then TOOL: page read, TOOL: page click | <number>, TOOL: page type | <number> | <text> | enter, TOOL: page scroll | down, TOOL: page back, TOOL: page sign in, TOOL: page show (your own browser with its own sign-ins, for things to do on a website; you get the page back as text with numbered controls. page sign in uses a saved sign-in. For a CAPTCHA, a code or a payment use page show and let the user do it)\n\
-TOOL: search my files <question> (inside their documents; say which file) | TOOL: find file <keywords> | TOOL: read file <~/path> | TOOL: list folder <~/path> | TOOL: file <create_folder|write_file|append_file|move|copy|rename|trash> | <~/path> | <destination, new name or text>\n\
+TOOL: search my files <question> (inside their documents; say which file) | TOOL: find file <keywords> | TOOL: read file <~/path> | TOOL: list folder <~/path> | TOOL: file <create_folder|write_file|append_file|move|copy|rename|trash> | <~/path> | <destination, new name or text> (a path ending in .docx makes a Word file from your Markdown, .xlsx an Excel file from a Markdown table; cells may hold =SUM(B2:B9); .html makes a web page)\n\
 TOOL: calendar <today|upcoming> | TOOL: send email <to@domain> | <subject> | <body>\n",
     );
     if email {
         s.push_str("TOOL: email <inbox|unread|today|search words|read number> (their inbox, only for looking)\n");
     }
     s.push_str("TOOL: remind <when> | <text> | <once, daily, weekdays or weekly> (when: in 20 minutes, 17:00, tomorrow 9:00, monday 08:30, 2026-12-28 09:00) | TOOL: schedule <when> | <what you should do then> | <repeat> | TOOL: reminders | TOOL: reminders cancel | <number or words>\n");
+    s.push_str("TOOL: watch <email|folder|page|meeting> | <any, from name@domain or words; ~/folder; https://…; or minutes before> | <what you should do each time it happens> (when something happens, not at a time: \"when an email from Ali comes, sum it up\", \"when a file lands in Downloads, tell me what it is\", \"before every meeting, prepare me\")\n");
     s.push_str("TOOL: goal <short name> | <what to reach and when it is done> | <how often, e.g. 6h, or empty> (work that takes days: watching prices, waiting for news. You go on alone in the background and ask when needed)\n");
     if screen {
         s.push_str(

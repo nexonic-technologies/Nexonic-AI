@@ -3,12 +3,16 @@
 import type { EventTrigger, TimelineCategory, TimelineEvent, TriggerKind, TriggersState } from "./ipc";
 
 export const TRIGGER_KIND_LABEL: Record<TriggerKind, string> = {
+  new_mail: "Email",
   folder_watch: "Folder",
-  web_diff: "Web diff",
+  web_diff: "Web page",
+  before_meeting: "Meetings",
   countdown: "Countdown",
 };
 
 export const TRIGGER_PLACEHOLDER: Record<TriggerKind, string> = {
+  new_mail: "from ali@example.com",
+  before_meeting: "15",
   folder_watch: "~/Downloads",
   web_diff: "https://nexonictechnologies.com",
   countdown: "2026-12-31T18:00:00",
@@ -24,6 +28,7 @@ export const WEB_EMPTY_TRIGGERS: TriggersState = {
 export function validateWebTriggerInput(kind: TriggerKind, rawTitle: string, rawTarget: string): string | null {
   if (!rawTitle.trim()) return "Trigger title cannot be empty.";
   const target = rawTarget.trim();
+  if (kind === "new_mail" || kind === "before_meeting") return null;
   if (!target) return "Trigger target cannot be empty.";
   if (kind === "folder_watch") {
     if (target.includes("..")) return "Folder path must stay inside your home folder.";

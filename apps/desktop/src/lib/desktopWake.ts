@@ -22,6 +22,8 @@ export interface MainWakeCtx {
   ask: (text: string, context?: { label: string; text: string }) => Promise<void> | void;
   startVoice: () => void;
   stopVoice: () => void;
+  /** Stops what Nexo does right now; false when it did nothing. */
+  stopAll: () => boolean;
   speak: (line: string) => void;
   showMain: () => void;
   setNotice: (text: string) => void;
@@ -45,6 +47,13 @@ export async function registerMainWakeListeners(getCtx: () => MainWakeCtx): Prom
         ctx.setNotice(`${ctx.aiName}: Yes? I'm listening.`);
         ctx.startVoice();
       }
+    }),
+    listen("nexo-talk", () => {
+      const ctx = getCtx();
+      if (ctx.stopAll()) return;
+      ctx.showMain();
+      ctx.setNotice(`${ctx.aiName}: Yes? I'm listening.`);
+      ctx.startVoice();
     }),
     listen<{ kind: string; context: string }>("nexo-briefing", (e) => {
       const ctx = getCtx();

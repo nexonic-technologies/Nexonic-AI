@@ -28,7 +28,7 @@ const CODE_FOR: Duration = Duration::from_secs(10 * 60);
 const MAX_TEXT: usize = 3_900;
 /// A message that waited longer for this computer is not carried out any more.
 const STALE_SECS: u64 = 60 * 60;
-const HELP: &str = "Write what you need, like “find my rent contract and tell me when it ends”. I ask before I send, change or delete anything.\n\n/goals – long goals and what they wait for\n/goal <what> – start a long goal\n/reminders – your reminders\n/help – this text";
+const HELP: &str = "Write what you need, like “find my rent contract and tell me when it ends”. I ask before I send, change or delete anything.\n\n/goals – long goals and what they wait for\n/goal <what> – start a long goal\n/reminders – your reminders\n/ideas – I look for things I could do for you (/ideas on: a few times a day)\n/help – this text";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -348,6 +348,7 @@ fn message(app: &AppHandle, bot: &Bot, m: &Value) {
             &json!({"commands": [
                 {"command": "goals", "description": "Long goals and what they wait for"},
                 {"command": "reminders", "description": "Your reminders"},
+                {"command": "ideas", "description": "Look for things I could do for you"},
                 {"command": "help", "description": "What I can do"},
             ]}),
         );
@@ -407,6 +408,34 @@ fn message(app: &AppHandle, bot: &Bot, m: &Value) {
             bot.say(chat, &text, None);
         }
         "/goals" => goals(app, bot, chat),
+        "/ideas" => {
+            let say = |text: &str| {
+                bot.say(chat, text, None);
+            };
+            match rest.to_ascii_lowercase().as_str() {
+                switch @ ("on" | "off") => {
+                    let on = switch == "on";
+                    say(match crate::ideas::switch(&app.state::<AppState>(), on) {
+                        Ok(()) if on => "On: a few times a day I look at what you allowed (unread email, calendar, files, web) and offer what I could do. What I read goes to the brain you chose. /ideas off stops it.",
+                        Ok(()) => "Off.",
+                        Err(_) => "That could not be saved.",
+                    });
+                }
+                _ => {
+                    say("I look around. A moment…");
+                    let (app, bot) = (app.clone(), bot.clone());
+                    std::thread::spawn(move || {
+                        // New ideas come as messages of their own, with buttons.
+                        let said = match crate::ideas::look_around(&app) {
+                            Ok(0) => "Nothing worth your time right now.".to_string(),
+                            Ok(_) => return,
+                            Err(e) => e,
+                        };
+                        bot.say(chat, &said, None);
+                    });
+                }
+            }
+        }
         "/goal" if !rest.is_empty() => {
             let title: String = rest.chars().take(60).collect();
             let said = match crate::goals::create(app, &title, rest, 0, None, 0) {
@@ -507,6 +536,17 @@ pub fn planned(app: &AppHandle, text: &str) -> bool {
     true
 }
 
+/// Something Nexo could do, with a button that starts it.
+pub fn idea(app: &AppHandle, a: &crate::proactive::ProactiveAdvice) {
+    send(
+        app,
+        |_, bot, chat, (id, text): (String, String)| {
+            bot.say(chat, &text, Some(yes_no(&format!("i:{id}"))));
+        },
+        (a.id.clone(), format!("💡 {}\n{}", a.title, a.body)),
+    );
+}
+
 /// Every goal that is going on, and what it waits for.
 fn goals(app: &AppHandle, bot: &Bot, chat: i64) {
     let view = crate::goals::goals_state(app.clone());
@@ -592,6 +632,8 @@ fn pressed(app: &AppHandle, bot: &Bot, q: &Value) {
             }
             open
         }
+        "i" if yes => crate::ideas::take(app, id).is_some_and(|task| planned(app, &task)),
+        "i" => crate::ideas::take(app, id).is_some(),
         _ => false,
     };
     let said = match (done, yes) {

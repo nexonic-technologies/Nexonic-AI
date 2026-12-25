@@ -335,6 +335,7 @@ button:disabled { cursor: default; }
 .mic[data-state="finishing"]::after, .mic[data-state="starting"]::after { animation: halo 1.2s var(--ease-out) infinite; }
 .focus-btn { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; border: 1px solid var(--line-strong); background: rgb(255 255 255 / 0.03); }
 .quick { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 22px; background: rgb(255 255 255 / 0.03); border: 1px solid var(--line-strong); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07); }
+.dock-note { z-index: 2; box-shadow: 0 8px 24px -10px rgb(0 0 0 / 0.5); }
 .dock-note { position: absolute; left: 30px; bottom: calc(100% + 8px); padding: 8px 12px; border-radius: var(--r-control); background: var(--surface-elevated); border: 1px solid var(--line); font: var(--text-body-sm); color: var(--text-muted); }
 
 /* ---------- Overlays (Non-overlapping Inspector, Command Palette, About) ---------- */
@@ -1106,4 +1107,6 @@ html[data-theme="light"] .stage .modes { margin-bottom: var(--sp-2); }
 
 .tool-asked { display: block; flex: 1; min-width: 0; }
 .action-chip .tool-asked b { overflow-wrap: anywhere; }
+.tool-paper { display: block; max-height: 260px; overflow: auto; margin-top: 6px; padding: 10px 12px; border-radius: 8px; background: rgb(255 255 255 / 0.05); border: 1px solid var(--line); }
+[data-theme="light"] .tool-paper { background: #fff; }
 .nexo-drawer-turn .tool-text { font: 500 12px/1.45 var(--font-sans); letter-spacing: 0; text-transform: none; color: var(--text); }
