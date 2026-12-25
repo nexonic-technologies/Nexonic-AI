@@ -80,7 +80,8 @@ pub fn normalize_target_kind(raw: &str) -> Result<&'static str, String> {
         "read_file" | "list_folder" | "find_file" | "fetch_web" | "web_search" | "web_find"
         | "browse_web" | "calendar" | "see_screen" | "screen_ui" | "camera_detect"
         | "send_email" | "system_setting" | "file_op" | "clipboard" | "action" | "background"
-        | "search_files" | "research" | "browser" | "document" | "sheet" | "mcp" | "undo" => {
+        | "search_files" | "research" | "browser" | "document" | "sheet" | "mcp" | "undo"
+        | "show" | "email" | "page" | "goal" => {
             Ok(match raw.trim().to_ascii_lowercase().as_str() {
                 "read_file" => "read_file",
                 "list_folder" => "list_folder",
@@ -105,6 +106,10 @@ pub fn normalize_target_kind(raw: &str) -> Result<&'static str, String> {
                 "sheet" => "sheet",
                 "mcp" => "mcp",
                 "undo" => "undo",
+                "show" => "show",
+                "email" => "email",
+                "page" => "page",
+                "goal" => "goal",
                 _ => "background",
             })
         }
@@ -182,7 +187,9 @@ fn classify_action(kind: &str, target: &str) -> ActionCategory {
     // ("how do I delete a page"). Opening something that names credentials still asks.
     match lower_k.as_str() {
         "web_search" | "research" | "search_files" | "calendar" | "see_screen" | "screen_ui"
-        | "camera_detect" | "background" | "proactive" => return ActionCategory::ReadOnly,
+        | "camera_detect" | "background" | "proactive" | "show" | "email" => {
+            return ActionCategory::ReadOnly
+        }
         "read_file" | "list_folder" | "find_file" | "fetch_web" | "web_find" | "browse_web"
             if !names_credentials =>
         {
@@ -279,6 +286,33 @@ fn classify_action(kind: &str, target: &str) -> ActionCategory {
         }
     }
 
+    // M114: Nexo's own browser. Looking is reading; a click is judged by the words on it.
+    if lower_k == "page" {
+        let (verb, rest) = lower_t
+            .split_once(|c: char| c == '|' || c.is_whitespace())
+            .map_or((lower_t.as_str(), ""), |(v, r)| {
+                (v, r.trim_matches(['|', ' ']))
+            });
+        return match verb {
+            "open" | "read" | "scroll" | "back" | "show" | "hide" => ActionCategory::ReadOnly,
+            // Following a link only opens the next page, unless its words say more.
+            "follow" => match classify_action("click", rest) {
+                ActionCategory::HighImpact(h) => ActionCategory::HighImpact(h),
+                _ => ActionCategory::ReadOnly,
+            },
+            "click" => match classify_action("click", rest) {
+                ActionCategory::HighImpact(h) => ActionCategory::HighImpact(h),
+                _ => ActionCategory::Mutating,
+            },
+            // Sending a form, and filling in a password, are asked about every time.
+            "submit" => ActionCategory::HighImpact(HighImpactAction::SensitiveExternalMessage),
+            "sign" | "signin" | "log" | "login" => {
+                ActionCategory::HighImpact(HighImpactAction::SecuritySettingChange)
+            }
+            _ => ActionCategory::Mutating,
+        };
+    }
+
     // M106: browser / document / sheet tools — reads are read-only; a browser
     // click is judged by the words on the control, like any click.
     if matches!(lower_k.as_str(), "browser" | "document" | "sheet") {
@@ -367,16 +401,16 @@ fn required_capability(kind: &str, mode: ExecutionMode) -> Option<nexonic_permis
         "read_file" | "list_folder" | "find_file" | "search_files" => {
             Some(Capability::FilesAndFolders)
         }
-        "fetch_web" | "web_search" | "web_find" | "browse_web" | "research" => {
+        "fetch_web" | "web_search" | "web_find" | "browse_web" | "research" | "page" => {
             Some(Capability::WebsiteContext)
         }
-        "calendar" => Some(Capability::Applications),
-        "see_screen" | "screen_ui" => Some(Capability::Screen),
+        "calendar" | "email" => Some(Capability::Applications),
+        "see_screen" | "screen_ui" | "show" => Some(Capability::Screen),
         "camera_detect" => Some(Capability::Camera),
         "send_email" | "system_setting" | "file_op" | "undo" | "action" | "type" | "press"
         | "click" | "app" | "url" | "file" | "folder" => Some(Capability::ComputerAutomation),
         "clipboard" | "mcp" | "browser" | "document" | "sheet" => Some(Capability::Applications),
-        "background" | "proactive" => Some(Capability::BackgroundReasoning),
+        "background" | "proactive" | "goal" => Some(Capability::BackgroundReasoning),
         _ => None,
     }
 }
@@ -396,7 +430,8 @@ fn is_desktop_action(kind: &str) -> bool {
             | "press"
             | "keys"
             | "click"
-            | "clickat"
+            | "double"
+            | "right"
             | "scroll"
             | "workflow"
     )
@@ -478,6 +513,9 @@ pub fn evaluate_preflight(
         };
     }
 
+    // "click | 3" on a page is judged by the words of number 3.
+    let said = (kind == "page").then(|| crate::web::in_words(target));
+    let target = said.as_deref().unwrap_or(target);
     let category = classify_action(kind, target);
     let is_read_only = matches!(category, ActionCategory::ReadOnly);
 
@@ -775,6 +813,30 @@ pub fn rules_preflight(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn steps_in_nexos_browser_are_judged() {
+        let c = |t: &str| classify_action("page", t);
+        for t in [
+            "open | https://a.b",
+            "read 2",
+            "follow | Next page",
+            "scroll | down",
+        ] {
+            assert!(matches!(c(t), ActionCategory::ReadOnly), "{t}");
+        }
+        for t in ["click | Menu", "type | City"] {
+            assert!(matches!(c(t), ActionCategory::Mutating), "{t}");
+        }
+        for t in [
+            "click | Continue and pay",
+            "follow | Delete account",
+            "submit | Comment",
+            "sign in",
+        ] {
+            assert!(matches!(c(t), ActionCategory::HighImpact(_)), "{t}");
+        }
+    }
 
     #[test]
     fn browser_and_document_tools_are_judged() {

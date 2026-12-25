@@ -3,15 +3,18 @@
  *  supports free dragging & throwing anywhere on screen, rich right-click context menu,
  *  full brain/voice/Custom Rules drawer, optional local camera gaze, and fun mini-activities. */
 
+import { waitingFor } from "../lib/answers";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { ActionChip } from "./ActionChip";
+import { OperatingBanner } from "./OperatingBanner";
 import { ToolBatch } from "./ToolChip";
+import { leadsOn } from "../lib/agent";
 import { useAgentChain } from "../lib/useAgentChain";
 import { NexoOrb3D } from "./NexoOrb3D";
 import { useGrowth } from "../lib/growth";
 import { isConversationEnd, useVoiceConversation } from "../lib/voiceConversation";
-import { briefingContextLabel, briefingQuery, buildReport, collectSteps, formatStepList, headsUpMessage, reportHeadline, reportMemoryNote, type TaskReport } from "../lib/report";
+import { briefingContextLabel, briefingQuery, buildReport, collectSteps, formatStepList, headsUpMessage, reportHeadline, remoteEnd, reportMemoryNote, type TaskReport } from "../lib/report";
 import { asTurnContext, readActiveWork, refersToWork, workMemoryNote, type WorkContext } from "../lib/workContext";
 import { ai } from "../lib/assistant";
 import { useAssistantName } from "../lib/useAssistantName";
@@ -139,8 +142,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
   const lastMascotTurn = convo.turns[convo.turns.length - 1];
   useEffect(() => {
     if (!agent.operating || !lastMascotTurn || lastMascotTurn.who === "You" || lastMascotTurn.streaming) return;
-    const pendingTool = lastMascotTurn.tools?.some((t) => t.state === "ask" || t.state === "done");
-    if (!lastMascotTurn.action && !pendingTool) agent.finish();
+    if (!leadsOn(lastMascotTurn)) agent.finish();
   }, [agent, lastMascotTurn]);
   // Real growth (memories, learning, skills, completed tasks) colours the orb; refresh after each reply.
   const growth = useGrowth(convo.turns.length);
@@ -170,16 +172,24 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
   };
   // M108: tell the phone how its task is going.
   const remoteId = task?.remoteId;
+  const ask = waitingFor(taskTurns);
   const liveKey = liveSteps.map((x) => `${x.state}:${x.label}`).join("|");
   useEffect(() => {
     if (!remoteId) return;
-    void ipc.remoteReport(remoteId, waitingStep ? "waiting" : "running", formatStepList(liveSteps), "").catch(() => undefined);
+    void ipc.remoteReport(remoteId, ask ? "waiting" : "running", formatStepList(liveSteps), "", ask).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [remoteId, liveKey, waitingStep]);
+  }, [remoteId, liveKey, ask]);
   // A step that needs your OK opens the chat so you can approve it.
   useEffect(() => {
     if (waitingStep && !drawerOpen) setDrawerOpen(true);
   }, [waitingStep, drawerOpen]);
+  // The newest message, or the step that waits, stays in view.
+  const chatRef = useRef<HTMLUListElement>(null);
+  const lastText = convo.turns[convo.turns.length - 1]?.text.length ?? 0;
+  useEffect(() => {
+    const el = chatRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [convo.turns.length, lastText, liveKey, drawerOpen]);
   // When the task settles, write the report (only for tasks that did something).
   useEffect(() => {
     if (!task || taskBusy) return;
@@ -188,7 +198,8 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
       const r = buildReport(task.goal, turns, task.at);
       setTask(null);
       if (task.remoteId) {
-        void ipc.remoteReport(task.remoteId, r.failed && !r.done ? "failed" : "done", formatStepList(r.steps), r.outcome || "Done.").catch(() => undefined);
+        const end = remoteEnd(r, agent.note);
+        void ipc.remoteReport(task.remoteId, end.state, formatStepList(r.steps), end.outcome).catch(() => undefined);
       }
       if (!r.steps.length) return;
       setReport(r);
@@ -227,6 +238,12 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
     onHeard: setDraft,
     onFinal: (text) => {
       if (!text.trim()) return;
+      // While Nexo works in your apps, what you say steers it ("the second one", "stop").
+      if (agent.steer(text)) {
+        voiceRef.current.heardSomething();
+        setDraft("");
+        return;
+      }
       // M101: "thanks, that's all" closes the voice conversation instead of asking.
       if (isConversationEnd(text)) {
         voiceRef.current.end();
@@ -240,7 +257,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
   });
   // M101: after Nexo replies by voice, the mic opens again for a follow-up.
   const voice = useVoiceConversation({
-    busy: convo.busy || agent.operating,
+    busy: convo.busy && !agent.operating,
     talking: !!speaker.talking,
     phase: listening.phase,
     start: () => void listening.start(),
@@ -280,31 +297,37 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
       void listening.start();
     }
   };
+  /** Asked fresh each time: the brain can have changed in the main window, and this one may just have opened. */
+  const brainReady = async (): Promise<boolean> => {
+    const b = await ipc.brainStatus().catch(() => null);
+    if (b) setBrain(b);
+    return !!(b ?? brain)?.ready;
+  };
   // M104: Nexo speaks up — morning briefing / weekly summary, and meeting heads-ups.
-  const briefRef = useRef<(kind: string, context: string) => void>(() => undefined);
-  briefRef.current = (kind: string, context: string) => {
+  const briefRef = useRef<(kind: string, context: string) => unknown>(() => undefined);
+  briefRef.current = async (kind: string, context: string) => {
     setCtxMenu(null);
     setDrawerOpen(true);
     flashFace("happy", 1800);
-    if (!brain?.ready) {
+    if (!(await brainReady())) {
       setSay({ kind: ai(), text: "Your briefing is ready, but I need a brain first: pick one in Intelligence." });
       return;
     }
     void agent.ask(briefingQuery(kind), { label: briefingContextLabel(kind), text: context });
   };
   // M108: a task sent from the paired phone runs here like any request.
-  const remoteRef = useRef<(id: string, text: string) => void>(() => undefined);
-  remoteRef.current = (id: string, text: string) => {
+  const remoteRef = useRef<(id: string, text: string) => unknown>(() => undefined);
+  remoteRef.current = async (id: string, text: string) => {
     setCtxMenu(null);
     setDrawerOpen(true);
     flashFace("happy", 1800);
     setSay({ kind: "From your phone", text });
-    if (!brain?.ready) {
-      void ipc.remoteReport(id, "failed", [], "Nexo has no brain on the computer yet: pick one in Intelligence.").catch(() => undefined);
-      return;
-    }
     if (convo.busy) {
       void ipc.remoteReport(id, "failed", [], "Nexo was busy with another request on the computer. Try again in a moment.").catch(() => undefined);
+      return;
+    }
+    if (!(await brainReady())) {
+      void ipc.remoteReport(id, "failed", [], "Nexo has no brain on the computer yet: pick one in Intelligence.").catch(() => undefined);
       return;
     }
     beginTask(text, id);
@@ -708,8 +731,12 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
 
   const askNexo = async (question: string) => {
     const q = question.trim();
+    if (agent.steer(q)) {
+      setDraft("");
+      return;
+    }
     if (!q || convo.busy) return;
-    if (!brain?.ready) {
+    if (!(await brainReady())) {
       setSay({
         kind: ai(),
         text: inDesktop()
@@ -818,8 +845,9 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
           <div className="nexo-live" role="status" aria-live="polite">
             <div className="nexo-live-h">
               <span className="nexo-live-dot" />
-              <b>Working</b>
+              <b>{agent.paused ? "Waiting" : "Working"}</b>
               <small>step {Math.max(agent.step, liveSteps.length)}{agent.operating ? ` of ${agent.max}` : ""}</small>
+              {agent.paused && <button type="button" className="nexo-qpill" onClick={agent.resume}>Continue</button>}
               <button type="button" className="nexo-qpill" onClick={() => { agent.halt(); convo.stop(); }}>Stop</button>
             </div>
             <ol>
@@ -853,7 +881,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
                 </button>
               </span>
             </div>
-            <ul className="nexo-drawer-chat" aria-live="polite">
+            <ul ref={chatRef} className="nexo-drawer-chat" aria-live="polite">
               {convo.turns.length === 0 && (
                 <li className="nexo-drawer-turn">
                   <b>{ai()}</b>
@@ -887,7 +915,7 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
                     />
                   )}
                   {t.action && t.who !== "You" && (
-                    <ActionChip who={t.who} action={t.action} onSettle={(a) => settleAction(t.id, a)} watch={agent.watch} />
+                    <ActionChip who={t.who} action={t.action} onSettle={(a) => settleAction(t.id, a)} onHeld={agent.hold} watch={agent.operating && t.id === lastMascotTurn?.id} paused={agent.paused} />
                   )}
                 </li>
               ))}
@@ -933,13 +961,9 @@ export function NexoMascot({ standalone = false, onClosePreview, onNavigate }: P
                   </span>
                 </div>
               )}
-              {agent.operating && (
-                <div className="nexo-watch-banner" role="status">
-                  <small>Operating · step {agent.step} of {agent.max}</small>
-                  <button type="button" className="nexo-qpill" onClick={() => { agent.halt(); convo.stop(); }}>Stop</button>
-                </div>
-              )}
-              <div className="nexo-quick-pills">
+              <OperatingBanner agent={agent} className="nexo-watch-banner" buttonClass="nexo-qpill" onStop={() => { agent.halt(); convo.stop(); }} />
+              {/* While Nexo works, the steps and what waits for your OK need the room. */}
+              <div className="nexo-quick-pills" hidden={agent.operating || waitingStep}>
                 <button
                   type="button"
                   className={`nexo-qpill ${agent.watch ? "on" : ""}`}

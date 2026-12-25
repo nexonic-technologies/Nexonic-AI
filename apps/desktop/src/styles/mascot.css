@@ -41,37 +41,6 @@ html.mascot-mode, body.mascot-body {
 }
 .mascot-float > * { pointer-events: auto; }
 
-.mascot-topbar {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-bottom: auto;
-  padding: 4px 6px;
-  border-radius: 12px;
-  background: rgb(22 26 42 / 0.72);
-  border: 1px solid rgb(148 163 184 / 0.16);
-  backdrop-filter: blur(10px);
-  cursor: grab;
-}
-.mascot-status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  color: #cbd5e1;
-}
-.mascot-status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #22c55e;
-  box-shadow: 0 0 8px #22c55e;
-}
-.mascot-status-dot.busy { background: #f8bc24; box-shadow: 0 0 8px #f8bc24; }
-.mascot-status-dot.gaze { background: #00dec6; box-shadow: 0 0 8px #00dec6; }
 
 .mascot-win-btns { display: inline-flex; gap: 4px; }
 .mascot-icon-btn {
@@ -178,6 +147,7 @@ html.mascot-mode, body.mascot-body {
   gap: 5px;
 }
 .nexo-quick-pills { display: flex; flex-wrap: wrap; gap: 4px; }
+.nexo-quick-pills[hidden] { display: none; }
 .nexo-qpill {
   border: 1px solid rgb(148 163 184 / 0.2);
   background: rgb(148 163 184 / 0.08);
@@ -271,35 +241,6 @@ html.mascot-mode, body.mascot-body {
 }
 
 /* Action Dock under mascot */
-.nexo-dock {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 4px 6px;
-  border-radius: 999px;
-  background: rgb(15 20 34 / 0.9);
-  border: 1px solid rgb(108 102 242 / 0.38);
-  box-shadow: 0 10px 26px -8px rgb(0 0 0 / 0.65);
-  backdrop-filter: blur(12px);
-}
-.nexo-dock-btn {
-  border: 0;
-  background: transparent;
-  color: #cbd5e1;
-  border-radius: 999px;
-  height: 26px;
-  padding: 0 8px;
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  cursor: pointer;
-  transition: background .15s, color .15s;
-}
-.nexo-dock-btn:hover { background: rgb(108 102 242 / 0.35); color: #fff; }
-.nexo-dock-btn.on { background: #4338ca; color: #fff; }
 
 /* Right-click Context Menu */
 .nexo-ctx-menu {
@@ -363,11 +304,6 @@ html.mascot-mode, body.mascot-body {
   background: radial-gradient(280px 260px at 50% 80%, rgb(var(--core-rgb) / 0.12), rgb(255 255 255 / 0.96) 72%);
   border-color: rgb(var(--core-rgb) / 0.35);
 }
-[data-theme="light"] .mascot-topbar {
-  background: rgb(255 255 255 / 0.92);
-  border-color: var(--line-strong);
-}
-[data-theme="light"] .mascot-status-pill { color: var(--text); }
 [data-theme="light"] .mascot-icon-btn {
   background: rgb(15 23 42 / 0.06);
   color: var(--text);
@@ -406,14 +342,6 @@ html.mascot-mode, body.mascot-body {
   color: var(--text);
   border-color: var(--line-strong);
 }
-[data-theme="light"] .nexo-dock {
-  background: rgb(255 255 255 / 0.94);
-  border-color: rgb(var(--core-rgb) / 0.35);
-  box-shadow: 0 12px 26px -10px rgb(15 23 42 / 0.22);
-}
-[data-theme="light"] .nexo-dock-btn { color: var(--text); }
-[data-theme="light"] .nexo-dock-btn:hover { background: rgb(var(--core-rgb) / 0.14); color: var(--core); }
-[data-theme="light"] .nexo-dock-btn.on { background: var(--core); color: var(--on-core, #ffffff); }
 [data-theme="light"] .nexo-ctx-menu {
   background: rgb(255 255 255 / 0.98);
   color: var(--text);

@@ -36,6 +36,13 @@ pub struct Seen {
     /// point in the picture can be clicked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<Frame>,
+    /// False when the window looks exactly like the last time.
+    #[serde(default = "yes")]
+    pub changed: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Screen rectangle (points, top-left origin) of a captured window and the size of its picture.
@@ -79,36 +86,20 @@ pub fn see_last_picture() -> Option<String> {
         .filter(|p| !p.is_empty())
 }
 
-fn remember(seen: &Seen) {
+pub(crate) fn remember(seen: &Seen) {
     if let (Some(f), Ok(mut g)) = (seen.frame, LAST.lock()) {
         *g = Some((f, seen.preview.clone()));
     }
 }
 
-#[cfg(any(test, target_os = "macos", target_os = "windows"))]
-#[derive(Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-enum Line {
-    Seen(Seen),
-    Error { message: String },
-}
-
-/// Reads the helper's output: what it saw, or its error in words for the user.
-#[cfg(any(test, target_os = "macos", target_os = "windows"))]
-pub fn parse_output(output: &str) -> Result<Seen, String> {
-    for line in output.lines() {
-        match serde_json::from_str::<Line>(line.trim()) {
-            Ok(Line::Seen(s)) => {
-                if !s.preview.is_empty() && !s.preview.starts_with("data:image/jpeg;base64,") {
-                    return Err("The screen helper returned an unexpected picture.".into());
-                }
-                return Ok(s);
-            }
-            Ok(Line::Error { message }) => return Err(message),
-            Err(_) => continue,
-        }
+/// The helper may only hand back a small JPEG for the user's eyes.
+#[cfg(any(test, target_os = "macos"))]
+pub(crate) fn check_preview(s: Seen) -> Result<Seen, String> {
+    if s.preview.is_empty() || s.preview.starts_with("data:image/jpeg;base64,") {
+        Ok(s)
+    } else {
+        Err("The screen helper returned an unexpected picture.".into())
     }
-    Err("The screen helper did not answer.".into())
 }
 
 pub(crate) fn helper_path(app: &AppHandle) -> Option<PathBuf> {
@@ -171,148 +162,6 @@ pub(crate) fn run_helper(helper: PathBuf, args: Vec<String>) -> Result<String, S
         .map_err(|_| "The helper output could not be read.".to_string())
 }
 
-#[cfg(target_os = "linux")]
-fn encode_base64(bytes: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
-        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
-        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
-        out.push(if chunk.len() > 1 {
-            TABLE[((triple >> 6) & 0x3f) as usize] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 {
-            TABLE[(triple & 0x3f) as usize] as char
-        } else {
-            '='
-        });
-    }
-    out
-}
-
-#[cfg(target_os = "windows")]
-fn capture_windows_screen_blocking() -> Result<Seen, String> {
-    // M97: read the app the user was working in (frontmost window that is not
-    // Nexonic AI or the Nexo orb), and capture only that window.
-    let ps = r#"
-Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-$r = $win.Current.BoundingRectangle
-$bounds = New-Object System.Drawing.Rectangle([int]$r.X, [int]$r.Y, [int][Math]::Max(1, $r.Width), [int][Math]::Max(1, $r.Height))
-$bmp = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
-$g = [System.Drawing.Graphics]::FromImage($bmp)
-$g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-$ms = New-Object System.IO.MemoryStream
-$bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg)
-$bytes = $ms.ToArray()
-$b64 = [Convert]::ToBase64String($bytes)
-$title = [string]$win.Current.Name
-$proc = try { (Get-Process -Id $win.Current.ProcessId).ProcessName } catch { "Windows" }
-$text = ""
-try {
-  Add-Type -AssemblyName System.Runtime.WindowsRuntime
-  [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime] | Out-Null
-  [Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics,ContentType=WindowsRuntime] | Out-Null
-  [Windows.Graphics.Imaging.SoftwareBitmap,Windows.Graphics,ContentType=WindowsRuntime] | Out-Null
-  # Windows PowerShell cannot await: turn each operation into a .NET task by its result type.
-  $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
-    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
-  })[0]
-  function Await($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(20000) | Out-Null; $t.Result }
-  $ocr = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
-  if ($ocr) {
-    $ms.Position = 0
-    $ras = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($ms)
-    $dec = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($ras)) ([Windows.Graphics.Imaging.BitmapDecoder])
-    $sbmp = Await ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
-    $res = Await ($ocr.RecognizeAsync($sbmp)) ([Windows.Media.Ocr.OcrResult])
-    $text = ($res.Lines | ForEach-Object { $_.Text }) -join "`n"
-  }
-} catch {}
-$lines = if ([string]::IsNullOrEmpty($text)) { 0 } else { ($text -split "`n").Count }
-$frame = @{ x = $bounds.X; y = $bounds.Y; w = $bounds.Width; h = $bounds.Height; imageW = $bounds.Width; imageH = $bounds.Height }
-$obj = @{ type = "seen"; app = $proc; title = $title; text = $text; lines = $lines; truncated = $false; preview = "data:image/jpeg;base64,$b64"; frame = $frame }
-$obj | ConvertTo-Json -Compress
-"#;
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let full = format!("{}{ps}", crate::computer::WIN_TARGET_PRELUDE);
-    let out = Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &full])
-        .env("NEXO_PID", std::process::id().to_string())
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map_err(|e| format!("Windows screen OCR helper failed: {e}"))?;
-    if !out.status.success() {
-        return Err("Windows screen capture failed.".into());
-    }
-    parse_output(&String::from_utf8_lossy(&out.stdout))
-}
-
-#[cfg(target_os = "linux")]
-fn capture_linux_screen_blocking() -> Result<Seen, String> {
-    let grim_out = Command::new("grim").args(["-t", "jpeg", "-"]).output().ok();
-    let jpeg = match grim_out {
-        Some(o) if o.status.success() && !o.stdout.is_empty() => o,
-        _ => Command::new("import")
-            .args(["-window", "root", "jpg:-"])
-            .output()
-            .map_err(|_| {
-                "Install `grim` (Wayland) or ImageMagick `import` + `tesseract-ocr` on Linux to read your screen.".to_string()
-            })?,
-    };
-    if !jpeg.status.success() || jpeg.stdout.is_empty() {
-        return Err("Linux screen capture could not capture the active display.".into());
-    }
-    let title = Command::new("xdotool")
-        .args(["getactivewindow", "getwindowname"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_default();
-    let mut text = String::new();
-    if let Ok(mut child) = Command::new("tesseract")
-        .args(["stdin", "stdout", "--psm", "3"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-    {
-        use std::io::Write;
-        if let Some(mut sin) = child.stdin.take() {
-            let _ = sin.write_all(&jpeg.stdout);
-        }
-        if let Ok(ocr_out) = child.wait_with_output() {
-            text = String::from_utf8_lossy(&ocr_out.stdout).trim().to_string();
-        }
-    }
-    let lines = if text.is_empty() {
-        0
-    } else {
-        text.lines().count()
-    };
-    let preview = if jpeg.stdout.len() <= 2_000_000 {
-        format!("data:image/jpeg;base64,{}", encode_base64(&jpeg.stdout))
-    } else {
-        String::new()
-    };
-    Ok(Seen {
-        app: "Linux Desktop".into(),
-        title,
-        text,
-        lines,
-        truncated: false,
-        preview,
-        frame: None,
-    })
-}
-
 /// Captures the window the user was working in once and reads its text.
 #[tauri::command]
 pub async fn see_screen(app: AppHandle, state: State<'_, AppState>) -> Result<Seen, String> {
@@ -330,36 +179,9 @@ pub async fn see_screen(app: AppHandle, state: State<'_, AppState>) -> Result<Se
 
 async fn capture(app: AppHandle, state: State<'_, AppState>) -> Result<Seen, String> {
     allowed(&state, Capability::Screen, "Screen")?;
-    #[cfg(target_os = "windows")]
-    {
-        let _ = app;
-        tauri::async_runtime::spawn_blocking(capture_windows_screen_blocking)
-            .await
-            .map_err(|e| e.to_string())?
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let _ = app;
-        tauri::async_runtime::spawn_blocking(capture_linux_screen_blocking)
-            .await
-            .map_err(|e| e.to_string())?
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let helper = helper_path(&app).ok_or(
-            "Looking at the screen is not included in this build (development build). Release builds ship it inside the app.",
-        )?;
-        let args = vec!["look".to_string(), std::process::id().to_string()];
-        let out = tauri::async_runtime::spawn_blocking(move || run_helper(helper, args))
-            .await
-            .map_err(|e| e.to_string())??;
-        parse_output(&out)
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-    {
-        let _ = app;
-        Err("Screen OCR is supported on macOS, Windows, and Linux desktops.".into())
-    }
+    tauri::async_runtime::spawn_blocking(move || crate::desk::look(&app))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -386,26 +208,15 @@ mod tests {
 
     #[test]
     fn reads_what_the_helper_saw() {
-        let out = r#"{"type":"seen","app":"Safari","title":"Docs","text":"Hello\nWorld","lines":2,"truncated":false,"preview":"data:image/jpeg;base64,AAAA"}"#;
-        let s = parse_output(out).unwrap();
+        let out = r#"{"type":"seen","id":3,"app":"Safari","title":"Docs","text":"Hello\nWorld","lines":2,"truncated":false,"changed":false,"preview":"data:image/jpeg;base64,AAAA"}"#;
+        let s = check_preview(serde_json::from_str(out).unwrap()).unwrap();
         assert_eq!(s.app, "Safari");
         assert_eq!(s.text, "Hello\nWorld");
-        assert_eq!(s.lines, 2);
-    }
-
-    #[test]
-    fn helper_errors_reach_the_user() {
-        let out = r#"{"type":"error","message":"Allow Nexonic AI in System Settings","code":"screenDenied"}"#;
-        assert_eq!(
-            parse_output(out).unwrap_err(),
-            "Allow Nexonic AI in System Settings"
-        );
-        assert!(parse_output("").is_err());
-    }
-
-    #[test]
-    fn only_jpeg_previews_are_accepted() {
-        let out = r#"{"type":"seen","app":"A","title":"","text":"","lines":0,"truncated":false,"preview":"javascript:alert(1)"}"#;
-        assert!(parse_output(out).is_err());
+        assert!(!s.changed);
+        let bad = Seen {
+            preview: "javascript:alert(1)".into(),
+            ..s
+        };
+        assert!(check_preview(bad).is_err(), "only JPEG previews");
     }
 }

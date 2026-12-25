@@ -2,42 +2,21 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import type { TurnTool } from "../lib/conversation";
 import { inDesktop, ipc } from "../lib/ipc";
-import { batchAutoContinues, batchSettled } from "../lib/agent";
-
-export const TOOL_LABEL: Record<TurnTool["kind"], string> = {
-  read_file: "Read file",
-  list_folder: "List folder",
-  find_file: "Find files",
-  fetch_web: "Fetch website",
-  web_search: "Search web",
-  web_find: "Extract web info",
-  browse_web: "Browse website",
-  file_op: "Change files",
-  clipboard: "Clipboard",
-  calendar: "Check Calendar",
-  see_screen: "Look at screen",
-  screen_ui: "Read screen UI",
-  camera_detect: "Scan camera",
-  send_email: "Compose email",
-  system_setting: "Change setting",
-  mcp: "Use connected app",
-  search_files: "Search my files",
-  browser: "In your browser",
-  document: "In your document",
-  sheet: "In your spreadsheet",
-  research: "Research",
-  undo: "Undo last change",
-};
+import { batchAutoContinues, batchSettled, runsWithoutAsking } from "../lib/agent";
+import { describeTool, useRemoteAnswer } from "../lib/answers";
+import { TOOL_LABEL } from "../lib/toolNames";
 
 /** Tools that change something or reach a person; they always show "Confirm". */
-const CONFIRM_TOOLS = new Set<TurnTool["kind"]>(["send_email", "system_setting", "file_op", "clipboard", "document", "sheet", "undo"]);
+const CONFIRM_TOOLS = new Set<TurnTool["kind"]>(["send_email", "system_setting", "file_op", "clipboard", "document", "sheet", "undo", "goal"]);
 
 /** One tool Nexo asked for: runs after Auto-review allows it or the user clicks. */
-export function ToolChip({
+function ToolChip({
   tool,
+  operating,
   onSettle,
 }: {
   tool: TurnTool;
+  operating: boolean;
   onSettle: (t: TurnTool) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -63,11 +42,14 @@ export function ToolChip({
       .rulesPreflight("interactive", tool.kind, tool.target, "")
       .then((v) => {
         if (!v) return;
-        if (v.verdict === "allow") run();
+        // A rule of yours that says "ask" still asks.
+        if (v.verdict === "allow" || (v.verdict === "ask" && !v.ruleId && runsWithoutAsking(tool, operating, v))) run();
         else if (v.verdict === "deny") onSettle({ ...tool, state: "declined", error: v.reason });
       })
       .catch(() => undefined);
-  }, [onSettle, run, tool]);
+  }, [onSettle, operating, run, tool]);
+
+  useRemoteAnswer(tool.state === "ask" ? describeTool(tool) : null, (ok) => (ok ? run() : onSettle({ ...tool, state: "declined" })));
 
   if (tool.state === "ask") {
     return (
@@ -140,7 +122,7 @@ export function ToolBatch({
   return (
     <div className="tool-batch" role="group" aria-label={`${tools.length} tool${tools.length === 1 ? "" : "s"}`}>
       {tools.map((t, i) => (
-        <ToolChip key={`${t.kind}-${i}`} tool={t} onSettle={(next) => onSettle(i, next)} />
+        <ToolChip key={`${t.kind}-${i}`} tool={t} operating={operating} onSettle={(next) => onSettle(i, next)} />
       ))}
       {settled && anyDone && !auto && !continued.current && (
         <button

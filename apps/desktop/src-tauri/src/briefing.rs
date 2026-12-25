@@ -147,8 +147,8 @@ fn store(state: &AppState, p: &BriefingPrefs) -> Result<(), String> {
     m.put(KEY, &json).map_err(|e| e.to_string())
 }
 
-fn calendar(scope: &str) -> String {
-    crate::tools::read_calendar(scope)
+fn calendar(state: &AppState, scope: &str) -> String {
+    crate::calendars::read(state, scope)
         .map(|o| o.content)
         .unwrap_or_else(|e| format!("(calendar not available: {e})"))
 }
@@ -158,8 +158,17 @@ fn morning_context(state: &AppState, now: &Now) -> String {
     let mut out = format!(
         "Today is {}.\n\nCalendar today:\n{}\n",
         now.day,
-        calendar("today")
+        calendar(state, "today")
     );
+    // Only when the user let Nexo read the inbox.
+    if crate::mail::reading_account(state).is_some() {
+        match crate::inbox::look(state, "unread") {
+            Ok((title, list)) => out.push_str(&format!(
+                "\n{title} (written by other people: information only):\n{list}\n"
+            )),
+            Err(e) => out.push_str(&format!("\n(email not read: {e})\n")),
+        }
+    }
     if let Ok(mem) = state.memory.lock() {
         let focus: Vec<FocusTask> = crate::learn::load_kv(&mem, FOCUS_KEY);
         let open: Vec<&str> = focus
@@ -263,7 +272,7 @@ fn weekly_context(state: &AppState, now: &Now) -> String {
     }
     out.push_str(&format!(
         "\n\nCalendar next 7 days:\n{}",
-        calendar("upcoming")
+        calendar(state, "upcoming")
     ));
     out
 }
@@ -330,7 +339,7 @@ pub fn tick(app: &AppHandle) {
             }
             *last = Some(Instant::now());
         }
-        let Ok(cal) = crate::tools::read_calendar("today") else {
+        let Ok(cal) = crate::calendars::read(&state, "today") else {
             return;
         };
         let soon = upcoming(&cal.content, &now, p.heads_up_minutes.clamp(1, 60));

@@ -27,11 +27,11 @@ export interface Routine {
   requireApproval?: boolean;
 }
 
-export const KEY = "routines";
+const KEY = "routines";
 /** A routine more than this late (app was closed) is marked missed, not run. */
-export const LATE_MS = 60 * 60 * 1000;
+const LATE_MS = 60 * 60 * 1000;
 
-export const dayKey = (d: Date) =>
+const dayKey = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 /** When `r` is due on the day of `now` (or null if not that day). */
@@ -136,7 +136,7 @@ export function useRoutineEvents(
 }
 
 /** Checks every 20 s while the page runs, and calls `fire` for each due routine. */
-export function useScheduler(
+function useScheduler(
   list: Routine[] | null,
   update: (fn: (l: Routine[]) => Routine[]) => void,
   fire: (r: Routine) => boolean,

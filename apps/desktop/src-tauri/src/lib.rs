@@ -4,23 +4,30 @@
 //! permission set and the encrypted SQLite memory store. Nothing is hardcoded or
 //! simulated.
 
+mod agent;
 mod ambient;
 mod appctl;
+mod apps;
 mod background;
 mod brain;
 mod brain_download;
 mod briefing;
 mod browse;
+mod calendars;
 mod clipboard;
 mod cognition;
 mod computer;
-mod connectors;
 mod context;
 mod custom;
+mod desk;
 mod eval;
 mod fileops;
 mod finetune;
+mod goals;
+mod hands;
 mod hardening;
+mod home;
+mod inbox;
 mod keychain;
 mod knowledge;
 mod learn;
@@ -32,12 +39,12 @@ mod mcp;
 mod mcp_oauth;
 mod parallel;
 mod personalize;
+mod pointer;
 mod proactive;
 mod recall;
 mod remote;
 mod research;
 mod rules;
-mod sandbox;
 mod see;
 mod sensors;
 mod skills;
@@ -49,8 +56,10 @@ mod tools;
 mod triggers;
 mod undo;
 mod updater;
+mod vault;
 mod voice;
 mod wake;
+mod web;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -101,7 +110,7 @@ impl AppState {
         let mem = PersistentMemory::open(path, key).map_err(|e| e.to_string())?;
         let router = router_from_memory(&mem);
         Ok(Self {
-            permissions: Mutex::new(Permissions::new()),
+            permissions: Mutex::new(kept_permissions(&mem)),
             memory: Mutex::new(mem),
             router: Mutex::new(router),
             persistent: true,
@@ -212,7 +221,83 @@ pub struct PermissionView {
 #[serde(rename_all = "camelCase")]
 pub struct PermissionsView {
     pub stopped: bool,
+    /// They stay switched on after a restart (M115); off unless the user chose it.
+    pub keep: bool,
     pub items: Vec<PermissionView>,
+}
+
+/// What the user allowed, for the next start. Written only when they chose to keep it.
+#[derive(Debug, Default, Serialize, serde::Deserialize)]
+#[serde(default)]
+struct Kept {
+    keep: bool,
+    stopped: bool,
+    allowed: Vec<String>,
+}
+
+const KEPT_KEY: &str = "permissions.kept";
+
+fn kept_permissions(mem: &PersistentMemory) -> Permissions {
+    let mut p = Permissions::new();
+    let kept: Kept = learn::load_kv(mem, KEPT_KEY);
+    if kept.keep {
+        for cap in kept.allowed.iter().filter_map(|c| parse_cap(c).ok()) {
+            let _ = p.grant(&Actor::User, cap, Scope::Any);
+        }
+        if kept.stopped {
+            p.emergency_stop();
+        }
+    }
+    p
+}
+
+/// The permissions as the interface shows them; keeps them for the next start when wanted.
+fn settled(state: &AppState, keep: Option<bool>) -> Result<PermissionsView, String> {
+    let mut v = view(&*state.permissions.lock().map_err(|e| e.to_string())?);
+    let mut mem = state.memory.lock().map_err(|e| e.to_string())?;
+    let before: Kept = learn::load_kv(&mem, KEPT_KEY);
+    v.keep = keep.unwrap_or(before.keep);
+    if v.keep || before.keep {
+        let allowed = v.items.iter().filter(|i| v.keep && i.granted);
+        let now = Kept {
+            keep: v.keep,
+            stopped: v.keep && v.stopped,
+            allowed: allowed.map(|i| i.capability.clone()).collect(),
+        };
+        learn::store_kv(&mut mem, KEPT_KEY, &now)?;
+    }
+    Ok(v)
+}
+
+/// What a Nexo Home without a screen may use; chosen by its owner in the terminal.
+fn allow_for_home(state: &AppState, files: bool) -> Result<(), String> {
+    {
+        let mut p = state.permissions.lock().map_err(|e| e.to_string())?;
+        let mut caps = vec![
+            Capability::WebsiteContext,
+            Capability::Applications,
+            Capability::BackgroundReasoning,
+            // Its steps still wait for a yes each time.
+            Capability::ComputerAutomation,
+        ];
+        if files {
+            caps.push(Capability::FilesAndFolders);
+        }
+        for c in Capability::ALL {
+            if caps.contains(&c) {
+                p.grant(&Actor::User, c, Scope::Any)
+            } else {
+                p.revoke(&Actor::User, c)
+            }
+            .map_err(|e| e.to_string())?;
+        }
+    }
+    settled(state, Some(true)).map(|_| ())
+}
+
+#[tauri::command]
+fn permissions_keep(state: State<'_, AppState>, on: bool) -> Result<PermissionsView, String> {
+    settled(&state, Some(on))
 }
 
 fn cap_name(c: Capability) -> String {
@@ -236,6 +321,7 @@ fn view(p: &Permissions) -> PermissionsView {
         .collect();
     PermissionsView {
         stopped: p.is_stopped(),
+        keep: false,
         items,
     }
 }
@@ -247,8 +333,7 @@ fn system_info() -> SystemInfo {
 
 #[tauri::command]
 fn permissions(state: State<'_, AppState>) -> Result<PermissionsView, String> {
-    let p = state.permissions.lock().map_err(|e| e.to_string())?;
-    Ok(view(&p))
+    settled(&state, None)
 }
 
 /// Called only from the Privacy & Permissions UI, i.e. by the user.
@@ -270,7 +355,8 @@ fn set_permission(
             listen.cancel();
         }
     }
-    Ok(view(&p))
+    drop(p);
+    settled(&state, None)
 }
 
 pub const READ_ONLY_CAPABILITIES: [Capability; 6] = [
@@ -328,7 +414,8 @@ fn set_permission_profile(
     if !p.is_granted(Capability::Microphone) {
         listen.cancel();
     }
-    Ok(view(&p))
+    drop(p);
+    settled(&state, None)
 }
 
 #[tauri::command]
@@ -339,14 +426,16 @@ fn emergency_stop(
     listen.cancel();
     let mut p = state.permissions.lock().map_err(|e| e.to_string())?;
     p.emergency_stop();
-    Ok(view(&p))
+    drop(p);
+    settled(&state, None)
 }
 
 #[tauri::command]
 fn resume(state: State<'_, AppState>) -> Result<PermissionsView, String> {
     let mut p = state.permissions.lock().map_err(|e| e.to_string())?;
     p.resume(&Actor::User).map_err(|e| e.to_string())?;
-    Ok(view(&p))
+    drop(p);
+    settled(&state, None)
 }
 
 #[derive(Debug, Serialize)]
@@ -916,6 +1005,10 @@ async fn test_completion(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    if home::on() {
+        context.config_mut().app.windows.clear();
+    }
     let builder = tauri::Builder::default();
     // First of all plugins: opening the app again (it keeps running in the tray) shows
     // the window that is there. A second copy would overwrite the first one's memory.
@@ -981,14 +1074,25 @@ pub fn run() {
                 .app_data_dir()
                 .map_err(|e| format!("failed to locate app data directory: {e}"))?;
             std::fs::create_dir_all(&dir)?;
-            keychain::init_vault_dir(&dir);
+            // Phones, and a server without a desktop, keep secrets in the app's own folder.
+            if cfg!(any(target_os = "android", target_os = "ios")) || home::on() {
+                keychain::use_files(&dir);
+            }
             app.manage(AppState::open_or_fallback(&dir.join("memory.sqlite")));
+            vault::forget_old_connectors(&app.state::<AppState>());
             app.manage(brain::BrainState::default());
             app.manage(listen::ListenState::default());
             app.manage(wake::WakeState::default());
             app.manage(mcp::McpState::default());
             app.manage(supertonic::VoiceState::default());
             app.manage(context::Found::default());
+            if home::on() {
+                home::start(app.handle());
+                background::start(app.handle());
+                remote::ensure_running(app.handle());
+                return Ok(());
+            }
+            home::stay_awake(app.handle());
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
                 ambient::register(app.handle());
@@ -1009,6 +1113,7 @@ pub fn run() {
             system_info,
             permissions,
             set_permission,
+            permissions_keep,
             set_permission_profile,
             emergency_stop,
             resume,
@@ -1069,21 +1174,29 @@ pub fn run() {
             voice::voice_save_key,
             voice::voice_clear_key,
             voice::voice_say,
-            computer::computer_apps,
+            apps::computer_apps,
             computer::computer_open,
-            computer::computer_act,
-            computer::computer_workflow,
+            hands::computer_workflow,
+            hands::hands_session,
+            hands::hands_hold,
+            goals::goals_state,
+            goals::goals_create,
+            goals::goals_control,
+            goals::goals_decide,
+            pointer::pointer_prefs,
+            pointer::pointer_set,
+            pointer::pointer_ready,
             computer::computer_workflows_list,
             computer::computer_workflows_save,
             computer::computer_workflows_delete,
             ambient::ambient_toggle,
             ambient::ambient_hide,
             ambient::ambient_open_main,
-            ambient::ambient_shortcut_ok,
+            ambient::ambient_shortcut,
+            ambient::ambient_shortcut_set,
             mascot::mascot_prefs_get,
             mascot::mascot_prefs_set,
             mascot::mascot_toggle,
-            mascot::mascot_show,
             mascot::mascot_hide,
             mascot::mascot_set_expanded,
             mascot::mascot_ready,
@@ -1096,6 +1209,14 @@ pub fn run() {
             mcp::mcp_refresh,
             mcp::mcp_sign_in,
             mcp::mcp_sign_out,
+            web::web_state,
+            web::web_control,
+            vault::vault_list,
+            vault::vault_save,
+            vault::vault_delete,
+            calendars::calendar_links,
+            calendars::calendar_link_add,
+            calendars::calendar_link_remove,
             briefing::briefing_get,
             briefing::briefing_set,
             briefing::briefing_now,
@@ -1118,7 +1239,14 @@ pub fn run() {
             remote::remote_client_pair,
             remote::remote_client_info,
             remote::remote_client_forget,
+            remote::remote_relay,
             remote::remote_client_send,
+            remote::remote_client_answer,
+            remote::remote_client_goals,
+            remote::remote_client_goal,
+            remote::remote_client_decide,
+            home::home_state,
+            home::home_set,
             remote::remote_client_status,
             background::background_settings,
             background::background_set,
@@ -1129,7 +1257,6 @@ pub fn run() {
             triggers::triggers_delete,
             triggers::triggers_run_now,
             triggers::activity_timeline_clear,
-            triggers::activity_log_event,
             spaces::spaces_state,
             spaces::spaces_create,
             spaces::spaces_select,
@@ -1140,19 +1267,6 @@ pub fn run() {
             spaces::stream_delete_note,
             parallel::parallel_list,
             parallel::parallel_run,
-            sandbox::sandbox_state,
-            sandbox::sandbox_start,
-            sandbox::sandbox_pause,
-            sandbox::sandbox_resume,
-            sandbox::sandbox_abort,
-            sandbox::sandbox_reset_workspace,
-            sandbox::vault_save_secret,
-            sandbox::vault_delete_secret,
-            connectors::connectors_state,
-            connectors::connectors_configure,
-            connectors::connectors_toggle,
-            connectors::connectors_test,
-            connectors::connectors_disconnect,
             proactive::proactive_list,
             proactive::proactive_check,
             proactive::proactive_dismiss,
@@ -1205,9 +1319,18 @@ pub fn run() {
             rules::rules_set_notes,
             rules::rules_preflight
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building Nexonic AI")
         .run(|app, event| {
+            // Without windows there is no last one to close.
+            if let tauri::RunEvent::ExitRequested {
+                api, code: None, ..
+            } = &event
+            {
+                if home::on() {
+                    api.prevent_exit();
+                }
+            }
             // Clicking the Dock icon brings the window back.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = event {
@@ -1247,6 +1370,32 @@ mod tests {
             .unwrap();
         }
         m
+    }
+
+    #[test]
+    fn permissions_survive_a_restart_only_when_the_user_wants_it() {
+        let st = AppState::in_memory_for_tests().unwrap();
+        let allow = |c| {
+            let mut p = st.permissions.lock().unwrap();
+            p.grant(&Actor::User, c, Scope::Any).unwrap();
+        };
+        let after_restart = || {
+            let mem = st.memory.lock().unwrap();
+            let p = kept_permissions(&mem);
+            (p.granted().count(), p.is_stopped())
+        };
+        allow(Capability::Applications);
+        assert!(!settled(&st, None).unwrap().keep);
+        assert_eq!(after_restart(), (0, false));
+        assert!(settled(&st, Some(true)).unwrap().keep);
+        allow(Capability::BackgroundReasoning);
+        settled(&st, None).unwrap();
+        assert_eq!(after_restart(), (2, false));
+        st.permissions.lock().unwrap().emergency_stop();
+        settled(&st, None).unwrap();
+        assert!(after_restart().1, "a stop stays a stop");
+        settled(&st, Some(false)).unwrap();
+        assert_eq!(after_restart(), (0, false));
     }
 
     #[test]

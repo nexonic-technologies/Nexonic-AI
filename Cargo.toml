@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/permissions", "crates/memory-engine", "crates/model-router", "apps/desktop/src-tauri"]
+members = ["crates/permissions", "crates/memory-engine", "crates/model-router", "crates/relay", "apps/desktop/src-tauri"]
 
 [workspace.package]
 version = "0.3.0"

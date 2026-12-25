@@ -195,14 +195,6 @@ enum HelperSensorLine {
     },
 }
 
-#[cfg(any(test, target_os = "macos", target_os = "windows"))]
-#[derive(Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-enum ScreenUiLine {
-    ScreenUi(ScreenUiSnapshot),
-    Error { message: String },
-}
-
 #[cfg(any(test, target_os = "macos"))]
 pub fn parse_camera_inventory(output: &str) -> Result<CameraInventory, String> {
     for line in output.lines() {
@@ -241,18 +233,6 @@ pub fn parse_camera_detection(output: &str) -> Result<CameraDetection, String> {
         }
     }
     Err("The camera detector did not answer.".into())
-}
-
-#[cfg(any(test, target_os = "macos", target_os = "windows"))]
-pub fn parse_screen_ui(output: &str) -> Result<ScreenUiSnapshot, String> {
-    for line in output.lines() {
-        match serde_json::from_str::<ScreenUiLine>(line.trim()) {
-            Ok(ScreenUiLine::ScreenUi(s)) => return Ok(s),
-            Ok(ScreenUiLine::Error { message }) => return Err(message),
-            Err(_) => continue,
-        }
-    }
-    Err("The UI tree helper did not answer.".into())
 }
 
 pub fn load_sensor_prefs(mem: &PersistentMemory) -> SensorPrefs {
@@ -608,60 +588,6 @@ pub async fn camera_detect(
     }
 }
 
-#[cfg(target_os = "windows")]
-fn read_windows_screen_ui_blocking() -> Result<ScreenUiSnapshot, String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let ps = r#"
-$title = $win.Current.Name
-$q = New-Object System.Collections.Queue
-$q.Enqueue($win)
-$items = @()
-$lines = @()
-$seen = 0
-while ($q.Count -gt 0 -and $seen -lt 450 -and $items.Count -lt 100) {
-  $el = $q.Dequeue()
-  $seen++
-  $role = $el.Current.ControlType.ProgrammaticName -replace '^ControlType\.',''
-  $name = [string]$el.Current.Name
-  $val = ""
-  try {
-    $vp = $null
-    if ($el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp)) {
-      $val = [string]$vp.Current.Value
-    }
-  } catch {}
-  if (-not [string]::IsNullOrWhiteSpace($name) -or -not [string]::IsNullOrWhiteSpace($val)) {
-    $items += @{ role = $role; label = $name; value = $val }
-    $txt = (@($name, $val) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }) -join ": "
-    if ($txt) { $lines += "$role: $txt" }
-  }
-  $child = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetFirstChild($el)
-  $cCount = 0
-  while ($child -ne $null -and $cCount -lt 40) {
-    $q.Enqueue($child)
-    $child = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetNextSibling($child)
-    $cCount++
-  }
-}
-$summary = ($lines -join "`n")
-if ($summary.Length -gt 12000) { $summary = $summary.Substring(0, 12000) }
-@{ type = "screenUi"; app = [string]$win.Current.Name; title = [string]$title; elementCount = $items.Count; elements = $items; summary = $summary; truncated = ($items.Count -ge 100) } | ConvertTo-Json -Depth 4 -Compress
-"#;
-    // M91: read the app the user was working in, not Nexonic AI's own window.
-    let full = format!("{}{ps}", crate::computer::WIN_TARGET_PRELUDE);
-    let out = Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &full])
-        .env("NEXO_PID", std::process::id().to_string())
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map_err(|e| format!("Windows UI Automation failed: {e}"))?;
-    if !out.status.success() {
-        return Err("Windows UI Automation failed.".into());
-    }
-    parse_screen_ui(&String::from_utf8_lossy(&out.stdout))
-}
-
 /// Reads structured UI elements from the frontmost window (Accessibility / UIA).
 #[tauri::command]
 pub async fn see_screen_ui(
@@ -669,29 +595,9 @@ pub async fn see_screen_ui(
     state: State<'_, AppState>,
 ) -> Result<ScreenUiSnapshot, String> {
     allowed(&state, Capability::Screen, "Screen")?;
-    #[cfg(target_os = "macos")]
-    {
-        let helper = helper_path(&app).ok_or(
-            "Structured screen UI reading is included in release builds alongside `nexonic-see`.",
-        )?;
-        let args = vec!["screen_ui".to_string(), std::process::id().to_string()];
-        let out = tauri::async_runtime::spawn_blocking(move || run_helper(helper, args))
-            .await
-            .map_err(|e| e.to_string())??;
-        parse_screen_ui(&out)
-    }
-    #[cfg(target_os = "windows")]
-    {
-        let _ = app;
-        tauri::async_runtime::spawn_blocking(read_windows_screen_ui_blocking)
-            .await
-            .map_err(|e| e.to_string())?
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    {
-        let _ = app;
-        Err("Structured UI tree reading runs on macOS Accessibility and Windows UI Automation; use Screen OCR on this platform.".into())
-    }
+    tauri::async_runtime::spawn_blocking(move || crate::desk::ui(&app))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -731,8 +637,9 @@ mod tests {
         assert_eq!(det.hands[0].gesture, "Open Palm");
         assert_eq!(det.barcodes[0].payload, "https://nexonictechnologies.com");
 
-        let raw_ui = r#"{"type":"screenUi","app":"Finder","title":"Downloads","elementCount":1,"elements":[{"role":"Button","label":"Open","value":""}],"summary":"Button: Open","truncated":false}"#;
-        let ui = parse_screen_ui(raw_ui).unwrap();
+        // The Mac helper's answer, with its request id.
+        let raw_ui = r#"{"type":"screenUi","id":4,"app":"Finder","title":"Downloads","elementCount":1,"elements":[{"role":"Button","label":"Open","value":""}],"summary":"Button: Open","truncated":false}"#;
+        let ui: ScreenUiSnapshot = serde_json::from_str(raw_ui).unwrap();
         assert_eq!(ui.app, "Finder");
         assert_eq!(ui.element_count, 1);
         assert_eq!(ui.elements[0].role, "Button");

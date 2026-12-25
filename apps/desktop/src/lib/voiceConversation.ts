@@ -34,11 +34,16 @@ export function isConversationEnd(text: string): boolean {
 
 /** Words that interrupt Nexo while it is talking. */
 export function isInterruption(text: string): boolean {
-  return /^(stop|wait|hold on|hang on|quiet|shh+|enough|no no|cancel|ruko|bas)\b/i.test(text.trim());
+  return /^(stop|wait|hold on|hang on|quiet|shh+|enough|no no|cancel|ruk|ruko|bas|رک|رکو|رکیں|بس)(?![\p{L}\p{N}])/iu.test(text.trim());
+}
+
+/** True when what was said is only "stop" (and not "stop the music"). */
+export function isStop(text: string): boolean {
+  return isConversationEnd(text) || (isInterruption(text) && text.trim().split(/\s+/).length <= 2);
 }
 
 export function useVoiceConversation(o: {
-  /** Nexo is thinking or working on the reply. */
+  /** Nexo is thinking about the reply. While it works in your apps it keeps listening. */
   busy: boolean;
   /** Nexo's voice is playing. */
   talking: boolean;

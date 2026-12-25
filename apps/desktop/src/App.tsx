@@ -6,6 +6,7 @@ import { NeuralCore, NODE_COLORS } from "./components/NeuralCore";
 import { DataLinks } from "./components/DataLinks";
 import { ContextDialogs, ContextTrigger, useContextCapture } from "./components/ContextDialogs";
 import { ActionChip } from "./components/ActionChip";
+import { OperatingBanner } from "./components/OperatingBanner";
 import { ToolBatch } from "./components/ToolChip";
 import { useRoutineEvents, useRoutines, type Routine } from "./lib/routines";
 import { CountUp, RollText, SplitText, useCycle } from "./components/MotionText";
@@ -35,6 +36,7 @@ import {
 } from "./lib/ipc";
 import { contextBrainSummary, type ContextKind, type ContextMenuChoice, type ContextNotice } from "./lib/contextTools";
 import { useConversation, type Turn, type TurnAction, type TurnTool } from "./lib/conversation";
+import { leadsOn } from "./lib/agent";
 import { useAgentChain } from "./lib/useAgentChain";
 import { usePersisted, useReducedMotion } from "./lib/store";
 import { DEFAULT_VOICE_PREFS, useSpeaker, withDefaults, type VoicePrefs } from "./lib/voice";
@@ -287,8 +289,7 @@ export function App() {
   const lastTurn = convo.turns[convo.turns.length - 1];
   useEffect(() => {
     if (!agent.operating || !lastTurn || lastTurn.who === "You" || lastTurn.streaming) return;
-    const pendingTool = lastTurn.tools?.some((t) => t.state === "ask" || t.state === "done");
-    if (!lastTurn.action && !pendingTool) agent.finish();
+    if (!leadsOn(lastTurn)) agent.finish();
   }, [agent, lastTurn]);
   const [heard, setHeard] = useState<{ text: string; at: number }>({ text: "", at: 0 });
   const voiceRef = useRef<ReturnType<typeof useVoiceConversation> | null>(null);
@@ -298,6 +299,12 @@ export function App() {
     onHeard: (text) => setHeard({ text, at: performance.now() }),
     onFinal: (text) => {
       if (text.trim()) void ipc.cognitionPulse("Perception", "Heard you").catch(() => undefined);
+      // While Nexo works in your apps, what you say steers it ("the second one", "stop").
+      if (agent.steer(text)) {
+        voiceRef.current?.heardSomething();
+        setHeard({ text: "", at: performance.now() });
+        return;
+      }
       // M101: "thanks, that's all" ends the voice conversation.
       if (isConversationEnd(text)) {
         voiceRef.current?.end();
@@ -419,7 +426,7 @@ export function App() {
     convo.settle(id, a);
     if (a.state !== "ask") agent.continueAfterAction(a);
     if (a.state === "done") {
-      log("computer", a.kind === "workflow" || ["type", "press", "click", "wait"].includes(a.kind) ? (a.result ?? "Done") : `Opened ${a.result ?? a.target}`);
+      log("computer", !["app", "url", "file", "folder", "settings"].includes(a.kind) ? (a.result ?? "Done") : `Opened ${a.result ?? a.target}`);
     }
     if (a.state !== "ask") {
       void ipc.outcomeRecord(a.kind, a.target, a.state, a.result ?? "").catch(() => undefined);
@@ -436,7 +443,7 @@ export function App() {
   };
   // M101: after a spoken question, the mic reopens for follow-ups until you say thanks or stay quiet.
   const voice = useVoiceConversation({
-    busy: convo.busy || agent.operating,
+    busy: convo.busy && !agent.operating,
     talking: !!speaker.talking,
     phase: listening.phase,
     start: () => void listening.start(),
@@ -793,14 +800,7 @@ export function App() {
         <CollabPanel
           onAction={settleAction}
           onTool={settleTool}
-          onUseTool={agent.continueWith}
-          agentNote={agent.note}
-          watch={agent.watch}
-          onWatch={agent.setWatch}
-          operating={agent.operating}
-          step={agent.step}
-          maxSteps={agent.max}
-          onHalt={agent.halt}
+          agent={agent}
           onRunAction={beginAction}
           turns={convo.turns}
           busy={convo.busy || !!speaker.talking}
@@ -1127,9 +1127,9 @@ export function App() {
           prefill={prefill}
           onDraft={setDraft}
           ready={!!brain?.ready}
-          busy={convo.busy}
+          busy={convo.busy && !agent.operating}
           onIntel={() => setIntelOpen(true)}
-          onSend={(text) => { speaker.stop(); setSentAt(performance.now()); void agent.ask(text); }}
+          onSend={(text) => { speaker.stop(); if (agent.steer(text)) return; setSentAt(performance.now()); void agent.ask(text); }}
           heard={heard}
           mic={listening.phase}
           onMic={() => void talk()}
@@ -1587,14 +1587,7 @@ function FocusPanel() {
 function CollabPanel({
   onAction,
   onTool,
-  onUseTool,
-  agentNote,
-  watch,
-  onWatch,
-  operating,
-  step,
-  maxSteps,
-  onHalt,
+  agent,
   onRunAction,
   turns,
   busy,
@@ -1605,14 +1598,7 @@ function CollabPanel({
 }: {
   onAction: (id: number, a: TurnAction) => void;
   onTool: (id: number, index: number, t: TurnTool) => void;
-  onUseTool: (tools: TurnTool[], manual: boolean) => void;
-  agentNote: string | null;
-  watch: boolean;
-  onWatch: (on: boolean) => void;
-  operating: boolean;
-  step: number;
-  maxSteps: number;
-  onHalt: () => void;
+  agent: ReturnType<typeof useAgentChain>;
   onRunAction: () => (succeeded?: boolean) => void;
   turns: Turn[];
   busy: boolean;
@@ -1621,6 +1607,7 @@ function CollabPanel({
   onClear: () => void;
   onIntel: () => void;
 }) {
+  const { watch, operating } = agent;
   const end = useRef<HTMLLIElement>(null);
   const last = turns[turns.length - 1];
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [turns.length, last?.text]);
@@ -1633,7 +1620,7 @@ function CollabPanel({
         role="switch"
         aria-checked={watch}
         aria-label="Watch mode"
-        onClick={() => onWatch(!watch)}
+        onClick={() => agent.setWatch(!watch)}
       >
         Watch mode {watch ? "on" : "off"}
       </button>
@@ -1695,22 +1682,16 @@ function CollabPanel({
               )}
               {t.text ? <p>{t.text}{t.streaming && <span className="caret" aria-hidden="true" />}</p> : t.streaming ? <p className="muted">{t.reasoning ? "Drafting answer…" : "Thinking…"}</p> : null}
               {t.tools && t.tools.length > 0 && t.who !== "You" && (
-                <ToolBatch tools={t.tools} busyReply={busy} operating={operating && t.id === last?.id} onSettle={(i, next) => onTool(t.id, i, next)} onContinue={onUseTool} />
+                <ToolBatch tools={t.tools} busyReply={busy} operating={operating && t.id === last?.id} onSettle={(i, next) => onTool(t.id, i, next)} onContinue={agent.continueWith} />
               )}
-              {t.action && t.who !== "You" && <ActionChip who={t.who} action={t.action} onSettle={(a) => onAction(t.id, a)} onRunAction={onRunAction} watch={watch} />}
+              {t.action && t.who !== "You" && <ActionChip who={t.who} action={t.action} onSettle={(a) => onAction(t.id, a)} onRunAction={onRunAction} onHeld={agent.hold} watch={operating && t.id === last?.id} paused={agent.paused} />}
               {t.error && <p className="chat-error">{t.error}</p>}
               {t.note && !t.streaming && <small className="chat-note" title={t.note}>The chosen brain was unavailable; this one answered instead.</small>}
               {t.brain && !t.streaming && <small>{t.brain}{t.remembered ? ` · remembered ${t.remembered} ${t.remembered === 1 ? "thing" : "things"}` : ""}</small>}
             </li>
           ))}
-          {operating && (
-            <li className="chat-turn watch-banner" role="status">
-              <span className="dot" />
-              <small>{ai()} is operating your computer · step {step} of {maxSteps}</small>
-              <button type="button" className="secondary" onClick={() => { onHalt(); onStop(); }}>Stop</button>
-            </li>
-          )}
-          {agentNote && <li className="chat-turn agent-step" role="status"><small>{agentNote}</small></li>}
+          <OperatingBanner agent={agent} as="li" className="chat-turn watch-banner" onStop={() => { agent.halt(); onStop(); }} />
+          {agent.note && <li className="chat-turn agent-step" role="status"><small>{agent.note}</small></li>}
           <li ref={end} aria-hidden="true" />
         </ul>
       )}

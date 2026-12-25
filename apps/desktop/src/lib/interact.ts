@@ -2,9 +2,9 @@ import { useEffect } from "react";
 import type { MotionLevel } from "@nexonic/design-system";
 
 /** Surfaces that tilt in 3D toward the cursor and carry a spotlight. */
-export const TILT_SELECTOR = ".panel, .card, .tile, .stat, .palette-opt, .sys-card";
+const TILT_SELECTOR = ".panel, .card, .tile, .stat, .palette-opt, .sys-card";
 /** Primary controls that lean magnetically toward the cursor. */
-export const MAGNET_SELECTOR = ".session-btn, .primary-btn, .mic, .icon-btn, .agents-chip, [data-magnet]";
+const MAGNET_SELECTOR = ".session-btn, .primary-btn, .mic, .icon-btn, .agents-chip, [data-magnet]";
 /** Controls that answer a press with an ink ripple. */
 const RIPPLE_SELECTOR = "button:not(:disabled), [role='button'], .nav, .mode";
 

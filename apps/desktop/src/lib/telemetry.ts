@@ -31,7 +31,7 @@ export interface TelemetryInput {
 }
 
 /** A pulse this recent lights its node as working. */
-export const LIVE_SECS = 4;
+const LIVE_SECS = 4;
 /** A pulse this recent is what the node says it just did. */
 const RECENT_SECS = 90;
 

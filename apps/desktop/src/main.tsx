@@ -11,10 +11,13 @@ document.documentElement.dataset.skin = "glass";
 
 const MascotWindow = lazy(() => import("./components/NexoMascot").then((m) => ({ default: m.NexoMascot })));
 
-// Floating companion windows share the bundle cleanly via query params (?ambient=1 or ?mascot=1).
+const PointerWindow = lazy(() => import("./Pointer").then((m) => ({ default: m.Pointer })));
+
+// Floating companion windows share the bundle cleanly via query params (?ambient=1, ?mascot=1 or ?pointer=1).
 const params = new URLSearchParams(location.search);
 const ambient = params.has("ambient");
 const mascot = params.has("mascot");
+const pointer = params.has("pointer");
 
 if (mascot) {
   document.documentElement.classList.add("mascot-mode");
@@ -23,7 +26,11 @@ if (mascot) {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {mascot ? (
+    {pointer ? (
+      <Suspense fallback={null}>
+        <PointerWindow />
+      </Suspense>
+    ) : mascot ? (
       <Suspense fallback={null}>
         <MascotWindow standalone />
       </Suspense>

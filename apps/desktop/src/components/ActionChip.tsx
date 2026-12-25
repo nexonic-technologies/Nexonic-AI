@@ -1,221 +1,154 @@
-/** What Nexo offered to run on the Mac (single step or M32 workflow).
- *  Nothing runs until the user confirms; per-step outcomes stay in the conversation. */
+/** What Nexo offered to do on the computer: one step or several in a row.
+ *  Nothing runs until you confirm. In Watch / Agent mode the steps run on their own, except the
+ *  ones that send, buy, delete or sign in: those wait for your OK (checked again in the app). */
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
-import { inDesktop, ipc, type WorkflowStep } from "../lib/ipc";
+import { inDesktop, ipc, type AfterLook } from "../lib/ipc";
 import type { StepKind, TurnAction, WorkflowStepItem } from "../lib/conversation";
+import { describeStep, opens, stepWords, useRemoteAnswer } from "../lib/answers";
 
-const OPEN: Partial<Record<StepKind, string>> = { app: "the app", url: "the website", file: "the file", folder: "the folder", settings: "settings:" };
-
-/** Short readable description of a single action or step. */
-export function describeStep(a: Pick<WorkflowStepItem, "kind" | "target">) {
-  if (a.kind === "type") return `Type “${a.target.length > 80 ? `${a.target.slice(0, 80)}…` : a.target}”`;
-  if (a.kind === "press") return `Press ${a.target}`;
-  if (a.kind === "click") return `Click ${a.target}`;
-  if (a.kind === "wait") return `Pause ${a.target}ms`;
-  return `Open ${OPEN[a.kind] ?? a.kind} ${a.target}`;
-}
-
-function ask(a: Pick<WorkflowStepItem, "kind" | "target">) {
-  if (a.kind === "type") return <>Type <b>“{a.target.length > 120 ? `${a.target.slice(0, 120)}…` : a.target}”</b> in the app you were using?</>;
-  if (a.kind === "press") return <>Press <b>{a.target}</b> in the app you were using?</>;
-  if (a.kind === "click") return <>Click <b>{a.target}</b> in the app you were using?</>;
-  if (a.kind === "wait") return <>Pause <b>{a.target}ms</b>?</>;
-  return <>Open {OPEN[a.kind]} <b>{a.target}</b>?</>;
-}
-
-function runSingleStep(kind: StepKind, target: string): Promise<string | null> {
-  if (kind === "wait") {
-    const ms = Math.min(3000, Math.max(100, Number.parseInt(target, 10) || 300));
-    return new Promise((resolve) => window.setTimeout(() => resolve(`Paused ${ms}ms`), ms));
-  }
-  if (kind === "type" || kind === "press" || kind === "click") {
-    return ipc.computerAct(kind === "press" ? "keys" : kind, target);
-  }
-  return ipc.computerOpen(kind, target);
-}
-
-export function ActionChip({ who, action, onSettle, onOpened, onRunAction, watch = false }: {
+export function ActionChip({ who, action, onSettle, onRunAction, onHeld, watch = false, paused = false }: {
   who: string;
   action: TurnAction;
   onSettle: (a: TurnAction) => void;
-  onOpened?: (what: string) => void;
   onRunAction?: () => (succeeded?: boolean) => void;
-  /** M91 Watch mode: run safe single steps without a click (high-impact ones still ask). */
+  /** A step waits for your OK (true), or no longer does. */
+  onHeld?: (held: boolean) => void;
+  /** Watch mode: run safe steps without a click. */
   watch?: boolean;
+  /** You took the mouse: wait until you let Nexo go on. */
+  paused?: boolean;
 }) {
+  const single = action.kind !== "workflow";
+  const steps: WorkflowStepItem[] = action.steps ?? [{ kind: action.kind as StepKind, target: action.target, state: action.state, result: action.result }];
   const [busy, setBusy] = useState(false);
-  const [held, setHeld] = useState<string | null>(null);
-  const autoTried = useRef(false);
-  const runRef = useRef<(() => void) | null>(null);
-  // M91 Watch mode: safe single steps run on their own; high-impact ones wait.
-  useEffect(() => {
-    if (!watch || action.kind === "workflow" || action.state !== "ask" || autoTried.current || !inDesktop()) return;
-    autoTried.current = true;
+  /** Watch mode stopped in front of this step. */
+  const [held, setHeld] = useState<number | null>(null);
+  const running = useRef(false);
+  const latest = useRef({ steps, action, onSettle, onRunAction, onHeld, watch });
+  latest.current = { steps, action, onSettle, onRunAction, onHeld, watch };
+
+  /** Hands the new state of the steps up; settled once none is left. */
+  const put = useCallback((next: WorkflowStepItem[], stopped: boolean, after?: AfterLook | null) => {
+    const { action: a, onSettle: settle } = latest.current;
+    const ok = next.filter((s) => s.state === "done").length;
+    const failed = next.find((s) => s.state === "failed");
+    const left = next.some((s) => s.state === "ask");
+    const state: TurnAction["state"] = failed ? "failed" : left && !stopped ? "ask" : ok ? "done" : "declined";
+    const only = next[0]!;
+    const result = a.kind !== "workflow"
+      ? only.result
+      : failed ? `${ok}/${next.length} steps · ${failed.result ?? "stopped"}`
+        : stopped && left ? `${ok} of ${next.length} steps run before stopping` : `${ok} of ${next.length} steps completed`;
+    settle({ ...a, ...(a.kind === "workflow" ? { steps: next } : {}), state, result, ...(after ? { after } : {}) });
+  }, []);
+
+  /** Runs `count` waiting steps from the first one. `alone`: without a click (Watch mode). */
+  const run = useCallback((count: number, alone: boolean) => {
+    const now = latest.current;
+    const from = now.steps.findIndex((s) => s.state === "ask");
+    if (from < 0 || running.current) return;
+    running.current = true;
+    setBusy(true);
+    const part = now.steps.slice(from, from + count);
+    const finish = now.onRunAction?.();
+    let ok = false;
     void ipc
-      .rulesPreflight("interactive", action.kind, action.target, "")
-      .then((v) => {
-        if (!v) return;
-        if (v.verdict === "deny") onSettle({ ...action, state: "declined", result: v.reason });
-        else if (v.highImpact) setHeld("This step needs your OK.");
-        else runRef.current?.();
+      .computerWorkflow(part.map((s) => ({ kind: s.kind === "press" ? "keys" : s.kind, target: s.target })), { alone, look: now.watch })
+      .then((r) => {
+        if (!r) throw new Error("This needs the desktop app.");
+        ok = r.completed > 0;
+        const next = now.steps.map((s) => ({ ...s }));
+        for (const done of r.steps) {
+          const s = next[from + done.index];
+          if (s) Object.assign(s, { state: done.ok ? "done" : "failed", result: done.detail });
+        }
+        const waits = r.needsOk ?? null;
+        setHeld(waits === null ? null : from + waits);
+        latest.current.onHeld?.(waits !== null);
+        // Nothing happened yet (paused, or the first step needs an OK): the steps stay as they are.
+        if (r.steps.length) put(next, false, r.after);
+        else if (r.stoppedOnError) put(next, true);
       })
-      .catch(() => undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [watch, action.state]);
+      .catch((e) => {
+        const next = now.steps.map((s, i) => (i === from ? { ...s, state: "failed" as const, result: String(e) } : s));
+        put(next, false);
+      })
+      .finally(() => {
+        running.current = false;
+        setBusy(false);
+        finish?.(ok);
+      });
+  }, [put]);
 
-  if (action.kind === "workflow" && action.steps) {
-    const steps = action.steps;
-    const nextIdx = steps.findIndex((s) => s.state === "ask");
-    const doneCount = steps.filter((s) => s.state === "done").length;
+  const waiting = steps.filter((s) => s.state === "ask").length;
+  // Watch mode: go on by itself with whatever is left, unless a step waits for you.
+  useEffect(() => {
+    if (watch && !paused && !busy && held === null && action.state === "ask" && waiting > 0 && inDesktop()) run(waiting, true);
+  }, [action.state, busy, held, paused, run, waiting, watch]);
 
-    const finishWorkflow = (updated: WorkflowStepItem[], forcedState?: TurnAction["state"], summary?: string) => {
-      const hasAsk = updated.some((s) => s.state === "ask");
-      const anyFailed = updated.some((s) => s.state === "failed");
-      const allDone = updated.every((s) => s.state === "done");
-      const nextState: TurnAction["state"] = forcedState
-        ?? (hasAsk ? "ask" : anyFailed ? "failed" : allDone ? "done" : "declined");
-      const okCount = updated.filter((s) => s.state === "done").length;
-      const result = summary ?? `${okCount} of ${updated.length} steps completed`;
-      onSettle({ ...action, steps: updated, state: nextState, result });
-    };
+  const allow = (count: number) => {
+    setHeld(null);
+    onHeld?.(false);
+    run(count, false);
+  };
+  const decline = () => {
+    if (busy) return;
+    setHeld(null);
+    onHeld?.(false);
+    if (single) onSettle({ ...action, state: "declined" });
+    else put(steps.map((s) => (s.state === "ask" ? { ...s, state: "declined" as const } : s)), true);
+  };
+  const first = action.state === "ask" ? steps.find((s) => s.state === "ask") : undefined;
+  useRemoteAnswer(first ? describeStep(first) : null, (ok) => (ok ? allow(1) : decline()));
 
-    const runNext = () => {
-      if (nextIdx < 0 || busy) return;
-      const step = steps[nextIdx]!;
-      const finish = onRunAction?.();
-      let ok = false;
-      setBusy(true);
-      runSingleStep(step.kind, step.target)
-        .then((what) => {
-          ok = true;
-          const updated = steps.map((s, idx) => idx === nextIdx ? { ...s, state: "done" as const, result: what ?? s.target } : s);
-          if (what) onOpened?.(what);
-          finishWorkflow(updated);
-        })
-        .catch((e) => {
-          const updated = steps.map((s, idx) => idx === nextIdx ? { ...s, state: "failed" as const, result: String(e) } : s);
-          finishWorkflow(updated, "failed", String(e));
-        })
-        .finally(() => { setBusy(false); finish?.(ok); });
-    };
-
-    const runAll = () => {
-      if (nextIdx < 0 || busy) return;
-      const finish = onRunAction?.();
-      let ok = false;
-      setBusy(true);
-      const pendingIndices = steps.map((s, idx) => (s.state === "ask" ? idx : -1)).filter((idx) => idx >= 0);
-      const payload: WorkflowStep[] = pendingIndices.map((idx) => ({
-        kind: steps[idx]!.kind === "press" ? "keys" : steps[idx]!.kind,
-        target: steps[idx]!.target,
-      }));
-      ipc.computerWorkflow(payload)
-        .then((report) => {
-          if (!report) throw new Error("Running multi-step workflows needs the desktop app.");
-          ok = report.completed > 0;
-          const updated = [...steps];
-          report.steps.forEach((r) => {
-            const targetIdx = pendingIndices[r.index];
-            if (targetIdx !== undefined && updated[targetIdx]) {
-              updated[targetIdx] = {
-                ...updated[targetIdx]!,
-                state: r.ok ? "done" : "failed",
-                result: r.detail,
-              };
-              if (r.ok) onOpened?.(r.detail);
-            }
-          });
-          if (report.stoppedOnError) {
-            const firstErr = report.steps.find((s) => !s.ok)?.detail ?? "Workflow stopped";
-            finishWorkflow(updated, "failed", `${report.completed}/${report.total} steps · ${firstErr}`);
-          } else {
-            finishWorkflow(updated);
-          }
-        })
-        .catch((e) => {
-          const updated = steps.map((s, idx) => idx === nextIdx ? { ...s, state: "failed" as const, result: String(e) } : s);
-          finishWorkflow(updated, "failed", String(e));
-        })
-        .finally(() => { setBusy(false); finish?.(ok); });
-    };
-
-    const declineAll = () => {
-      if (busy) return;
-      const updated = steps.map((s) => (s.state === "ask" ? { ...s, state: "declined" as const } : s));
-      const okCount = updated.filter((s) => s.state === "done").length;
-      finishWorkflow(updated, okCount > 0 ? "done" : "declined", okCount > 0 ? `${okCount} of ${updated.length} steps run before stopping` : "You said no, so nothing was done");
-    };
-
-    if (action.state === "ask" && nextIdx >= 0) {
-      const remaining = steps.filter((s) => s.state === "ask").length;
-      return (
-        <div className="action-chip workflow-chip" role="group" aria-label={`${who} proposed a ${steps.length}-step workflow`}>
-          <div className="wf-head">
-            <Icon name="play" size={13} />
-            <b>{steps.length}-step workflow</b>
-            <small>{doneCount} / {steps.length} done</small>
-          </div>
-          <ol className="wf-steps">
-            {steps.map((s, idx) => (
-              <li key={`${idx}-${s.kind}-${s.target}`} className={s.state}>
-                <span>{idx + 1}. {describeStep(s)}</span>
-                {s.result && s.state !== "ask" && <small>{s.result}</small>}
-              </li>
-            ))}
-          </ol>
-          <div className="wf-actions">
-            <button className="primary-btn" disabled={busy} onClick={runNext}>
-              {busy ? "Running…" : `Run step ${nextIdx + 1}`}
-            </button>
-            {remaining > 1 && (
-              <button className="secondary" disabled={busy} onClick={runAll}>
-                Run all ({remaining})
-              </button>
-            )}
-            <button className="secondary" disabled={busy} onClick={declineAll}>Stop</button>
-          </div>
-        </div>
-      );
-    }
-
+  if (action.state !== "ask" || !waiting) {
+    const said = action.state === "done"
+      ? single && opens(action.kind as StepKind) ? `Opened ${action.result ?? action.target}` : action.result ?? "Done"
+      : action.state === "declined" ? action.result ?? "You said no, so nothing was done" : action.result;
     return (
       <small className={`action-chip settled ${action.state}`}>
         <Icon name={action.state === "done" ? "check" : "x"} size={11} />
-        {action.result ?? "Workflow finished"}
+        {said}
       </small>
     );
   }
 
-  const single = action as WorkflowStepItem;
-  const run = () => {
-    if (busy) return;
-    const finish = onRunAction?.();
-    let ok = false;
-    setBusy(true);
-    runSingleStep(single.kind, single.target)
-      .then((what) => { ok = true; onSettle({ ...action, state: "done", result: what ?? action.target }); if (what) onOpened?.(what); })
-      .catch((e) => onSettle({ ...action, state: "failed", result: String(e) }))
-      .finally(() => { setBusy(false); finish?.(ok); });
-  };
-  runRef.current = run;
-  if (action.state === "ask") {
+  const at = steps.findIndex((s) => s.state === "ask");
+  const next = steps[at]!;
+  const note = held === at ? " · This step needs your OK." : paused ? " · Paused." : "";
+  if (single) {
+    const [verb, object] = stepWords(next);
     return (
-      <div className="action-chip" role="group" aria-label={`${who} asks to ${single.kind === "press" ? "press" : single.kind === "type" ? "type" : single.kind === "click" ? "click" : "open"} ${single.target}`}>
+      <div className="action-chip" role="group" aria-label={`${who} asks to ${verb.toLowerCase()} ${object}`}>
         <Icon name="external" size={13} />
-        <span>{ask(single)}{held && <small className="muted"> · {held}</small>}</span>
-        <button className="primary-btn" disabled={busy} onClick={run}>{single.kind === "type" ? "Type it" : single.kind === "press" ? "Press" : single.kind === "click" ? "Click" : single.kind === "wait" ? "Pause" : "Open"}</button>
-        <button className="secondary" onClick={() => onSettle({ ...action, state: "declined" })}>No</button>
+        <span>{verb} <b>{object}</b>{opens(next.kind) || next.kind === "wait" ? "?" : " in the app you were using?"}{note && <small className="muted">{note}</small>}</span>
+        <button className="primary-btn" disabled={busy} onClick={() => allow(1)}>{busy ? "Working…" : next.kind === "type" ? "Type it" : verb.split(" ")[0]}</button>
+        <button className="secondary" disabled={busy} onClick={decline}>No</button>
       </div>
     );
   }
   return (
-    <small className={`action-chip settled ${action.state}`}>
-      <Icon name={action.state === "done" ? "check" : "x"} size={11} />
-      {action.state === "done"
-        ? (["type", "press", "click", "wait"].includes(single.kind) ? action.result ?? "Done" : `Opened ${action.result ?? single.target}`)
-        : action.state === "declined" ? "You said no, so nothing was done" : action.result}
-    </small>
+    <div className="action-chip workflow-chip" role="group" aria-label={`${who} proposed ${steps.length} steps`}>
+      <div className="wf-head">
+        <Icon name="play" size={13} />
+        <b>{steps.length} steps</b>
+        <small>{steps.filter((s) => s.state === "done").length} / {steps.length} done{note}</small>
+      </div>
+      <ol className="wf-steps">
+        {steps.map((s, i) => (
+          <li key={`${i}-${s.kind}-${s.target}`} className={s.state}>
+            <span>{i + 1}. {describeStep(s)}</span>
+            {s.result && s.state !== "ask" && <small>{s.result}</small>}
+          </li>
+        ))}
+      </ol>
+      <div className="wf-actions">
+        <button className="primary-btn" disabled={busy} onClick={() => allow(1)}>{busy ? "Working…" : `Run step ${at + 1}`}</button>
+        {waiting > 1 && !watch && <button className="secondary" disabled={busy} onClick={() => allow(waiting)}>Run all ({waiting})</button>}
+        <button className="secondary" disabled={busy} onClick={decline}>Stop</button>
+      </div>
+    </div>
   );
 }

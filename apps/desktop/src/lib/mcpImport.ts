@@ -91,7 +91,23 @@ export function parseMcpConfig(text: string): { servers: ImportedServer[]; probl
   return { servers, problems };
 }
 
-/** Ready-made starting points; the user adds their own token. */
+const signIn = (id: string, name: string, url: string): McpServer => ({ ...blank(id, name), transport: "http", url, auth: "oauth" });
+
+/** Apps that connect with one click: you sign in with your own account in the browser. The
+ *  addresses are the ones each company publishes for its app. */
+export const MCP_APPS: { note: string; server: McpServer }[] = [
+  { note: "Pages and databases", server: signIn("notion", "Notion", "https://mcp.notion.com/mcp") },
+  { note: "Issues and projects", server: signIn("linear", "Linear", "https://mcp.linear.app/mcp") },
+  { note: "Jira and Confluence", server: signIn("atlassian", "Atlassian", "https://mcp.atlassian.com/v2/mcp") },
+  { note: "Tasks and projects", server: signIn("asana", "Asana", "https://mcp.asana.com/v2/mcp") },
+  { note: "Errors in your apps", server: signIn("sentry", "Sentry", "https://mcp.sentry.dev/mcp") },
+  { note: "Payments and customers", server: signIn("stripe", "Stripe", "https://mcp.stripe.com") },
+  { note: "Sites, DNS and Workers", server: signIn("cloudflare", "Cloudflare", "https://mcp.cloudflare.com/mcp") },
+  { note: "Databases", server: signIn("supabase", "Supabase", "https://mcp.supabase.com/mcp") },
+  { note: "Models and datasets", server: signIn("huggingface", "Hugging Face", "https://huggingface.co/mcp") },
+];
+
+/** Starting points that need a token or your own details. */
 export const MCP_TEMPLATES: { label: string; note: string; server: McpServer }[] = [
   {
     label: "GitHub",
@@ -99,33 +115,23 @@ export const MCP_TEMPLATES: { label: string; note: string; server: McpServer }[]
     server: { ...blank("github", "GitHub"), transport: "http", url: "https://api.githubcopilot.com/mcp/", secretName: "Authorization" },
   },
   {
-    label: "Notion",
-    note: "Search, read and update your Notion pages. Sign in with your Notion account.",
-    server: { ...blank("notion", "Notion"), transport: "http", url: "https://mcp.notion.com/mcp", auth: "oauth" },
-  },
-  {
-    label: "Linear",
-    note: "Issues, projects and cycles. Sign in with your Linear account.",
-    server: { ...blank("linear", "Linear"), transport: "http", url: "https://mcp.linear.app/mcp", auth: "oauth" },
-  },
-  {
     label: "Notion (token)",
     note: "Search and read pages and databases. Needs Node.js and a Notion integration token.",
     server: { ...blank("notion", "Notion"), command: "npx", args: ["-y", "@notionhq/notion-mcp-server"], secretName: "NOTION_TOKEN" },
   },
   {
-    label: "Custom (command)",
+    label: "Command on this computer",
     note: "Any MCP server you run on this computer, e.g. npx -y <package>.",
     server: { ...blank("", ""), command: "npx", args: ["-y", ""] },
   },
   {
-    label: "Custom (web address)",
+    label: "Web address with a token",
     note: "Any MCP server at an https address that takes a token.",
     server: { ...blank("", ""), transport: "http", url: "https://", secretName: "Authorization" },
   },
   {
-    label: "Custom (sign-in)",
-    note: "Any MCP server at an https address where you sign in with your account (Slack, Atlassian, Asana, Sentry, or Google with your own client ID…).",
+    label: "Web address with sign-in",
+    note: "Any MCP server at an https address where you sign in with your account. Slack and Google need your own client ID.",
     server: { ...blank("", ""), transport: "http", url: "https://", auth: "oauth" },
   },
 ];

@@ -14,6 +14,8 @@ export interface SystemInfo {
 }
 
 export interface PermissionsView {
+  /** They stay switched on after a restart. */
+  keep?: boolean;
   stopped: boolean;
   items: { capability: Capability; granted: boolean }[];
 }
@@ -105,7 +107,7 @@ export interface SkillsState {
 }
 
 export interface WorkflowStep {
-  kind: "app" | "url" | "file" | "folder" | "reveal" | "settings" | "type" | "keys" | "press" | "click" | "wait";
+  kind: "app" | "url" | "file" | "folder" | "reveal" | "settings" | "type" | "keys" | "press" | "click" | "double" | "right" | "scroll" | "wait";
   target: string;
 }
 
@@ -129,6 +131,33 @@ export interface WorkflowReport {
   total: number;
   stoppedOnError: boolean;
   steps: WorkflowStepResult[];
+  /** The step that waits for your OK (only when Nexo works on its own). */
+  needsOk?: number | null;
+  /** You took the mouse: the remaining steps wait. */
+  paused?: boolean;
+  after?: AfterLook | null;
+}
+
+/** The app as it looks after Nexo's steps. */
+export interface AfterLook {
+  title: string;
+  text: string;
+  changed: boolean;
+  /** The app names few of its controls: a picture says more. */
+  sparse: boolean;
+}
+
+/** What Nexo's hands are doing: "working" | "paused" | "stopping" | "stopped" | "idle". */
+export interface HandsEvent {
+  state: "working" | "paused" | "stopping" | "stopped" | "idle";
+  reason: string;
+}
+
+/** The shortcut that calls the small window. */
+export interface ShortcutView {
+  shortcut: string;
+  isDefault: boolean;
+  works: boolean;
 }
 
 export interface DatasetBreakdown {
@@ -450,9 +479,14 @@ export interface RemoteStatus {
   code: string | null;
   codeSecondsLeft: number;
   note: string;
+  /** M115: the relay for when phone and computer are in different places. */
+  relay: string;
+  relayLink: string;
+  relayOn: boolean;
+  relayNote: string;
 }
 export interface RemoteClientInfo { paired: boolean; host: string; computer: string }
-export interface RemoteTaskView { id?: string; text?: string; state: string; steps?: string[]; outcome?: string }
+export interface RemoteTaskView { id?: string; text?: string; state: string; steps?: string[]; outcome?: string; ask?: string | null }
 
 export interface Seen {
   app: string;
@@ -718,60 +752,34 @@ export interface ParallelGoalRun {
   tasks: ParallelSubTask[];
 }
 
-export type SandboxStepKind = "navigate" | "extract_dom" | "click_selector" | "type_field" | "scroll" | "verify_text" | "auth_handoff";
-export interface SandboxStepInput { kind: SandboxStepKind; target: string; value?: string }
-export interface SandboxStepResult {
-  index: number;
-  kind: string;
-  target: string;
-  status: string;
-  detail: string;
-  elapsedMs: number;
-}
-export interface SandboxSession {
-  id: string;
-  goal: string;
-  url: string;
-  workspacePath: string;
-  status: string;
-  steps: SandboxStepInput[];
-  nextIndex: number;
-  results: SandboxStepResult[];
-  domPreview: string;
-  authDomain?: string | null;
-  pausedReason?: string | null;
-  updatedAt: number;
-}
-export interface VaultSecretMeta {
-  id: string;
-  label: string;
-  domain: string;
-  username: string;
-  source: string;
-  maskedPreview: string;
-  updatedAt: number;
-}
-export interface SandboxState {
-  sessions: SandboxSession[];
-  activeId?: string | null;
-  vault: VaultSecretMeta[];
-}
+/** M114: Nexo's own browser and the sign-ins it may fill in there. */
+export interface WebState { open: boolean; visible: boolean; url: string; title: string }
+export interface SignIn { id: string; label: string; domain: string; username: string }
 
-export interface ConnectorConfig {
+/** M114: a private calendar link; the address itself never comes back. */
+export interface CalendarLink { id: string; name: string; host: string }
+
+/** M113: long goals Nexo works on by itself. */
+export interface GoalAsk { id: string; kind: string; target: string; state: "open" | "yes" | "no"; answer: string; at: number }
+export interface Goal {
   id: string;
-  label: string;
-  category: string;
-  description: string;
-  enabled: boolean;
-  connected: boolean;
-  endpoint: string;
-  accountHint: string;
-  allowlist: string[];
-  readOnlyDefault: boolean;
-  maskedToken: string;
-  lastCheckedAt: number;
-  statusNote: string;
+  title: string;
+  detail: string;
+  state: "active" | "waiting" | "paused" | "done";
+  everyMinutes: number;
+  nextAt: number;
+  until: number | null;
+  maxRuns: number;
+  runs: number;
+  plan: { text: string; done: boolean }[];
+  notes: { at: number; text: string }[];
+  asks: GoalAsk[];
+  result: string;
+  why: string;
 }
+export interface GoalsView { goals: Goal[]; working: string | null; off: boolean }
+export type GoalStep = "pause" | "resume" | "now" | "delete";
+
 /** M88: the user's own SMTP account for really sending email. */
 export interface MailAccount {
   host: string;
@@ -781,6 +789,10 @@ export interface MailAccount {
   fromAddress: string;
   fromName: string;
   sendDirect: boolean;
+  /** Nexo may look into the inbox (M114). */
+  readInbox: boolean;
+  /** Server for reading; empty follows from `host`. */
+  imapHost: string;
 }
 
 export interface MailAccountView {
@@ -792,11 +804,6 @@ export interface SentMail {
   to: string;
   subject: string;
   at: number;
-}
-
-export interface ConnectorsState {
-  offlineDefault: boolean;
-  connectors: ConnectorConfig[];
 }
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
@@ -846,6 +853,10 @@ export type RuleTargetKind =
   | "sheet"
   | "mcp"
   | "undo"
+  | "show"
+  | "email"
+  | "page"
+  | "goal"
   | "background";
 
 export interface CustomRule {
@@ -924,6 +935,7 @@ export function applyPreviewCapability(
   const base = perms ?? createPreviewPerms("off");
   return {
     stopped: base.stopped,
+    keep: base.keep,
     items: ALL_CAPABILITIES.map((c) => {
       if (c === capability) return { capability: c, granted };
       const existing = base.items.find((i) => i.capability === c);
@@ -950,6 +962,7 @@ export const ipc = {
   permissions: () => call<PermissionsView>("permissions"),
   setPermission: (capability: Capability, granted: boolean) =>
     call<PermissionsView>("set_permission", { capability, granted }),
+  permissionsKeep: (on: boolean) => call<PermissionsView>("permissions_keep", { on }),
   setPermissionProfile: (profile: "read_write" | "read_only" | "off") =>
     call<PermissionsView>("set_permission_profile", { profile }),
   emergencyStop: () => call<PermissionsView>("emergency_stop"),
@@ -983,9 +996,15 @@ export const ipc = {
   computerOpen: (kind: "app" | "url" | "file" | "folder" | "reveal" | "settings", target: string) =>
     call<string>("computer_open", { kind, target }),
   /** Types text, presses keys or clicks a named button in the app the user was using; needs Computer automation. */
-  computerAct: (kind: "type" | "keys" | "click", value: string) => call<string>("computer_act", { kind, value }),
   /** M32: Runs a confirmed sequence of up to 8 Computer Control steps. */
-  computerWorkflow: (steps: WorkflowStep[]) => call<WorkflowReport>("computer_workflow", { steps }),
+  computerWorkflow: (steps: WorkflowStep[], opts: { alone?: boolean; look?: boolean } = {}) =>
+    call<WorkflowReport>("computer_workflow", { steps, ...opts }),
+  /** M112: Nexo starts or ends working in your apps (mouse pauses, Esc twice stops). */
+  handsSession: (on: boolean) => call<void>("hands_session", { on }),
+  handsHold: (asking: boolean, resume: boolean) => call<void>("hands_hold", { asking, resume }),
+  pointerPrefs: () => call<{ enabled: boolean }>("pointer_prefs"),
+  pointerSet: (on: boolean) => call<{ enabled: boolean }>("pointer_set", { on }),
+  pointerReady: <T,>() => call<T[]>("pointer_ready"),
   computerWorkflowsList: () => call<WorkflowPreset[]>("computer_workflows_list"),
   computerWorkflowsSave: (name: string, steps: WorkflowStep[]) =>
     call<WorkflowPreset[]>("computer_workflows_save", { name, steps }),
@@ -994,7 +1013,8 @@ export const ipc = {
   ambientToggle: () => call<boolean>("ambient_toggle"),
   ambientHide: () => call<void>("ambient_hide"),
   ambientOpenMain: () => call<void>("ambient_open_main"),
-  ambientShortcutOk: () => call<boolean>("ambient_shortcut_ok"),
+  ambientShortcut: () => call<ShortcutView>("ambient_shortcut"),
+  ambientShortcutSet: (shortcut: string) => call<ShortcutView>("ambient_shortcut_set", { shortcut }),
   /** Menu-bar running and Open at login (background reminders). */
   backgroundSettings: () => call<BackgroundSettings>("background_settings"),
   backgroundSet: (p: { keepRunning?: boolean; openAtLogin?: boolean }) => call<BackgroundSettings>("background_set", p),
@@ -1076,13 +1096,18 @@ export const ipc = {
   remotePairStart: () => call<RemoteStatus>("remote_pair_start"),
   remoteForget: (id: string) => call<RemoteStatus>("remote_forget", { id }),
   /** The orb tells the phone how its task is going. */
-  remoteReport: (id: string, state: "running" | "waiting" | "done" | "failed", steps: string[], outcome: string) =>
-    call<void>("remote_report", { id, state, steps, outcome }),
+  remoteReport: (id: string, state: "running" | "waiting" | "done" | "failed", steps: string[], outcome: string, ask?: string) =>
+    call<void>("remote_report", { id, state, steps, outcome, ask: ask ?? null }),
+  remoteRelay: (address: string, password: string) => call<RemoteStatus>("remote_relay", { address, password }),
   remoteClientPair: (host: string, code: string, deviceName?: string) => call<RemoteClientInfo>("remote_client_pair", { host, code, deviceName: deviceName ?? null }),
   remoteClientInfo: () => call<RemoteClientInfo>("remote_client_info"),
   remoteClientForget: () => call<void>("remote_client_forget"),
   remoteClientSend: (text: string) => call<string>("remote_client_send", { text }),
   remoteClientStatus: (id: string) => call<RemoteTaskView>("remote_client_status", { id }),
+  remoteClientAnswer: (id: string, ask: string, ok: boolean) => call<void>("remote_client_answer", { id, ask, ok }),
+  remoteClientGoals: () => call<GoalsView>("remote_client_goals"),
+  remoteClientGoal: (what: GoalStep | "create", id: string, title = "", detail = "") => call<void>("remote_client_goal", { what, id, title, detail }),
+  remoteClientDecide: (goal: string, ask: string, ok: boolean, text: string) => call<void>("remote_client_decide", { goal, ask, ok, text }),
   undoRun: (id: string) => call<string>("undo_run", { id }),
   brainSetReasoning: (enabled: boolean) => call<BrainStatus>("brain_set_reasoning", { enabled }),
   /** Captures the window the user was working in once and reads its text (Screen permission). */
@@ -1175,7 +1200,6 @@ export const ipc = {
   mascotPrefsGet: () => call<MascotPrefs>("mascot_prefs_get"),
   mascotPrefsSet: (prefs: MascotPrefs) => call<MascotPrefs>("mascot_prefs_set", { prefs }),
   mascotToggle: () => call<boolean>("mascot_toggle"),
-  mascotShow: () => call<boolean>("mascot_show"),
   mascotHide: () => call<void>("mascot_hide"),
   /** Grow the floating orb window for the chat, or shrink it back to just the orb. */
   mascotSetExpanded: (expanded: boolean) => call<void>("mascot_set_expanded", { expanded }),
@@ -1213,8 +1237,6 @@ export const ipc = {
   triggersDelete: (id: string) => call<TriggersState>("triggers_delete", { id }),
   triggersRunNow: () => call<TriggersState>("triggers_run_now"),
   activityTimelineClear: () => call<TriggersState>("activity_timeline_clear"),
-  activityLogEvent: (category: TimelineCategory, title: string, detail: string, status: TimelineStatus, trace?: string) =>
-    call<TriggersState>("activity_log_event", { category, title, detail, status, trace }),
   /** M71: Scoped Project Memory Spaces, Proactive Stream & Bounded Parallel Nexo Tasks. */
   spacesState: () => call<SpacesState>("spaces_state"),
   spacesCreate: (name: string, description: string) => call<SpacesState>("spaces_create", { name, description }),
@@ -1228,30 +1250,24 @@ export const ipc = {
   parallelList: () => call<ParallelGoalRun[]>("parallel_list"),
   parallelRun: (goal: string, steps: ParallelStepInput[], saveToSpace: boolean) =>
     call<ParallelGoalRun>("parallel_run", { goal, steps, saveToSpace }),
-  /** M72: Sandboxed Visual Browser / CUA, Zero-Exposure Vault & Opt-In Connectors. */
-  sandboxState: () => call<SandboxState>("sandbox_state"),
-  sandboxStart: (goal: string, url: string, steps: SandboxStepInput[]) =>
-    call<SandboxState>("sandbox_start", { goal, url, steps }),
-  sandboxPause: (sessionId: string) => call<SandboxState>("sandbox_pause", { sessionId }),
-  sandboxResume: (sessionId: string, handoffId?: string | null) =>
-    call<SandboxState>("sandbox_resume", { sessionId, handoffId }),
-  sandboxAbort: (sessionId: string) => call<SandboxState>("sandbox_abort", { sessionId }),
-  sandboxResetWorkspace: () => call<SandboxState>("sandbox_reset_workspace"),
-  vaultSaveSecret: (label: string, domain: string, username: string, secret: string, source?: string) =>
-    call<SandboxState>("vault_save_secret", { label, domain, username, secret, source }),
-  vaultDeleteSecret: (id: string) => call<SandboxState>("vault_delete_secret", { id }),
-  connectorsState: () => call<ConnectorsState>("connectors_state"),
-  connectorsConfigure: (
-    id: string,
-    endpoint: string,
-    accountHint: string,
-    allowlist: string[],
-    readOnlyDefault: boolean,
-    token?: string,
-  ) => call<ConnectorsState>("connectors_configure", { id, endpoint, accountHint, allowlist, readOnlyDefault, token }),
-  connectorsToggle: (id: string, enabled: boolean) => call<ConnectorsState>("connectors_toggle", { id, enabled }),
-  connectorsTest: (id: string) => call<ConnectorsState>("connectors_test", { id }),
-  connectorsDisconnect: (id: string) => call<ConnectorsState>("connectors_disconnect", { id }),
+  /** M113: long goals. */
+  goalsState: () => call<GoalsView>("goals_state"),
+  goalsCreate: (title: string, detail: string, everyMinutes: number, until: number | null, maxRuns: number) =>
+    call<GoalsView>("goals_create", { title, detail, everyMinutes, until, maxRuns }),
+  goalsControl: (id: string, what: GoalStep) => call<GoalsView>("goals_control", { id, what }),
+  goalsDecide: (goal: string, ask: string, ok: boolean, text: string) => call<GoalsView>("goals_decide", { goal, ask, ok, text }),
+  /** M114: Nexo's own browser, saved sign-ins and calendar links. */
+  webState: () => call<WebState>("web_state"),
+  webControl: (what: "open" | "show" | "hide" | "clear", url?: string) => call<WebState>("web_control", { what, url: url ?? null }),
+  vaultList: () => call<SignIn[]>("vault_list"),
+  vaultSave: (label: string, domain: string, username: string, secret: string) => call<SignIn[]>("vault_save", { label, domain, username, secret }),
+  vaultDelete: (id: string) => call<SignIn[]>("vault_delete", { id }),
+  calendarLinks: () => call<CalendarLink[]>("calendar_links"),
+  calendarLinkAdd: (name: string, url: string) => call<CalendarLink[]>("calendar_link_add", { name, url }),
+  calendarLinkRemove: (id: string) => call<CalendarLink[]>("calendar_link_remove", { id }),
+  /** M115: Nexo Home. */
+  homeState: () => call<boolean>("home_state"),
+  homeSet: (on: boolean) => call<boolean>("home_set", { on }),
 };
 
 export const capabilityLabel: Record<Capability, string> = {

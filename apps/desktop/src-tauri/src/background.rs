@@ -190,9 +190,13 @@ pub fn start(app: &AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(20));
         tick(&app);
+        crate::desk::rest();
+        crate::pointer::tidy(&app);
+        crate::web::tidy(&app);
         crate::proactive::maybe_tick(&app);
         crate::triggers::maybe_tick(&app);
         crate::briefing::tick(&app);
+        crate::goals::tick(&app);
     });
 }
 
@@ -278,7 +282,7 @@ pub fn tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItemBuilder::with_id("open", "Open Nexonic AI").build(app)?;
     let mascot_item = MenuItemBuilder::with_id("mascot", "Nexo Mascot").build(app)?;
     let ambient = MenuItemBuilder::with_id("ambient", "Ambient Assistant")
-        .accelerator("CmdOrCtrl+Shift+Space")
+        .accelerator(crate::ambient::chosen(&app.state::<AppState>()))
         .build(app)?;
     let updates = MenuItemBuilder::with_id("updates", "Check for Updates…").build(app)?;
     let quit = MenuItemBuilder::with_id("quit", "Quit Nexonic AI").build(app)?;

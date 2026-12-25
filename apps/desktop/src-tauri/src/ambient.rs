@@ -1,32 +1,89 @@
 //! Ambient Assistant (M14, first step): a small floating Core window
-//! that stays above other apps. ⌘⇧Space (Ctrl+Shift+Space elsewhere) shows
-//! or hides it from anywhere; Escape or its close button hides it again.
+//! that stays above other apps. A shortcut of the user's choice (⌘⇧Space, or
+//! Ctrl+Shift+Space elsewhere, unless changed) shows or hides it from anywhere;
+//! Escape or its close button hides it again.
+
+use serde::Serialize;
+use tauri::State;
+
+use crate::AppState;
+
+const KEY: &str = "ambient.shortcut";
+pub const DEFAULT_SHORTCUT: &str = "CmdOrCtrl+Shift+Space";
+
+/// The shortcut the user chose, else the usual one.
+pub fn chosen(state: &AppState) -> String {
+    state
+        .memory
+        .lock()
+        .ok()
+        .and_then(|m| m.get_value(KEY).ok().flatten())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_SHORTCUT.into())
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShortcutView {
+    pub shortcut: String,
+    pub is_default: bool,
+    /// False when another app owns it.
+    pub works: bool,
+}
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod desktop {
+    use std::sync::Mutex;
     use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
-    use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut, ShortcutState};
+    use tauri_plugin_global_shortcut::{
+        Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState,
+    };
 
     pub const LABEL: &str = "ambient";
 
-    /// The shortcut that calls the ambient window.
-    pub fn shortcut() -> Shortcut {
-        #[cfg(target_os = "macos")]
-        let mods = Modifiers::SUPER | Modifiers::SHIFT;
-        #[cfg(not(target_os = "macos"))]
-        let mods = Modifiers::CONTROL | Modifiers::SHIFT;
-        Shortcut::new(Some(mods), Code::Space)
+    /// The shortcut registered now, if the system gave it to us.
+    static ACTIVE: Mutex<Option<Shortcut>> = Mutex::new(None);
+
+    fn escape() -> Shortcut {
+        Shortcut::new(None, Code::Escape)
     }
 
-    /// The global-shortcut plugin, wired to show or hide the ambient window.
+    /// A combination with at least one modifier (a bare letter would be taken from every app).
+    pub fn parse(text: &str) -> Result<Shortcut, String> {
+        let sc: Shortcut = text
+            .trim()
+            .parse()
+            .map_err(|_| "Use a combination like CmdOrCtrl+Shift+Space.".to_string())?;
+        if sc.mods.is_empty() || sc.mods == Modifiers::SHIFT {
+            return Err("Add Ctrl, Alt or ⌘ to the shortcut.".into());
+        }
+        Ok(sc)
+    }
+
+    /// The global-shortcut plugin: the ambient window, and Escape while Nexo works in an app.
     pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         tauri_plugin_global_shortcut::Builder::new()
             .with_handler(|app, sc, event| {
-                if sc == &shortcut() && event.state() == ShortcutState::Pressed {
+                if event.state() != ShortcutState::Pressed {
+                    return;
+                }
+                if sc == &escape() {
+                    crate::hands::escape(app);
+                } else if ACTIVE.lock().is_ok_and(|a| a.as_ref() == Some(sc)) {
                     let _ = toggle(app);
                 }
             })
             .build()
+    }
+
+    /// Listens for Escape everywhere (only while Nexo works), or stops doing so.
+    pub fn escape_key(app: &AppHandle, on: bool) {
+        let gs = app.global_shortcut();
+        let _ = if on {
+            gs.register(escape())
+        } else {
+            gs.unregister(escape())
+        };
     }
 
     fn build(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
@@ -79,22 +136,40 @@ mod desktop {
         main.set_focus().map_err(|e| e.to_string())
     }
 
-    pub fn shortcut_ok(app: &AppHandle) -> bool {
-        use tauri_plugin_global_shortcut::GlobalShortcutExt;
-        app.global_shortcut().is_registered(shortcut())
+    pub fn works() -> bool {
+        ACTIVE.lock().is_ok_and(|a| a.is_some())
+    }
+
+    /// Makes `text` the shortcut. The old one stays when the new one cannot be had.
+    pub fn set(app: &AppHandle, text: &str) -> Result<(), String> {
+        let new = parse(text)?;
+        let gs = app.global_shortcut();
+        let mut active = ACTIVE.lock().map_err(|e| e.to_string())?;
+        if active.as_ref() == Some(&new) {
+            return Ok(());
+        }
+        gs.register(new)
+            .map_err(|_| "Another app already uses that shortcut. Try a different one.")?;
+        if let Some(old) = active.replace(new) {
+            let _ = gs.unregister(old);
+        }
+        Ok(())
     }
 
     /// Registers the shortcut at start; a clash is reported on the Ambient page.
     pub fn register(app: &AppHandle) {
-        use tauri_plugin_global_shortcut::GlobalShortcutExt;
-        if let Err(e) = app.global_shortcut().register(shortcut()) {
+        let chosen = super::chosen(&app.state::<crate::AppState>());
+        if let Err(e) = set(app, &chosen) {
             eprintln!("ambient shortcut not registered: {e}");
         }
     }
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-pub use desktop::{plugin, register, toggle};
+pub use desktop::{escape_key, plugin, register, toggle};
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn escape_key(_: &tauri::AppHandle, _: bool) {}
 
 /// Shows or hides the ambient window; returns whether it is now showing.
 #[tauri::command]
@@ -137,16 +212,55 @@ pub fn ambient_open_main(app: tauri::AppHandle) -> Result<(), String> {
     }
 }
 
-/// Whether the global shortcut could be registered (another app may own it).
-#[tauri::command]
-pub fn ambient_shortcut_ok(app: tauri::AppHandle) -> bool {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        desktop::shortcut_ok(&app)
+fn view(state: &AppState) -> ShortcutView {
+    let shortcut = chosen(state);
+    ShortcutView {
+        is_default: shortcut == DEFAULT_SHORTCUT,
+        shortcut,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        works: desktop::works(),
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        works: false,
     }
+}
+
+/// The global shortcut and whether the system gave it to us (another app may own it).
+#[tauri::command]
+pub fn ambient_shortcut(state: State<'_, AppState>) -> ShortcutView {
+    view(&state)
+}
+
+/// Changes the global shortcut; empty text goes back to the usual one.
+#[tauri::command]
+pub fn ambient_shortcut_set(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    shortcut: String,
+) -> Result<ShortcutView, String> {
+    let text = Some(shortcut.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_SHORTCUT);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    desktop::set(&app, text)?;
     #[cfg(any(target_os = "android", target_os = "ios"))]
+    let _ = app;
     {
-        let _ = app;
-        false
+        let mut m = state.memory.lock().map_err(|e| e.to_string())?;
+        m.put(KEY, text).map_err(|e| e.to_string())?;
+    }
+    Ok(view(&state))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::desktop::parse;
+    use super::*;
+
+    #[test]
+    fn shortcuts_need_a_real_modifier() {
+        assert!(parse(DEFAULT_SHORTCUT).is_ok());
+        assert!(parse("Alt+Space").is_ok() && parse("CmdOrCtrl+Alt+N").is_ok());
+        assert!(parse("Space").is_err() && parse("Shift+A").is_err());
+        assert!(parse("").is_err() && parse("Ctrl+Nonsense").is_err());
     }
 }

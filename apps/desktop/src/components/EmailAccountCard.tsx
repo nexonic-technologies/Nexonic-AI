@@ -5,7 +5,7 @@ import { inDesktop, ipc, type MailAccount, type MailAccountView, type SentMail }
 import { Icon } from "./Icon";
 
 /** Common providers: server settings filled in for the user. */
-export const MAIL_PRESETS: { id: string; label: string; host: string; port: number; security: MailAccount["security"]; help: string }[] = [
+const MAIL_PRESETS: { id: string; label: string; host: string; port: number; security: MailAccount["security"]; help: string }[] = [
   { id: "gmail", label: "Gmail / Google Workspace", host: "smtp.gmail.com", port: 587, security: "starttls", help: "Use an app password: myaccount.google.com/apppasswords (needs 2-Step Verification)." },
   { id: "outlook", label: "Outlook / Microsoft 365", host: "smtp.office365.com", port: 587, security: "starttls", help: "Your Microsoft password or an app password if 2-step sign-in is on." },
   { id: "icloud", label: "iCloud Mail", host: "smtp.mail.me.com", port: 587, security: "starttls", help: "Create an app-specific password at account.apple.com." },
@@ -23,6 +23,8 @@ const EMPTY: MailAccount = {
   fromAddress: "",
   fromName: "",
   sendDirect: true,
+  readInbox: false,
+  imapHost: "",
 };
 
 export function EmailAccountCard() {
@@ -52,7 +54,7 @@ export function EmailAccountCard() {
   const choose = (id: string) => {
     setPreset(id);
     const p = MAIL_PRESETS.find((x) => x.id === id);
-    if (p && p.id !== "custom") setForm((f) => ({ ...f, host: p.host, port: p.port, security: p.security }));
+    if (p && p.id !== "custom") setForm((f) => ({ ...f, host: p.host, port: p.port, security: p.security, imapHost: "" }));
   };
 
   const run = async (fn: () => Promise<void>) => {
@@ -91,7 +93,7 @@ export function EmailAccountCard() {
         </span>
       </header>
       <p className="muted small">
-        Connect your own mailbox so Nexo can really send email after you click Confirm. Without it, Nexo opens a draft in your mail app. Your password stays in this computer's secure key store.
+        Connect your own mailbox so Nexo can really send email after you click Confirm, and read your inbox if you allow it. Without it, Nexo opens a draft in your mail app. Your password stays in this computer's secure key store.
       </p>
       {!inDesktop() ? (
         <p className="muted small">Available in the desktop app.</p>
@@ -141,6 +143,17 @@ export function EmailAccountCard() {
             <input type="checkbox" checked={form.sendDirect} onChange={(e) => setForm({ ...form, sendDirect: e.target.checked })} />
             Send directly from this account (you still confirm every email)
           </label>
+          <label className="profile-check">
+            <input type="checkbox" checked={form.readInbox} onChange={(e) => setForm({ ...form, readInbox: e.target.checked })} />
+            Let Nexo read my inbox (only looking: nothing is marked, moved or deleted)
+          </label>
+          {form.readInbox && preset === "outlook" && <p className="muted small">Microsoft no longer lets other apps read mail with a password, so this works for sending only.</p>}
+          {form.readInbox && preset === "custom" && (
+            <label className="profile-field">
+              Server for reading (IMAP, port 993)
+              <input value={form.imapHost} onChange={(e) => setForm({ ...form, imapHost: e.target.value })} placeholder="imap.example.com (empty: found from the SMTP server)" />
+            </label>
+          )}
           <div className="profile-actions">
             <button type="submit" className="primary-btn" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
             <button type="button" className="secondary" disabled={busy || !view?.account} onClick={() => void run(async () => { setMsg((await ipc.mailAccountTest()) ?? null); })}>

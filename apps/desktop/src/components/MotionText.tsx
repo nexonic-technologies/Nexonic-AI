@@ -34,40 +34,6 @@ export function SplitText({
   );
 }
 
-const GLYPHS = "ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#%&*+<>/\\";
-
-/** Decodes from random glyphs into the text (HUD style). Re-runs when the text changes. */
-export function ScrambleText({ text, duration = 650, delay = 0, className }: { text: string; duration?: number; delay?: number; className?: string }) {
-  const [shown, setShown] = useState(text);
-  useEffect(() => {
-    if (reducedMotion()) {
-      setShown(text);
-      return;
-    }
-    let raf = 0;
-    let start = 0;
-    const tick = (now: number) => {
-      if (!start) start = now + delay;
-      const p = Math.min(Math.max((now - start) / duration, 0), 1);
-      const fixed = Math.floor(p * text.length);
-      let s = "";
-      for (let i = 0; i < text.length; i++) {
-        const c = text[i]!;
-        s += i < fixed || c === " " || c === "·" ? c : GLYPHS[(Math.random() * GLYPHS.length) | 0];
-      }
-      setShown(s);
-      if (p < 1) raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [text, duration, delay]);
-  return (
-    <span className={`scramble ${className ?? ""}`} aria-label={text}>
-      <span aria-hidden="true">{shown}</span>
-    </span>
-  );
-}
-
 /** Vertical roll between values (statuses, labels). */
 export function RollText({ value, className }: { value: string; className?: string }) {
   const [items, setItems] = useState<{ key: number; text: string; leaving: boolean }[]>([{ key: 0, text: value, leaving: false }]);

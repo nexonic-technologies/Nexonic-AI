@@ -13,8 +13,11 @@
 //! A task from the phone appears in the orb ("From your phone: …") and runs like
 //! any request — Agent mode, Auto-review, approvals for anything high-impact
 //! (those wait for you at the computer). The phone shows live steps and the
-//! final report. Away from home it works over any VPN that reaches the computer
-//! (e.g. Tailscale).
+//! final report, and can say yes or no to a step that waits, there and for long goals.
+//!
+//! Away from home it works over any VPN that reaches the computer (e.g. Tailscale), or through a
+//! relay (M115, crates/relay): the computer keeps one request open there and the phone's messages
+//! come in through it. They stay sealed end to end; the relay cannot read or change them.
 //!
 //! **On the phone** (the Android app, Settings › Send tasks to my computer): enter
 //! the computer's address and the code once, then ask.
@@ -139,6 +142,24 @@ fn key_from_b64(s: &str) -> Result<[u8; 32], String> {
 #[serde(rename_all = "camelCase", default)]
 pub struct RemotePrefs {
     pub enabled: bool,
+    /// Address of the relay, "" without one.
+    pub relay: String,
+    /// The relay's own password, if it has one.
+    pub relay_key: String,
+    /// This computer's room there, and the secret that makes it ours.
+    pub room: String,
+    pub secret: String,
+}
+
+impl RemotePrefs {
+    /// Where the phone finds this computer through the relay.
+    fn link(&self) -> String {
+        if self.relay.is_empty() {
+            String::new()
+        } else {
+            format!("{}/r/{}", self.relay, self.room)
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -159,6 +180,8 @@ pub struct RemoteTask {
     /// "running" | "waiting" | "done" | "failed"
     pub state: String,
     pub steps: Vec<String>,
+    /// The step that waits for a yes or no.
+    pub ask: Option<String>,
     pub outcome: String,
     pub at: u64,
 }
@@ -168,6 +191,11 @@ pub struct RemoteTask {
 pub struct RemoteStatus {
     pub enabled: bool,
     pub running: bool,
+    pub relay: String,
+    /// What the phone enters instead of the address when it is not on this network.
+    pub relay_link: String,
+    pub relay_on: bool,
+    pub relay_note: String,
     pub addresses: Vec<String>,
     pub port: u16,
     pub devices: Vec<Device>,
@@ -190,6 +218,10 @@ static RUNNING: Mutex<bool> = Mutex::new(false);
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static ACTIVE_CONNS: AtomicUsize = AtomicUsize::new(0);
 static NOTE: Mutex<String> = Mutex::new(String::new());
+static RELAY_ON: AtomicBool = AtomicBool::new(false);
+static RELAY_NOTE: Mutex<String> = Mutex::new(String::new());
+/// Counts up when the relay settings change, so the old listener ends.
+static RELAY_TURN: AtomicUsize = AtomicUsize::new(0);
 /// Nonces of recent tasks, so a recorded task can't be sent again.
 static SEEN: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
 
@@ -217,6 +249,23 @@ fn prefs(state: &AppState) -> RemotePrefs {
         .ok()
         .map(|m| crate::learn::load_kv(&m, PREFS_KEY))
         .unwrap_or_default()
+}
+
+fn store_prefs(state: &AppState, p: &RemotePrefs) -> Result<(), String> {
+    let mut m = state.memory.lock().map_err(|e| e.to_string())?;
+    crate::learn::store_kv(&mut m, PREFS_KEY, p)
+}
+
+/// Changes a task of the phone; false when it is not known any more.
+pub fn update_task(id: &str, f: impl FnOnce(&mut RemoteTask)) -> bool {
+    let mut g = TASKS.lock().unwrap_or_else(|e| e.into_inner());
+    match g.as_mut().and_then(|all| all.get_mut(id)) {
+        Some(t) => {
+            f(t);
+            true
+        }
+        None => false,
+    }
 }
 
 fn devices(state: &AppState) -> Vec<Device> {
@@ -316,174 +365,378 @@ fn handle(app: &AppHandle, mut stream: TcpStream) {
     let Ok((method, path, body)) = read_request(&stream) else {
         return;
     };
-    let req: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let (status, out) = match (method.as_str(), path.as_str()) {
+        ("GET", "/") => (200, json!({"app": "Nexonic AI", "v": 1})),
+        ("POST", _) => answer(app, &path, &body),
+        _ => (404, json!({"error": "not found"})),
+    };
+    reply(&mut stream, status, &out);
+}
+
+/// Answers one message from a phone, whether it came over the network here or through the relay.
+fn answer(app: &AppHandle, path: &str, body: &[u8]) -> (u16, Value) {
+    let req: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let done = match path {
+        "/pair" => pair(app, &req),
+        "/task" | "/status" | "/answer" | "/goals" | "/goal" | "/decide" => {
+            from_device(app, path, &req)
+        }
+        _ => Err((404, "not found".into())),
+    };
+    done.map_or_else(|(s, e)| (s, json!({"error": e})), |v| (200, v))
+}
+
+type Said = Result<Value, (u16, String)>;
+
+fn no(status: u16, why: &str) -> (u16, String) {
+    (status, why.to_string())
+}
+
+/// Where this computer can be reached, sent along so the phone finds it after a change.
+fn ways(state: &AppState) -> Value {
+    let lan = local_addresses()
+        .first()
+        .map(|a| format!("http://{a}:{PORT}"))
+        .unwrap_or_default();
+    json!({"lan": lan, "relay": prefs(state).link()})
+}
+
+fn pair(app: &AppHandle, req: &Value) -> Said {
     let state = app.state::<AppState>();
-    if method == "GET" && path == "/" {
-        return reply(&mut stream, 200, &json!({"app": "Nexonic AI", "v": 1}));
+    let mut guard = PAIRING.lock().unwrap_or_else(|e| e.into_inner());
+    let p = guard
+        .as_mut()
+        .ok_or_else(|| no(403, "Pairing is not open on the computer."))?;
+    if Instant::now() > p.until || p.tries >= 5 {
+        *guard = None;
+        return Err(no(
+            403,
+            "The code expired. Start pairing again on the computer.",
+        ));
     }
-    if method != "POST" {
-        return reply(&mut stream, 404, &json!({"error": "not found"}));
+    p.tries += 1;
+    let hello = open(&p.key, "pair", req).map_err(|_| no(403, "That code is not right."))?;
+    let name: String = hello
+        .get("device")
+        .and_then(Value::as_str)
+        .unwrap_or("Phone")
+        .chars()
+        .take(40)
+        .collect();
+    let id_bytes = random_bytes::<9>().map_err(|e| (500, e))?;
+    let key = random_bytes::<32>().map_err(|e| (500, e))?;
+    let id = B64.encode(id_bytes).replace(['+', '/'], "x");
+    save_provider_key(&device_slot(&id), &B64.encode(key))
+        .map_err(|_| no(500, "Could not save the device key."))?;
+    let mut list = devices(&state);
+    list.push(Device {
+        id: id.clone(),
+        name,
+        paired_at: now(),
+        last_seen: now(),
+    });
+    let _ = store_devices(&state, &list);
+    let computer = crate::personalize::assistant_name(&state);
+    let sealed = seal(
+        &p.key,
+        "pair",
+        &json!({"device": id, "key": B64.encode(key), "computer": computer, "ways": ways(&state)}),
+    );
+    *guard = None;
+    let _ = app.emit("remote-changed", ());
+    sealed.map_err(|e| (500, e))
+}
+
+fn from_device(app: &AppHandle, path: &str, req: &Value) -> Said {
+    let state = app.state::<AppState>();
+    let dev = req.get("d").and_then(Value::as_str).unwrap_or("");
+    let key = load_provider_key(&device_slot(dev))
+        .ok()
+        .flatten()
+        .and_then(|k| key_from_b64(&k).ok())
+        .ok_or_else(|| no(403, "This phone is not paired."))?;
+    let msg = open(&key, dev, req).map_err(|_| no(403, "The message could not be opened."))?;
+    // The phone asks every few seconds while a task runs: once a minute is
+    // enough for "last seen", without saving the memory file each time.
+    let mut list = devices(&state);
+    if let Some(d) = list
+        .iter_mut()
+        .find(|d| d.id == dev && now().saturating_sub(d.last_seen) >= 60)
+    {
+        d.last_seen = now();
+        let _ = store_devices(&state, &list);
     }
-    match path.as_str() {
-        "/pair" => {
-            let mut guard = PAIRING.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(p) = guard.as_mut() else {
-                return reply(
-                    &mut stream,
-                    403,
-                    &json!({"error": "Pairing is not open on the computer."}),
-                );
-            };
-            if Instant::now() > p.until || p.tries >= 5 {
-                *guard = None;
-                return reply(
-                    &mut stream,
-                    403,
-                    &json!({"error": "The code expired. Start pairing again on the computer."}),
-                );
+    // Everything that does something can be sent only once.
+    if !matches!(path, "/status" | "/goals") {
+        let nonce = req.get("n").and_then(Value::as_str).unwrap_or("");
+        let ts = msg.get("ts").and_then(Value::as_u64).unwrap_or(0);
+        if !fresh_task(nonce, ts, now()) {
+            return Err(no(
+                403,
+                "That message is old or was already sent. Check the clocks match.",
+            ));
+        }
+    }
+    let mut out = act(app, path, dev, &msg)?;
+    if let Some(o) = out.as_object_mut() {
+        o.insert("ways".into(), ways(&state));
+        // An answer belongs to one question, so nobody in between can hand out an old one.
+        o.insert("re".into(), req["n"].clone());
+    }
+    seal(&key, dev, &out).map_err(|e| (500, e))
+}
+
+/// What a paired phone asked for.
+fn act(app: &AppHandle, path: &str, dev: &str, msg: &Value) -> Said {
+    let text = |k: &str, most: usize| -> String {
+        let t = msg.get(k).and_then(Value::as_str).unwrap_or("").trim();
+        t.chars().take(most).collect()
+    };
+    let yes = msg.get("ok").and_then(Value::as_bool).unwrap_or(false);
+    match path {
+        "/task" => {
+            let what = text("text", 2000);
+            if what.is_empty() {
+                return Err(no(400, "empty task"));
             }
-            p.tries += 1;
-            let Ok(hello) = open(&p.key, "pair", &req) else {
-                return reply(
-                    &mut stream,
-                    403,
-                    &json!({"error": "That code is not right."}),
-                );
-            };
-            let name: String = hello
-                .get("device")
-                .and_then(Value::as_str)
-                .unwrap_or("Phone")
-                .chars()
-                .take(40)
-                .collect();
-            let (Ok(id_bytes), Ok(key)) = (random_bytes::<9>(), random_bytes::<32>()) else {
-                return reply(&mut stream, 500, &json!({"error": "no randomness"}));
-            };
-            let id = B64.encode(id_bytes).replace(['+', '/'], "x");
-            if save_provider_key(&device_slot(&id), &B64.encode(key)).is_err() {
-                return reply(
-                    &mut stream,
-                    500,
-                    &json!({"error": "Could not save the device key."}),
-                );
-            }
-            let mut list = devices(&state);
-            list.push(Device {
-                id: id.clone(),
-                name,
-                paired_at: now(),
-                last_seen: now(),
-            });
-            let _ = store_devices(&state, &list);
-            let computer = crate::personalize::assistant_name(&state);
-            let answer = seal(
-                &p.key,
-                "pair",
-                &json!({"device": id, "key": B64.encode(key), "computer": computer}),
+            let id = format!(
+                "t{}",
+                B64.encode(random_bytes::<6>().map_err(|e| (500, e))?)
+                    .replace(['+', '/'], "x")
             );
-            *guard = None;
-            let _ = app.emit("remote-changed", ());
-            match answer {
-                Ok(a) => reply(&mut stream, 200, &a),
-                Err(e) => reply(&mut stream, 500, &json!({"error": e})),
-            }
-        }
-        "/task" | "/status" => {
-            let dev = req
-                .get("d")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            let Some(key) = load_provider_key(&device_slot(&dev))
-                .ok()
-                .flatten()
-                .and_then(|k| key_from_b64(&k).ok())
-            else {
-                return reply(
-                    &mut stream,
-                    403,
-                    &json!({"error": "This phone is not paired."}),
-                );
+            let task = RemoteTask {
+                id: id.clone(),
+                text: what.clone(),
+                device: dev.to_string(),
+                state: "running".into(),
+                at: now(),
+                ..Default::default()
             };
-            let Ok(msg) = open(&key, &dev, &req) else {
-                return reply(
-                    &mut stream,
-                    403,
-                    &json!({"error": "The message could not be opened."}),
-                );
-            };
-            // The phone asks every few seconds while a task runs: once a minute is
-            // enough for "last seen", without saving the memory file each time.
-            let mut list = devices(&state);
-            if let Some(d) = list
-                .iter_mut()
-                .find(|d| d.id == dev && now().saturating_sub(d.last_seen) >= 60)
             {
-                d.last_seen = now();
-                let _ = store_devices(&state, &list);
+                let mut g = TASKS.lock().unwrap_or_else(|e| e.into_inner());
+                let all = g.get_or_insert_with(HashMap::new);
+                all.retain(|_, t| now().saturating_sub(t.at) < TASK_KEEP_SECS);
+                all.insert(id.clone(), task);
             }
-            let out = if path == "/task" {
-                let nonce = req.get("n").and_then(Value::as_str).unwrap_or("");
-                let ts = msg.get("ts").and_then(Value::as_u64).unwrap_or(0);
-                if !fresh_task(nonce, ts, now()) {
-                    return reply(
-                        &mut stream,
-                        403,
-                        &json!({"error": "That task is old or was already sent. Check the clocks match."}),
-                    );
-                }
-                let text: String = msg
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .trim()
-                    .chars()
-                    .take(2000)
-                    .collect();
-                if text.is_empty() {
-                    return reply(&mut stream, 400, &json!({"error": "empty task"}));
-                }
-                let id = format!(
-                    "t{}",
-                    B64.encode(random_bytes::<6>().unwrap_or_default())
-                        .replace(['+', '/'], "x")
-                );
-                let task = RemoteTask {
-                    id: id.clone(),
-                    text: text.clone(),
-                    device: dev.clone(),
-                    state: "running".into(),
-                    at: now(),
-                    ..Default::default()
-                };
-                {
-                    let mut g = TASKS.lock().unwrap_or_else(|e| e.into_inner());
-                    let all = g.get_or_insert_with(HashMap::new);
-                    all.retain(|_, t| now().saturating_sub(t.at) < TASK_KEEP_SECS);
-                    all.insert(id.clone(), task);
-                }
-                crate::mascot::emit_to_orb(app, "remote-task", json!({"id": id, "text": text}));
-                json!({"id": id})
+            if crate::home::on() {
+                crate::home::start_task(app, &id, &what);
             } else {
-                let id = msg.get("id").and_then(Value::as_str).unwrap_or("");
-                let t = TASKS
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .as_ref()
-                    .and_then(|m| m.get(id).cloned());
-                match t {
-                    Some(t) if t.device == dev => serde_json::to_value(&t).unwrap_or(Value::Null),
-                    _ => json!({"state": "unknown"}),
+                crate::mascot::emit_to_orb(app, "remote-task", json!({"id": id, "text": what}));
+            }
+            Ok(json!({"id": id}))
+        }
+        "/status" => {
+            let id = text("id", 40);
+            let t = TASKS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .and_then(|m| m.get(&id).cloned());
+            Ok(match t {
+                Some(t) if t.device == dev => serde_json::to_value(&t).unwrap_or(Value::Null),
+                _ => json!({"state": "unknown"}),
+            })
+        }
+        // Yes or no to the step a task waits for; only while it is still the same step.
+        "/answer" => {
+            let (id, ask) = (text("id", 40), text("ask", 400));
+            let mut mine = false;
+            update_task(&id, |t| {
+                if t.device == dev && t.ask.as_deref() == Some(&ask) {
+                    t.ask = None;
+                    t.state = "running".into();
+                    mine = true;
                 }
-            };
-            match seal(&key, &dev, &out) {
-                Ok(s) => reply(&mut stream, 200, &s),
-                Err(e) => reply(&mut stream, 500, &json!({"error": e})),
+            });
+            if !mine {
+                return Err(no(409, "That step does not wait any more."));
+            }
+            if crate::home::on() {
+                crate::home::answer(app, &id, &ask, yes);
+            } else {
+                let _ = app.emit("remote-answer", json!({"id": id, "ask": ask, "ok": yes}));
+            }
+            Ok(json!({"ok": true}))
+        }
+        "/goals" => Ok(json!({"view": crate::goals::goals_state(app.clone())})),
+        "/goal" => {
+            let what = text("what", 20);
+            if what == "create" {
+                crate::goals::create(app, &text("title", 80), &text("detail", 1500), 0, None, 0)
+                    .map(|_| ())
+            } else {
+                crate::goals::control(app, &text("id", 60), &what)
+            }
+            .map_err(|e| (400, e))?;
+            Ok(json!({"ok": true}))
+        }
+        // A step can take longer than the phone waits: its result shows in the goal.
+        _ => {
+            let app = app.clone();
+            let (goal, ask, said) = (text("goal", 60), text("ask", 90), text("text", 600));
+            std::thread::spawn(move || {
+                let _ = crate::goals::decide(&app, &goal, &ask, yes, &said);
+            });
+            Ok(json!({"ok": true}))
+        }
+    }
+}
+
+// ---------- the relay ----------
+
+/// Keeps one request open at the relay and answers what comes in, until the settings change.
+fn relay_loop(app: AppHandle, p: RemotePrefs, turn: usize) {
+    let mine = || RELAY_TURN.load(Ordering::Acquire) == turn && ENABLED.load(Ordering::Acquire);
+    let note = |text: &str| {
+        let ok = text.is_empty();
+        if RELAY_ON.swap(ok, Ordering::AcqRel) != ok || !ok {
+            *RELAY_NOTE.lock().unwrap_or_else(|e| e.into_inner()) = text.to_string();
+            let _ = app.emit("remote-changed", ());
+        }
+    };
+    let Ok(client) = reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(45))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+    else {
+        return;
+    };
+    let base = p.link();
+    let mut pause = 2;
+    while mine() {
+        let got = client
+            .post(format!("{base}/listen"))
+            .bearer_auth(&p.secret)
+            .header("x-relay-key", &p.relay_key)
+            .body("")
+            .send();
+        let trouble = match got {
+            Ok(r) if r.status().as_u16() == 204 => None,
+            Ok(r) if r.status().is_success() => {
+                let head = |k: &str| {
+                    r.headers()
+                        .get(k)
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("")
+                        .to_string()
+                };
+                let (id, path) = (head("x-id"), head("x-path"));
+                match r.bytes() {
+                    Ok(body) if body.len() <= MAX_BODY && !id.is_empty() => {
+                        if let Some(guard) = try_acquire_conn() {
+                            let (app, client, base) = (app.clone(), client.clone(), base.clone());
+                            let secret = p.secret.clone();
+                            std::thread::spawn(move || {
+                                let _conn = guard;
+                                let (status, out) = answer(&app, &path, &body);
+                                let _ = client
+                                    .post(format!("{base}/answer/{id}"))
+                                    .bearer_auth(&secret)
+                                    .header("x-status", status)
+                                    .body(out.to_string())
+                                    .send();
+                            });
+                        }
+                        None
+                    }
+                    Ok(_) => Some("This address is not a Nexo relay.".to_string()),
+                    Err(_) => None,
+                }
+            }
+            Ok(r) => Some(match r.status().as_u16() {
+                401 => "The relay did not accept the password.".into(),
+                403 => "This room belongs to another computer. Save the relay again.".into(),
+                s => format!("The relay answered {s}."),
+            }),
+            Err(e) if e.is_timeout() && !e.is_connect() => None,
+            Err(_) => Some("The relay cannot be reached.".into()),
+        };
+        if !mine() {
+            break;
+        }
+        match trouble {
+            None => {
+                note("");
+                pause = 2;
+            }
+            Some(t) => {
+                note(&t);
+                let until = Instant::now() + Duration::from_secs(pause);
+                while mine() && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+                pause = (pause * 2).min(60);
             }
         }
-        _ => reply(&mut stream, 404, &json!({"error": "not found"})),
     }
+}
+
+fn start_relay(app: &AppHandle) {
+    let turn = RELAY_TURN.fetch_add(1, Ordering::AcqRel) + 1;
+    RELAY_ON.store(false, Ordering::Release);
+    RELAY_NOTE.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    let p = prefs(&app.state::<AppState>());
+    if p.enabled && !p.relay.is_empty() {
+        let app = app.clone();
+        std::thread::spawn(move || relay_loop(app, p, turn));
+    }
+}
+
+/// "relay.example.com" → "https://relay.example.com". Plain http only inside a private network.
+fn relay_address(raw: &str) -> Result<String, String> {
+    const HOW: &str = "Type the relay's address, like https://relay.example.com";
+    let raw = raw.trim().trim_end_matches('/');
+    if raw.is_empty() {
+        return Ok(String::new());
+    }
+    let full = if raw.contains("://") {
+        raw.to_string()
+    } else {
+        format!("https://{raw}")
+    };
+    let url = reqwest::Url::parse(&full).map_err(|_| HOW)?;
+    let host = url.host_str().ok_or(HOW)?;
+    let private = !crate::context::is_public_host(host);
+    if !(url.scheme() == "https" || url.scheme() == "http" && private) {
+        return Err("The relay needs an https:// address.".into());
+    }
+    if !url.username().is_empty() || url.query().is_some() || url.fragment().is_some() {
+        return Err(HOW.into());
+    }
+    Ok(url.as_str().trim_end_matches('/').to_string())
+}
+
+/// Saves the relay ("" for none). A new address gets a new room.
+#[tauri::command]
+pub async fn remote_relay(
+    app: AppHandle,
+    address: String,
+    password: String,
+) -> Result<RemoteStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        set_relay(&app, &address, &password)?;
+        // Long enough to say whether it worked.
+        std::thread::sleep(Duration::from_millis(1500));
+        Ok(status_now(&app.state::<AppState>()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+pub fn set_relay(app: &AppHandle, address: &str, password: &str) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let mut p = prefs(&state);
+    let relay = relay_address(address)?;
+    if relay != p.relay || p.room.is_empty() {
+        p.room = normalize_code(&format!("{}{}", new_code()?, new_code()?));
+        p.secret = B64.encode(random_bytes::<32>()?);
+    }
+    p.relay = relay;
+    p.relay_key = password.trim().to_string();
+    store_prefs(&state, &p)?;
+    start_relay(app);
+    Ok(())
 }
 
 struct ConnGuard;
@@ -509,6 +762,7 @@ fn try_acquire_conn() -> Option<ConnGuard> {
 pub fn ensure_running(app: &AppHandle) {
     let on = prefs(&app.state::<AppState>()).enabled;
     ENABLED.store(on, Ordering::Release);
+    start_relay(app);
     if !on {
         return;
     }
@@ -568,8 +822,13 @@ fn status_now(state: &AppState) -> RemoteStatus {
         ),
         _ => (None, 0),
     };
+    let saved = prefs(state);
     RemoteStatus {
-        enabled: prefs(state).enabled,
+        enabled: saved.enabled,
+        relay_link: saved.link(),
+        relay: saved.relay,
+        relay_on: RELAY_ON.load(Ordering::Acquire),
+        relay_note: RELAY_NOTE.lock().unwrap_or_else(|e| e.into_inner()).clone(),
         running: *RUNNING.lock().unwrap_or_else(|e| e.into_inner()),
         addresses: local_addresses(),
         port: PORT,
@@ -591,16 +850,16 @@ pub fn remote_set(
     state: State<'_, AppState>,
     enabled: bool,
 ) -> Result<RemoteStatus, String> {
-    {
-        let mut m = state.memory.lock().map_err(|e| e.to_string())?;
-        crate::learn::store_kv(&mut m, PREFS_KEY, &RemotePrefs { enabled })?;
-    }
+    let mut p = prefs(&state);
+    p.enabled = enabled;
+    store_prefs(&state, &p)?;
     ENABLED.store(enabled, Ordering::Release);
     if enabled {
         ensure_running(&app);
         std::thread::sleep(Duration::from_millis(250));
     } else {
         *PAIRING.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        start_relay(&app);
     }
     Ok(status_now(&state))
 }
@@ -613,18 +872,36 @@ pub async fn remote_pair_start(app: AppHandle) -> Result<RemoteStatus, String> {
         if !prefs(&state).enabled {
             return Err("Turn on “Let my phone send tasks” first.".to_string());
         }
-        let code = new_code()?;
-        let key = code_key(&code);
-        *PAIRING.lock().unwrap_or_else(|e| e.into_inner()) = Some(Pairing {
-            code,
-            key,
-            until: Instant::now() + PAIR_WINDOW,
-            tries: 0,
-        });
+        open_pairing(PAIR_WINDOW)?;
         Ok(status_now(&state))
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Makes a code a phone can pair with for `long`.
+pub fn open_pairing(long: Duration) -> Result<String, String> {
+    let code = new_code()?;
+    *PAIRING.lock().unwrap_or_else(|e| e.into_inner()) = Some(Pairing {
+        code: code.clone(),
+        key: code_key(&code),
+        until: Instant::now() + long,
+        tries: 0,
+    });
+    Ok(code)
+}
+
+/// What the terminal of a Nexo Home shows.
+pub fn overview(state: &AppState) -> (bool, Vec<String>) {
+    let mut at = local_addresses();
+    at.extend(Some(prefs(state).link()).filter(|l| !l.is_empty()));
+    (devices(state).is_empty(), at)
+}
+
+pub fn switch_on(state: &AppState) -> Result<(), String> {
+    let mut p = prefs(state);
+    p.enabled = true;
+    store_prefs(state, &p)
 }
 
 #[tauri::command]
@@ -638,9 +915,17 @@ pub fn remote_forget(state: State<'_, AppState>, id: String) -> Result<RemoteSta
 
 /// The orb reports how a phone's task is going (steps, waiting, done) and its outcome.
 #[tauri::command]
-pub fn remote_report(id: String, state: String, steps: Vec<String>, outcome: String) {
-    let mut g = TASKS.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(t) = g.get_or_insert_with(HashMap::new).get_mut(&id) {
+pub fn remote_report(
+    id: String,
+    state: String,
+    steps: Vec<String>,
+    outcome: String,
+    ask: Option<String>,
+) {
+    update_task(&id, |t| {
+        t.ask = ask
+            .filter(|_| state == "waiting")
+            .map(|a| a.chars().take(400).collect());
         if matches!(state.as_str(), "running" | "waiting" | "done" | "failed") {
             t.state = state;
         }
@@ -650,7 +935,7 @@ pub fn remote_report(id: String, state: String, steps: Vec<String>, outcome: Str
             .map(|s| s.chars().take(160).collect())
             .collect();
         t.outcome = outcome.chars().take(4000).collect();
-    }
+    });
 }
 
 // ---------- the phone side ----------
@@ -659,6 +944,9 @@ pub fn remote_report(id: String, state: String, steps: Vec<String>, outcome: Str
 #[serde(rename_all = "camelCase")]
 pub struct ClientPairing {
     pub host: String,
+    /// The way through a relay, "" without one (M115).
+    #[serde(default)]
+    pub relay: String,
     pub device: String,
     pub key: String,
     pub computer: String,
@@ -679,8 +967,11 @@ fn client_load() -> Option<ClientPairing> {
         .and_then(|s| serde_json::from_str(&s).ok())
 }
 
-/// "192.168.1.5" or "192.168.1.5:47800" or "mac.tailnet.ts.net".
+/// "192.168.1.5", "192.168.1.5:47800", "mac.tailnet.ts.net", or the link of a relay.
 pub fn base_url(host: &str) -> Result<String, String> {
+    if host.contains("/r/") {
+        return relay_address(host);
+    }
     let h = host
         .trim()
         .trim_start_matches("http://")
@@ -695,28 +986,41 @@ pub fn base_url(host: &str) -> Result<String, String> {
     })
 }
 
-fn post(url: &str, body: &Value) -> Result<Value, String> {
-    let c = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let r = c
-        .post(url)
-        .json(body)
-        .send()
-        .map_err(|e| format!("Could not reach your computer: {e}"))?;
-    let ok = r.status().is_success();
-    let v: Value = r
-        .json()
-        .map_err(|_| "Your computer gave no answer.".to_string())?;
-    if !ok {
-        return Err(v
+/// Sends a message to the first way that leads to the computer. Another way is tried only when
+/// this one did not take the message, so nothing is done twice.
+fn post(ways: &[String], path: &str, body: &Value) -> Result<Value, String> {
+    let mut last = "Your computer cannot be reached.".to_string();
+    for (i, way) in ways.iter().enumerate() {
+        let more = i + 1 < ways.len();
+        let c = reqwest::blocking::Client::builder()
+            .connect_timeout(Duration::from_secs(if more { 2 } else { 12 }))
+            .timeout(Duration::from_secs(30))
+            .build()
+            .map_err(|e| e.to_string())?;
+        let r = match c.post(format!("{way}{path}")).json(body).send() {
+            Ok(r) => r,
+            Err(e) if e.is_connect() => {
+                last = "Your computer cannot be reached. Is it on, and online?".into();
+                continue;
+            }
+            Err(_) => return Err("Your computer did not answer in time.".into()),
+        };
+        let ok = r.status().is_success();
+        // In another network the same address can be someone else's device.
+        let Ok(v) = r.json::<Value>() else {
+            last = "Something else answered at your computer's address.".into();
+            continue;
+        };
+        if ok {
+            return Ok(v);
+        }
+        last = v
             .get("error")
             .and_then(Value::as_str)
             .unwrap_or("Your computer said no.")
-            .to_string());
+            .to_string();
     }
-    Ok(v)
+    Err(last)
 }
 
 #[tauri::command]
@@ -733,19 +1037,21 @@ pub async fn remote_client_pair(
             "pair",
             &json!({"device": device_name.unwrap_or_else(|| "Phone".into())}),
         )?;
-        let answer = post(&format!("{base}/pair"), &hello)?;
+        let answer = post(std::slice::from_ref(&base), "/pair", &hello)?;
         let v = open(&key, "pair", &answer)?;
         let p = ClientPairing {
-            host: base,
+            relay: v["ways"]["relay"].as_str().unwrap_or("").to_string(),
+            // Paired through the relay: at home the direct way is still the quicker one.
+            host: match v["ways"]["lan"].as_str() {
+                Some(lan) if base.contains("/r/") && !lan.is_empty() => lan.to_string(),
+                _ => base,
+            },
             device: v["device"].as_str().unwrap_or("").to_string(),
             key: v["key"].as_str().unwrap_or("").to_string(),
             computer: v["computer"].as_str().unwrap_or("Nexo").to_string(),
         };
         key_from_b64(&p.key)?;
-        save_provider_key(
-            CLIENT_SLOT,
-            &serde_json::to_string(&p).map_err(|e| e.to_string())?,
-        )?;
+        client_save(&p)?;
         Ok(ClientInfo {
             paired: true,
             host: p.host,
@@ -777,33 +1083,116 @@ pub fn remote_client_forget() -> Result<(), String> {
     delete_provider_key(CLIENT_SLOT)
 }
 
-fn client_call(path: &str, msg: Value) -> Result<Value, String> {
-    let p = client_load().ok_or("Pair with your computer first.")?;
+fn client_save(p: &ClientPairing) -> Result<(), String> {
+    save_provider_key(
+        CLIENT_SLOT,
+        &serde_json::to_string(p).map_err(|e| e.to_string())?,
+    )
+}
+
+fn client_call(path: &str, mut msg: Value) -> Result<Value, String> {
+    let mut p = client_load().ok_or("Pair with your computer first.")?;
     let key = key_from_b64(&p.key)?;
+    msg["ts"] = json!(now());
     let mut sealed = seal(&key, &p.device, &msg)?;
     sealed["d"] = Value::String(p.device.clone());
-    let answer = post(&format!("{}{path}", p.host), &sealed)?;
-    open(&key, &p.device, &answer)
+    let ways: Vec<String> = [&p.host, &p.relay]
+        .into_iter()
+        .filter(|w| !w.is_empty())
+        .cloned()
+        .collect();
+    let out = open(&key, &p.device, &post(&ways, path, &sealed)?)?;
+    if out["re"].is_string() && out["re"] != sealed["n"] {
+        return Err("That answer belongs to another message.".into());
+    }
+    // The computer says where it can be found; remember when that changed.
+    let relay = out["ways"]["relay"]
+        .as_str()
+        .unwrap_or(&p.relay)
+        .to_string();
+    let lan = match out["ways"]["lan"].as_str() {
+        // A name or VPN address typed by the user stays.
+        Some(l) if !l.is_empty() && is_lan(&p.host) => l.to_string(),
+        _ => p.host.clone(),
+    };
+    if relay != p.relay || lan != p.host {
+        (p.relay, p.host) = (relay, lan);
+        let _ = client_save(&p);
+    }
+    Ok(out)
+}
+
+/// "http://192.168.1.5:47800": an address the router gave, which can change.
+fn is_lan(base: &str) -> bool {
+    base.strip_prefix("http://")
+        .and_then(|h| h.strip_suffix(&format!(":{PORT}")))
+        .and_then(|h| h.parse::<std::net::Ipv4Addr>().ok())
+        .is_some_and(|ip| ip.is_private())
+}
+
+async fn client(path: &'static str, msg: Value) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || client_call(path, msg))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 pub async fn remote_client_send(text: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let v = client_call("/task", json!({"text": text, "ts": crate::now_secs()}))?;
-        v["id"]
-            .as_str()
-            .map(String::from)
-            .ok_or_else(|| "Your computer did not accept the task.".to_string())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    client("/task", json!({"text": text})).await?["id"]
+        .as_str()
+        .map(String::from)
+        .ok_or_else(|| "Your computer did not accept the task.".to_string())
 }
 
 #[tauri::command]
 pub async fn remote_client_status(id: String) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || client_call("/status", json!({"id": id})))
+    client("/status", json!({"id": id})).await
+}
+
+/// Yes or no to the step a task waits for.
+#[tauri::command]
+pub async fn remote_client_answer(id: String, ask: String, ok: bool) -> Result<(), String> {
+    client("/answer", json!({"id": id, "ask": ask, "ok": ok}))
         .await
-        .map_err(|e| e.to_string())?
+        .map(|_| ())
+}
+
+#[tauri::command]
+pub async fn remote_client_goals() -> Result<Value, String> {
+    client("/goals", json!({}))
+        .await
+        .map(|mut v| v["view"].take())
+}
+
+/// "create" (title, detail), "pause", "resume", "now" or "delete" a goal on the computer.
+#[tauri::command]
+pub async fn remote_client_goal(
+    what: String,
+    id: String,
+    title: String,
+    detail: String,
+) -> Result<(), String> {
+    client(
+        "/goal",
+        json!({"what": what, "id": id, "title": title, "detail": detail}),
+    )
+    .await
+    .map(|_| ())
+}
+
+#[tauri::command]
+pub async fn remote_client_decide(
+    goal: String,
+    ask: String,
+    ok: bool,
+    text: String,
+) -> Result<(), String> {
+    client(
+        "/decide",
+        json!({"goal": goal, "ask": ask, "ok": ok, "text": text}),
+    )
+    .await
+    .map(|_| ())
 }
 
 #[cfg(test)]
@@ -859,5 +1248,33 @@ mod tests {
         );
         assert!(base_url("a b").is_err());
         assert!(base_url("evil.com/x").is_err());
+        assert_eq!(
+            base_url(" https://relay.example.com/r/ABCDEFGH2345 ").unwrap(),
+            "https://relay.example.com/r/ABCDEFGH2345"
+        );
+        assert!(base_url("http://relay.example.com/r/ABCDEFGH2345").is_err());
+        assert!(is_lan("http://192.168.1.5:47800"));
+        assert!(!is_lan("http://100.101.1.5:47800") && !is_lan("http://mac.ts.net:47800"));
+    }
+
+    #[test]
+    fn a_relay_needs_https_unless_it_is_at_home() {
+        assert_eq!(
+            relay_address("relay.example.com/").unwrap(),
+            "https://relay.example.com"
+        );
+        assert_eq!(
+            relay_address("http://192.168.1.9:8080").unwrap(),
+            "http://192.168.1.9:8080"
+        );
+        assert_eq!(relay_address("  ").unwrap(), "");
+        for bad in [
+            "http://relay.example.com",
+            "https://me:pw@relay.example.com",
+            "https://relay.example.com/?x=1",
+            "ftp://relay.example.com",
+        ] {
+            assert!(relay_address(bad).is_err(), "{bad}");
+        }
     }
 }

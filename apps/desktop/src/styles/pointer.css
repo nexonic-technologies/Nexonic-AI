@@ -1,0 +1,21 @@
+/* Nexo's own pointer: a see-through window over the whole screen. */
+html:has(.ptr), body:has(.ptr), #root:has(.ptr) { background: transparent !important; overflow: hidden; }
+.ptr { position: fixed; inset: 0; pointer-events: none; overflow: hidden; font-family: "Geist Variable", system-ui, sans-serif; }
+.ptr-lines { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: #f97316; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.45)); }
+.ptr-lines > * { stroke-dasharray: 1; animation: ptr-draw 0.45s ease-out both; }
+@keyframes ptr-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.ptr-label, .ptr-note { position: absolute; margin: 0; max-width: min(340px, 80vw); padding: 8px 12px; border-radius: 10px; background: #0b0f14; color: #fff; font-size: 14px; line-height: 1.4; box-shadow: 0 6px 20px rgb(0 0 0 / 0.35); animation: ptr-in 0.2s ease-out both; }
+.ptr-label { translate: -50% 0; }
+.ptr-label.above { translate: -50% -100%; }
+.ptr-note { left: 50%; bottom: 72px; translate: -50% 0; max-width: min(620px, 86vw); font-size: 15px; }
+@keyframes ptr-in { from { opacity: 0; } to { opacity: 1; } }
+.ptr-me { position: absolute; left: -3px; top: -2px; transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.35s; filter: drop-shadow(0 2px 5px rgb(0 0 0 / 0.4)); }
+.ptr-me path { fill: #6c66f2; stroke: #fff; stroke-width: 2; stroke-linejoin: round; }
+.ptr-me.away { opacity: 0; }
+.ptr-tap { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; border: 3px solid #6c66f2; animation: ptr-tap 0.6s ease-out both; }
+@keyframes ptr-tap { from { transform: scale(0.2); opacity: 1; } to { transform: scale(1.1); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ptr-lines > *, .ptr-label, .ptr-note { animation: none; }
+  .ptr-me { transition: opacity 0.35s; }
+  .ptr-tap { animation-duration: 0.01s; }
+}

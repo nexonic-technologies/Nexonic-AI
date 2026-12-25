@@ -6,8 +6,8 @@ import { Fragment, lazy, Suspense, useEffect, useMemo, useState, type FormEvent,
 import type { PresenceState } from "@nexonic/design-system";
 import type { MotionLevel } from "@nexonic/design-system";
 import { Icon, type IconName } from "../components/Icon";
-import { describeStep } from "../components/ActionChip";
-import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccessProfile, type AccountProfile, type AuthorityTier, type BackgroundSettings, type CustomRulesState, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type LicenseTier, type LicensingStatus, type MascotPrefs, type MemorySummary, type MemoryView, type PermissionsView, type Personalization, type ProactiveState, type RuleTargetKind, type SkillsState, type SystemInfo, type TimelineCategory, type TriggerKind, type TriggersState, type VoiceStatus, type WakeStatus, type BriefingPrefs, type KnowledgePrefs, type PersonOrProject, type UndoEntry, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
+import { describeStep } from "../lib/answers";
+import { capabilityLabel, formatBytes, inDesktop, ipc, type AccentPalette, type AccessProfile, type AuthorityTier, type BackgroundSettings, type CustomRulesState, type FineTuneStatus, type HardeningStatus, type Learned, type LearnedSuggestion, type BrainStatus, type Capability, type MascotPrefs, type MemorySummary, type MemoryView, type PermissionsView, type Personalization, type ProactiveState, type RuleTargetKind, type SkillsState, type SystemInfo, type TimelineCategory, type TriggerKind, type TriggersState, type VoiceStatus, type WakeStatus, type BriefingPrefs, type KnowledgePrefs, type PersonOrProject, type UndoEntry, type WorkflowPreset, type WorkflowReport, type WorkflowStep } from "../lib/ipc";
 import { DEFAULT_MASCOT_PREFS, loadMascotPrefs, saveMascotPrefs } from "../lib/mascot";
 import { TRIGGER_KIND_LABEL, TRIGGER_PLACEHOLDER, WEB_EMPTY_TRIGGERS, createWebTrigger, filterTimelineEvents, validateWebTriggerInput } from "../lib/activityView";
 import type { Turn } from "../lib/conversation";
@@ -17,14 +17,19 @@ import { describe as describeRoutine, type Repeat, type Routine } from "../lib/r
 import { SCREENS, screenInfo, type Mode, type Screen } from "./meta";
 import "./screens.css";
 import { ai } from "../lib/assistant";
+import { Card, Page, Stat, Tag, Toggle, usePerm } from "./parts";
 
 export { SCREENS, screenInfo, type Mode, type Screen };
 type Agent = "Nexo";
 const ParallelTasksCard = lazy(() => import("../components/ParallelTasksCard").then((m) => ({ default: m.ParallelTasksCard })));
-const CuaSandboxCard = lazy(() => import("../components/CuaSandboxCard").then((m) => ({ default: m.CuaSandboxCard })));
+const ShortcutRow = lazy(() => import("../components/HandsCard").then((m) => ({ default: m.ShortcutRow })));
+const PointerRow = lazy(() => import("../components/HandsCard").then((m) => ({ default: m.PointerRow })));
+const LicensingScreen = lazy(() => import("./Licensing").then((m) => ({ default: m.LicensingScreen })));
+const WebCard = lazy(() => import("../components/WebCard").then((m) => ({ default: m.WebCard })));
+const GoalsCard = lazy(() => import("../components/GoalsCard").then((m) => ({ default: m.GoalsCard })));
+const CalendarCard = lazy(() => import("../components/CalendarCard").then((m) => ({ default: m.CalendarCard })));
 const EmailAccountCard = lazy(() => import("../components/EmailAccountCard").then((m) => ({ default: m.EmailAccountCard })));
 const McpCard = lazy(() => import("../components/McpCard").then((m) => ({ default: m.McpCard })));
-const ConnectorsCard = lazy(() => import("../components/ConnectorsCard").then((m) => ({ default: m.ConnectorsCard })));
 const ReleaseAuditCard = lazy(() => import("../components/ReleaseAuditCard").then((m) => ({ default: m.ReleaseAuditCard })));
 const PerceptionLab = lazy(() => import("../components/PerceptionLab").then((m) => ({ default: m.PerceptionLab })));
 const PhonePanel = lazy(() => import("../components/PhoneCard").then((m) => ({ default: m.PhonePanel })));
@@ -80,49 +85,6 @@ export interface ActivityItem {
   text: string;
 }
 
-/* ---------------------------------------------------------------- shell */
-
-function Page({ id, actions, children }: { id: Screen; actions?: ReactNode; children: ReactNode }) {
-  const s = screenInfo(id);
-  return (
-    <section className="page" aria-label={s.title} data-screen={id}>
-      <header className="page-head">
-        <span className="page-icon"><Icon name={s.icon} size={22} /></span>
-        <div>
-          <h2>{s.title}</h2>
-          <p>{s.sub}</p>
-        </div>
-        <div className="page-actions">{actions}</div>
-      </header>
-      <div className="page-body">{children}</div>
-    </section>
-  );
-}
-
-function Card({ title, icon, meta, wide, children, className }: { title: string; icon?: IconName; meta?: ReactNode; wide?: boolean; children: ReactNode; className?: string }) {
-  return (
-    <article className={`card ${wide ? "wide" : ""} ${className ?? ""}`}>
-      <header>{icon && <Icon name={icon} size={17} />}<h3>{title}</h3>{meta && <span className="card-meta">{meta}</span>}</header>
-      {children}
-    </article>
-  );
-}
-
-function Tag({ kind, children }: { kind: "live" | "partial" | "planned" | "off"; children: ReactNode }) {
-  return <span className={`tag tag-${kind}`}>{children}</span>;
-}
-
-function Stat({ label, value, note }: { label: string; value: ReactNode; note?: string }) {
-  return <div className="stat"><small>{label}</small><b>{value}</b>{note && <em>{note}</em>}</div>;
-}
-
-function Toggle({ on, disabled, onChange, label }: { on: boolean; disabled?: boolean; onChange: (v: boolean) => void; label: string }) {
-  return (
-    <button className={`pill ${on ? "on" : ""}`} role="switch" aria-checked={on} aria-label={label} disabled={disabled}
-      onClick={() => onChange(!on)}>{on ? "On" : "Off"}</button>
-  );
-}
-
 const ago = (secs: number) => {
   const d = Date.now() / 1000 - secs;
   if (d < 90) return "just now";
@@ -130,12 +92,6 @@ const ago = (secs: number) => {
   if (d < 86400) return `${Math.round(d / 3600)} h ago`;
   return `${Math.round(d / 86400)} d ago`;
 };
-
-function usePerm(ctx: ScreenCtx) {
-  const granted = (c: Capability) => !!ctx.perms && !ctx.perms.stopped && ctx.perms.items.some((i) => i.capability === c && i.granted);
-  const set = (c: Capability, on: boolean) => ctx.setCapability(c, on);
-  return { granted, set };
-}
 
 function AccessProfileBar({ ctx }: { ctx: ScreenCtx }) {
   const stopped = Boolean(ctx.perms?.stopped);
@@ -191,6 +147,9 @@ function AccessProfileBar({ ctx }: { ctx: ScreenCtx }) {
           </span>
         </button>
       </div>
+      <label className="inline-switch">Keep them after a restart
+        <Toggle on={!!ctx.perms?.keep} disabled={!inDesktop()} onChange={(v) => void ipc.permissionsKeep(v).then((p) => p && ctx.setPerms(p)).catch(() => undefined)} label="Keep permissions after a restart" />
+      </label>
     </div>
   );
 }
@@ -1152,6 +1111,7 @@ function ActivityScreen({ ctx }: { ctx: ScreenCtx }) {
   return (
     <Page id="activity" actions={ts.stopped ? <button type="button" className="secondary" onClick={() => ctx.go("privacy")}>Resume in Privacy</button> : undefined}>
       <div className="page-grid two">
+        <Suspense fallback={null}><GoalsCard onPrivacy={() => ctx.go("privacy")} /></Suspense>
         <LiveActivityTimelineCard ctx={ctx} ts={ts} setTs={setTs} />
         <EventTriggersCard ctx={ctx} ts={ts} setTs={setTs} />
         <Card title="Reminders & routines" icon="bell" meta={list === null ? "…" : <Tag kind="live">{list.filter((r) => r.enabled).length} on</Tag>} wide>
@@ -1271,6 +1231,8 @@ function WorkflowsCard({ ctx, on }: { ctx: ScreenCtx; on: boolean }) {
     { value: "type", label: "Type text", hint: "Text to type into active app" },
     { value: "keys", label: "Press keys", hint: "Shortcut (e.g. cmd+s)" },
     { value: "click", label: "Click button", hint: "Exact button or menu name" },
+    { value: "double", label: "Double-click", hint: "Name of the file or item" },
+    { value: "scroll", label: "Scroll", hint: "up or down, and how far (e.g. down 5)" },
     { value: "wait", label: "Pause (ms)", hint: "Milliseconds 100-3000 (e.g. 400)" },
   ];
   const hint = STEP_KINDS.find((k) => k.value === kind)?.hint ?? "Target";
@@ -1408,8 +1370,12 @@ function ComputerScreen({ ctx }: { ctx: ScreenCtx }) {
           {status && <p className={status.ok ? "ok small" : "chat-error"} role="status">{status.text}</p>}
         </Card>
         <WorkflowsCard ctx={ctx} on={on} />
+        <Card title={`While ${ai()} works`} icon="crosshair" wide>
+          <p className="muted small">In Agent or Watch mode {ai()} takes several steps at once and looks after each round. Move the mouse to pause it, press Esc twice to stop it, or just say or type what it should do differently. Sending, buying, deleting and passwords always wait for your OK.</p>
+          <Suspense fallback={null}><PointerRow /></Suspense>
+        </Card>
         <Suspense fallback={null}>
-          <CuaSandboxCard />
+          <WebCard />
         </Suspense>
       </div>
       <h4 className="section-h">Show them what you're working on <Tag kind="live">Active</Tag></h4>
@@ -1510,6 +1476,10 @@ const TARGET_LABEL: Record<RuleTargetKind, string> = {
   sheet: "In your spreadsheet",
   mcp: "Connected apps",
   undo: "Undo last change",
+  show: "Point at things",
+  email: "Read email",
+  page: "In Nexo's browser",
+  goal: "Long goals",
   background: "Background scans",
 };
 
@@ -1744,10 +1714,6 @@ function MascotControlsCard({ ctx }: { ctx: ScreenCtx }) {
 }
 
 function AmbientScreen({ ctx }: { ctx: ScreenCtx }) {
-  const [shortcut, setShortcut] = useState<boolean | null>(null);
-  useEffect(() => { void ipc.ambientShortcutOk().then(setShortcut).catch(() => setShortcut(false)); }, []);
-  const mac = /Mac/i.test(navigator.platform || navigator.userAgent);
-  const keys = mac ? ["⌘", "⇧", "Space"] : ["Ctrl", "Shift", "Space"];
   return (
     <Page id="ambient" actions={<>
       <button className="secondary" onClick={() => inDesktop() ? void ipc.mascotToggle() : window.dispatchEvent(new CustomEvent("nexo-mascot-toggle"))}>
@@ -1759,8 +1725,7 @@ function AmbientScreen({ ctx }: { ctx: ScreenCtx }) {
         <MascotControlsCard ctx={ctx} />
         <Card title={`${ai()} beside your work`} icon="layers" meta={<Tag kind={inDesktop() ? "live" : "partial"}>{inDesktop() ? "Active" : "Desktop app"}</Tag>} wide>
           <p>A small floating window that stays above your other apps. Type or talk to {ai()} without leaving what you're doing.</p>
-          <div className="kbd-row">{keys.map((k) => <kbd key={k}>{k}</kbd>)}<span className="muted">shows or hides it from any app · Esc hides it</span></div>
-          {shortcut === false && inDesktop() && <p className="chat-error">The shortcut is taken by another app (often Spotlight or an input-source switch). Use the button above, or change that app's shortcut in System Settings → Keyboard → Keyboard Shortcuts.</p>}
+          <Suspense fallback={null}><ShortcutRow /></Suspense>
           <ul className="checks">
             <li><Icon name="check" size={14} />Same brain, voices, memory and permissions as this window.</li>
             <li><Icon name="check" size={14} />Includes quick context tools right beside your input (Screen, Selected text, Files &amp; Spotlight search, Website, Camera) plus file drag-and-drop.</li>
@@ -2258,12 +2223,10 @@ function SettingsScreen({ ctx }: { ctx: ScreenCtx }) {
         <KnowledgeCard />
         <Suspense fallback={null}>
           <EmailAccountCard />
+          <CalendarCard />
         </Suspense>
         <Suspense fallback={null}>
           <McpCard />
-        </Suspense>
-        <Suspense fallback={null}>
-          <ConnectorsCard />
         </Suspense>
         <Card title="More settings" icon="settings">
           <ul className="link-list">{links.map((l) => <li key={l.s}><button className="link" onClick={() => ctx.go(l.s)}>{l.text}</button></li>)}</ul>
@@ -2328,266 +2291,6 @@ function OnboardingScreen({ ctx }: { ctx: ScreenCtx }) {
   );
 }
 
-const DEFAULT_LICENSING: LicensingStatus = {
-  installId: "Preview (Desktop app)",
-  activeTier: "community",
-  sourceLicense: "AGPL-3.0-only",
-  state: "community",
-  license: null,
-  account: { organization: "", email: "" },
-  seats: 1,
-  features: [
-    { id: "local-core", label: `${ai()} agent, Qwen3.5 2B & E5 semantic recall (local)`, unlocked: true },
-    { id: "privacy-vault", label: "Encrypted SQLite memory & system credential vault storage", unlocked: true },
-    { id: "multimodal-tools", label: "Voice, awareness, Ambient & Computer Control workflows", unlocked: true },
-    { id: "commercial-rights", label: "Commercial deployment licence (non-AGPL exemption)", unlocked: false },
-    { id: "team-seats", label: "Multi-seat team allocation & organization attribution", unlocked: false },
-    { id: "enterprise-policy", label: "Enterprise policy & evaluation bundle export", unlocked: false },
-  ],
-  verifyError: null,
-};
-
-function tierLabel(tier: LicenseTier): string {
-  switch (tier) {
-    case "pro": return "Pro (Commercial)";
-    case "team": return "Team";
-    case "enterprise": return "Enterprise";
-    default: return "Community (Individual)";
-  }
-}
-
-function LicensingScreen({ ctx }: { ctx: ScreenCtx }) {
-  const desktop = inDesktop();
-  const [status, setStatus] = useState<LicensingStatus>(DEFAULT_LICENSING);
-  const [org, setOrg] = useState("");
-  const [email, setEmail] = useState("");
-  const [keyInput, setKeyInput] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [accountMsg, setAccountMsg] = useState<string | null>(null);
-  const [accountErr, setAccountErr] = useState<string | null>(null);
-  const [keyMsg, setKeyMsg] = useState<string | null>(null);
-  const [keyErr, setKeyErr] = useState<string | null>(null);
-  const [copiedMsg, setCopiedMsg] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!desktop) return;
-    let alive = true;
-    void ipc.licensingStatus().then((s) => {
-      if (!alive || !s) return;
-      setStatus(s);
-      setOrg(s.account.organization);
-      setEmail(s.account.email);
-    }).catch((err) => {
-      if (alive) setKeyErr(err instanceof Error ? err.message : String(err));
-    });
-    return () => { alive = false; };
-  }, [desktop]);
-
-  const saveAccount = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setAccountErr(null);
-    setAccountMsg(null);
-    try {
-      const cleanOrg = org.trim().replace(/\s+/g, " ");
-      const cleanEmail = email.trim().replace(/\s+/g, " ");
-      if (cleanEmail && (!cleanEmail.includes("@") || !cleanEmail.includes("."))) {
-        throw new Error("Enter a valid contact email or leave it blank.");
-      }
-      const nextAccount: AccountProfile = { organization: cleanOrg, email: cleanEmail };
-      if (!desktop) {
-        setStatus((prev) => ({ ...prev, account: nextAccount }));
-        setOrg(cleanOrg);
-        setEmail(cleanEmail);
-        setAccountMsg("Updated preview account");
-        return;
-      }
-      const next = await ipc.licensingSaveAccount(nextAccount);
-      if (next) {
-        setStatus(next);
-        setOrg(next.account.organization);
-        setEmail(next.account.email);
-        setAccountMsg("Saved locally");
-      }
-    } catch (err) {
-      setAccountErr(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const activateKey = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setKeyErr(null);
-    setKeyMsg(null);
-    try {
-      if (!desktop) {
-        throw new Error("Offline Ed25519 licence verification runs in the Nexonic AI desktop app.");
-      }
-      const next = await ipc.licensingActivate(keyInput);
-      if (next) {
-        setStatus(next);
-        setKeyInput("");
-        setKeyMsg(`Activated ${tierLabel(next.activeTier)}`);
-      }
-    } catch (err) {
-      setKeyErr(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const clearKey = async () => {
-    setBusy(true);
-    setKeyErr(null);
-    setKeyMsg(null);
-    try {
-      if (!desktop) return;
-      const next = await ipc.licensingClear();
-      if (next) {
-        setStatus(next);
-        setKeyMsg("Removed commercial licence key");
-      }
-    } catch (err) {
-      setKeyErr(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const copyDiagnostic = async () => {
-    setCopiedMsg(null);
-    try {
-      const json = desktop
-        ? (await ipc.licensingExportBundle()) ?? JSON.stringify(status, null, 2)
-        : JSON.stringify(status, null, 2);
-      await navigator.clipboard.writeText(json);
-      setCopiedMsg("Copied JSON summary");
-    } catch {
-      setCopiedMsg("Clipboard unavailable");
-    }
-  };
-
-  const parts: [string, string][] = [
-    ["Nexonic AI", "AGPL-3.0-only · source on GitHub"],
-    ["Qwen3.5 2B (on-device brain)", "Apache-2.0 · Alibaba Cloud Qwen team"],
-    ["multilingual-E5-small (recall by meaning)", "MIT"],
-    ["llama.cpp (runs the brains)", "MIT"],
-    ["ring (Ed25519 offline licence verification)", "Apache-2.0 / ISC / OpenSSL"],
-    ["Tauri, React", "MIT / Apache-2.0"],
-  ];
-
-  const stateBadge =
-    status.state === "active"
-      ? `${status.sourceLicense} · ${status.seats} seat${status.seats === 1 ? "" : "s"}`
-      : status.state === "expired"
-      ? "Expired · AGPL-3.0 fallback"
-      : status.state === "invalid"
-      ? "Unverified · AGPL-3.0 fallback"
-      : `${status.sourceLicense} · Free`;
-
-  return (
-    <Page id="licensing">
-      <div className="page-grid">
-        <Card title="This copy" icon="info">
-          <dl className="facts">
-            <dt>Edition</dt>
-            <dd>
-              <span>{tierLabel(status.activeTier)}</span>{" "}
-              <span className={`lic-badge ${status.state}`}>{stateBadge}</span>
-            </dd>
-            <dt>Version</dt><dd>{ctx.sys ? `v${ctx.sys.appVersion}` : "—"}</dd>
-            <dt>Build</dt><dd>Preview · ad-hoc signed (not notarised yet)</dd>
-            <dt>System</dt><dd>{ctx.sys ? `${ctx.sys.chip} · ${ctx.sys.osName} ${ctx.sys.osVersion}` : "—"}</dd>
-            <dt>Install ID</dt><dd className="mono">{status.installId}</dd>
-            {status.license && (
-              <>
-                <dt>Holder</dt><dd>{status.license.holder} ({status.license.keyId})</dd>
-                <dt>Expires</dt>
-                <dd>{status.license.expiresAt ? new Date(status.license.expiresAt * 1000).toLocaleDateString() : "Perpetual"}</dd>
-              </>
-            )}
-          </dl>
-          <div className="profile-actions">
-            <button type="button" className="secondary" onClick={copyDiagnostic}>Copy diagnostic JSON</button>
-            {copiedMsg && <span className="sug-note">{copiedMsg}</span>}
-          </div>
-        </Card>
-
-        <Card title="Local account & organization" icon="user">
-          <p className="muted small">No cloud account needed. Nexonic AI runs locally; organization metadata, memories and keys stay encrypted on this computer.</p>
-          <form className="profile-form" onSubmit={saveAccount}>
-            <label className="profile-field">
-              Organization or workspace owner
-              <input
-                className="field"
-                maxLength={80}
-                value={org}
-                onChange={(e) => setOrg(e.target.value)}
-                placeholder="Individual or studio name (optional)"
-              />
-            </label>
-            <label className="profile-field">
-              Contact email (optional)
-              <input
-                className="field"
-                maxLength={120}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="ops@studio.example"
-              />
-            </label>
-            <div className="profile-actions">
-              <button type="submit" className="primary-btn" disabled={busy}>Save account</button>
-              {accountMsg && <span className="sug-note">{accountMsg}</span>}
-            </div>
-            {accountErr && <p className="skill-err">{accountErr}</p>}
-          </form>
-        </Card>
-
-        <Card title="Commercial licence key" icon="shield">
-          <p className="muted small">Paste an offline-signed <code>NX1</code> commercial or team key to enable non-AGPL rights, multi-seat metadata, or enterprise bundles. Zero phone-home.</p>
-          <form className="profile-form" onSubmit={activateKey}>
-            <textarea
-              className="field skill-steps mono"
-              value={keyInput}
-              onChange={(e) => setKeyInput(e.target.value)}
-              placeholder="NX1.<payload>.<ed25519-signature>"
-            />
-            <div className="profile-actions">
-              <button type="submit" className="primary-btn" disabled={busy || !keyInput.trim()}>Activate key</button>
-              {status.license && (
-                <button type="button" className="secondary" disabled={busy} onClick={clearKey}>Remove key</button>
-              )}
-              {keyMsg && <span className="sug-note">{keyMsg}</span>}
-            </div>
-          </form>
-          {status.verifyError && <p className="skill-err">{status.verifyError}</p>}
-          {keyErr && <p className="skill-err">{keyErr}</p>}
-        </Card>
-
-        <Card title="Edition capabilities" icon="layers" wide>
-          <ul className="lic-features">
-            {status.features.map((f) => (
-              <li key={f.id} className={f.unlocked ? "on" : ""}>
-                <Icon name={f.unlocked ? "check" : "shield"} size={14} />
-                <span>{f.label}</span>
-                <small>{f.unlocked ? "Active" : "Commercial"}</small>
-              </li>
-            ))}
-          </ul>
-        </Card>
-
-        <Card title="Licences" icon="shield" wide>
-          <table className="plan-table"><tbody>{parts.map(([a, b]) => <tr key={a}><td><b>{a}</b></td><td className="muted">{b}</td></tr>)}</tbody></table>
-          <p className="muted small">Made by Nexonic Technologies, Islamabad · nexonictechnologies.com · github.com/nexonic-technologies/Nexonic-AI</p>
-        </Card>
-      </div>
-    </Page>
-  );
-}
-
 /** The page for a screen (Presence, Group Conversation and Your World are the home stage). */
 export function ScreenView({ screen, ctx }: { screen: Screen; ctx: ScreenCtx }) {
   const body = useMemo(() => screen, [screen]);
@@ -2607,7 +2310,7 @@ export function ScreenView({ screen, ctx }: { screen: Screen; ctx: ScreenCtx }) 
     case "ambient": return <AmbientScreen ctx={ctx} />;
     case "settings": return <SettingsScreen ctx={ctx} />;
     case "onboarding": return <OnboardingScreen ctx={ctx} />;
-    case "licensing": return <LicensingScreen ctx={ctx} />;
+    case "licensing": return <Suspense fallback={null}><LicensingScreen ctx={ctx} /></Suspense>;
     default: return null;
   }
 }

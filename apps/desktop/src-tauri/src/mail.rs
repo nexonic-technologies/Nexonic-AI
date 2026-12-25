@@ -22,7 +22,7 @@ const PASSWORD_SLOT: &str = "mail_smtp";
 const MAX_SENT_LOG: usize = 50;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct MailAccount {
     /// SMTP server, e.g. `smtp.gmail.com`.
     pub host: String,
@@ -38,6 +38,10 @@ pub struct MailAccount {
     pub from_name: String,
     /// When false, `send_email` keeps opening a draft in the mail app.
     pub send_direct: bool,
+    /// M114: Nexo may look into the inbox (it can never change anything there).
+    pub read_inbox: bool,
+    /// Server for reading; follows from `host` when empty.
+    pub imap_host: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -80,6 +84,11 @@ pub fn validate(mut a: MailAccount) -> Result<MailAccount, String> {
     if a.port == 0 {
         a.port = if a.security == "tls" { 465 } else { 587 };
     }
+    a.imap_host = if a.imap_host.trim().is_empty() {
+        crate::inbox::reading_server(&a.host)
+    } else {
+        clean_host(&a.imap_host)?
+    };
     a.from_address = a.from_address.trim().to_string();
     a.from_address
         .parse::<lettre::Address>()
@@ -113,9 +122,24 @@ pub fn direct_account(state: &AppState) -> Option<MailAccount> {
     matches!(load_provider_key(PASSWORD_SLOT), Ok(Some(_))).then_some(a)
 }
 
+/// The saved account, when the user let Nexo read the inbox.
+pub fn reading_account(state: &AppState) -> Option<MailAccount> {
+    let mut a = load_account(state).ok().flatten()?;
+    if a.imap_host.is_empty() {
+        a.imap_host = crate::inbox::reading_server(&a.host);
+    }
+    a.read_inbox.then_some(a)
+}
+
+/// The saved password, straight from the system's key store.
+pub fn password() -> Result<zeroize::Zeroizing<String>, String> {
+    load_provider_key(PASSWORD_SLOT)?.ok_or_else(|| {
+        "Add the email account password (app password) in Settings → Email account.".to_string()
+    })
+}
+
 fn transport(a: &MailAccount) -> Result<SmtpTransport, String> {
-    let password = load_provider_key(PASSWORD_SLOT)?
-        .ok_or("Add the email account password (app password) in Settings → Email account.")?;
+    let password = password()?;
     let tls = TlsParameters::new(a.host.clone()).map_err(|e| format!("TLS setup failed: {e}"))?;
     let builder = SmtpTransport::builder_dangerous(a.host.as_str())
         .port(a.port)
@@ -249,7 +273,11 @@ pub async fn mail_account_test(state: State<'_, AppState>) -> Result<String, Str
             .test_connection()
             .map_err(|e| format!("Could not sign in to {}: {e}", a.host))?;
         if ok {
-            Ok(format!("Signed in to {} as {}.", a.host, a.username))
+            let sending = format!("Signed in to {} as {}.", a.host, a.username);
+            if !a.read_inbox {
+                return Ok(sending);
+            }
+            crate::inbox::test(&a).map(|r| format!("{sending} {r}"))
         } else {
             Err(format!("{} did not accept the connection.", a.host))
         }
@@ -279,6 +307,7 @@ mod tests {
             from_address: "owner@example.com".into(),
             from_name: "Owner <x>\r\nBcc: y@z.com".into(),
             send_direct: true,
+            ..Default::default()
         }
     }
 

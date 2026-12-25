@@ -2,6 +2,7 @@
 
 import type { Turn } from "./conversation";
 import { ipc } from "./ipc";
+import { waitingFor } from "./answers";
 import {
   briefingContextLabel,
   briefingQuery,
@@ -9,6 +10,7 @@ import {
   collectSteps,
   formatStepList,
   headsUpMessage,
+  remoteEnd,
   reportMemoryNote,
 } from "./report";
 
@@ -62,6 +64,7 @@ export async function registerMainWakeListeners(getCtx: () => MainWakeCtx): Prom
       ctx.setNotice(line);
       ctx.speak(line);
     }),
+    listen<{ title: string; text: string }>("goal-news", (e) => getCtx().setNotice(`${e.payload.title}: ${e.payload.text}`)),
     listen<{ id: string; text: string }>("remote-task", (e) => {
       const ctx = getCtx();
       const { id, text } = e.payload;
@@ -82,8 +85,8 @@ export async function registerMainWakeListeners(getCtx: () => MainWakeCtx): Prom
 
 export function pushRemoteProgress(remoteId: string, turns: Turn[], from: number): void {
   const steps = collectSteps(turns.slice(from));
-  const waiting = steps.some((x) => x.state === "ask");
-  void ipc.remoteReport(remoteId, waiting ? "waiting" : "running", formatStepList(steps), "").catch(() => undefined);
+  const ask = waitingFor(turns.slice(from));
+  void ipc.remoteReport(remoteId, ask ? "waiting" : "running", formatStepList(steps), "", ask).catch(() => undefined);
 }
 
 export function finishRemoteTask(
@@ -92,9 +95,8 @@ export function finishRemoteTask(
   memoryOn: boolean | null,
 ): void {
   const r = buildReport(task.goal, turns.slice(task.from), task.at);
-  void ipc
-    .remoteReport(task.id, r.failed && !r.done ? "failed" : "done", formatStepList(r.steps), r.outcome || "Done.")
-    .catch(() => undefined);
+  const end = remoteEnd(r);
+  void ipc.remoteReport(task.id, end.state, formatStepList(r.steps), end.outcome).catch(() => undefined);
   if (r.steps.length && memoryOn !== false) {
     void ipc.rememberNote(reportMemoryNote(r), "nexo", "episodic").catch(() => undefined);
   }

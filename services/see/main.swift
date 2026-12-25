@@ -13,6 +13,10 @@
 //   nexonic-see act <exclude-pid> click <name>  combination there, or clicks the
 //                                        button or menu item with that name
 //                                        (Computer Control; the user confirmed it)
+//   nexonic-see serve <exclude-pid>      stays running while Nexo works in an app and
+//                                        answers look / screen_ui / act / locate, one JSON
+//                                        request per line on stdin (no start-up time, and a
+//                                        window that did not change is not read again)
 //
 // The picture is returned only as a small preview for the user to check; it is
 // never written to disk. Only the recognised text goes to Core, and
@@ -43,11 +47,30 @@ func fail(_ message: String, code: String) -> Never {
     exit(1)
 }
 
+/// Something that did not work, in words for the user.
+struct HelperError: Error {
+    let message: String
+    let code: String
+}
+
+/// Prints the answer of a one-shot command and ends the helper.
+func finish(_ body: () throws -> [String: Any]) -> Never {
+    do {
+        emit(try body())
+        exit(0)
+    } catch let e as HelperError {
+        fail(e.message, code: e.code)
+    } catch {
+        fail(error.localizedDescription, code: "failed")
+    }
+}
+
 struct Target {
     let pid: pid_t
     let windowID: CGWindowID
     let app: String
     let title: String
+    let bounds: CGRect
 }
 
 /// The topmost normal window on screen that does not belong to `excludePid`
@@ -64,12 +87,23 @@ func frontWindow(excluding excludePid: pid_t) -> Target? {
         else { continue }
         let app = w[kCGWindowOwnerName as String] as? String ?? "App"
         if app == "Window Server" || app == "Dock" { continue }
-        return Target(pid: pid, windowID: id, app: app, title: w[kCGWindowName as String] as? String ?? "")
+        let frame = CGRect(x: bounds["X"] ?? 0, y: bounds["Y"] ?? 0, width: bounds["Width"] ?? 0, height: bounds["Height"] ?? 0)
+        return Target(pid: pid, windowID: id, app: app, title: w[kCGWindowName as String] as? String ?? "", bounds: frame)
     }
     return nil
 }
 
+/// A line of text read from a picture and where it is (0…1, Vision's bottom-left origin).
+struct ReadLine {
+    let text: String
+    let box: CGRect
+}
+
 func recognise(_ image: CGImage) throws -> [String] {
+    try recogniseLines(image).map(\.text)
+}
+
+func recogniseLines(_ image: CGImage) throws -> [ReadLine] {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
     request.usesLanguageCorrection = true
@@ -82,7 +116,35 @@ func recognise(_ image: CGImage) throws -> [String] {
         if abs(a.midY - b.midY) > 0.01 { return a.midY > b.midY }
         return a.minX < b.minX
     }
-    return sorted.compactMap { $0.topCandidates(1).first?.string }
+    return sorted.compactMap { o in
+        o.topCandidates(1).first.map { ReadLine(text: $0.string, box: o.boundingBox) }
+    }
+}
+
+/// A small grey copy of a picture: two equal ones mean the window did not change.
+func fingerprint(_ image: CGImage) -> [UInt8] {
+    let side = 96
+    var pixels = [UInt8](repeating: 0, count: side * side)
+    pixels.withUnsafeMutableBytes { raw in
+        guard let ctx = CGContext(data: raw.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side,
+                                  space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
+        ctx.interpolationQuality = .medium
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+    }
+    return pixels
+}
+
+/// The last look, kept while the helper serves requests.
+struct LastLook {
+    let windowID: CGWindowID
+    let frame: CGRect
+    let print: [UInt8]
+    let lines: [ReadLine]
+    let answer: [String: Any]
+}
+
+enum Kept {
+    static var look: LastLook?
 }
 
 func preview(_ image: CGImage) -> String? {
@@ -99,23 +161,23 @@ func preview(_ image: CGImage) -> String? {
     return "data:image/jpeg;base64," + jpeg.base64EncodedString()
 }
 
-func look(excludePid: pid_t) async {
+func look(excludePid: pid_t) async throws -> [String: Any] {
     guard CGPreflightScreenCaptureAccess() else {
         // Shows the macOS prompt (or opens the setting) the first time.
         _ = CGRequestScreenCaptureAccess()
-        fail("Allow Nexonic AI in System Settings → Privacy & Security → Screen & System Audio Recording, then try again.",
-             code: "screenDenied")
+        throw HelperError(message: "Allow Nexonic AI in System Settings → Privacy & Security → Screen & System Audio Recording, then try again.",
+                          code: "screenDenied")
     }
     guard #available(macOS 14.0, *) else {
-        fail("Looking at the screen needs macOS 14 or newer.", code: "osTooOld")
+        throw HelperError(message: "Looking at the screen needs macOS 14 or newer.", code: "osTooOld")
     }
     guard let target = frontWindow(excluding: excludePid) else {
-        fail("There is no other window on screen to look at.", code: "noWindow")
+        throw HelperError(message: "There is no other window on screen to look at.", code: "noWindow")
     }
     do {
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
         guard let window = content.windows.first(where: { $0.windowID == target.windowID }) else {
-            fail("That window could not be captured.", code: "noWindow")
+            throw HelperError(message: "That window could not be captured.", code: "noWindow")
         }
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let config = SCStreamConfiguration()
@@ -124,28 +186,40 @@ func look(excludePid: pid_t) async {
         config.height = Int(window.frame.height * scale)
         config.showsCursor = false
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-        let lines = try recognise(image)
-        var text = lines.joined(separator: "\n")
+        // Reading text takes most of the time: the same picture is not read twice.
+        let print = fingerprint(image)
+        if let last = Kept.look, last.windowID == target.windowID, last.frame == window.frame, last.print == print {
+            var same = last.answer
+            same["title"] = target.title
+            same["changed"] = false
+            return same
+        }
+        let read = try recogniseLines(image)
+        var text = read.map(\.text).joined(separator: "\n")
         let truncated = text.count > maxChars
         if truncated { text = String(text.prefix(maxChars)) }
         // M106: where the picture sits on screen, so Nexo can click a point in it.
         let shot = preview(image) ?? ""
         let pw = min(previewWidth, Double(image.width))
         let ph = Double(image.height) * (pw / Double(image.width))
-        emit([
+        let answer: [String: Any] = [
             "type": "seen",
             "app": target.app,
             "title": target.title,
             "text": text,
-            "lines": lines.count,
+            "lines": read.count,
             "truncated": truncated,
             "preview": shot,
+            "changed": true,
             "frame": ["x": window.frame.minX, "y": window.frame.minY, "w": window.frame.width, "h": window.frame.height,
                       "imageW": Int(pw), "imageH": Int(ph)],
-        ])
-        exit(0)
+        ]
+        Kept.look = LastLook(windowID: target.windowID, frame: window.frame, print: print, lines: read, answer: answer)
+        return answer
+    } catch let e as HelperError {
+        throw e
     } catch {
-        fail("The window could not be captured: \(error.localizedDescription)", code: "capture")
+        throw HelperError(message: "The window could not be captured: \(error.localizedDescription)", code: "capture")
     }
 }
 
@@ -589,20 +663,34 @@ func camera() {
 
 // MARK: - Computer Control: typing, keys and clicking (only after the user confirmed)
 
-func needAccessibility() {
+func needAccessibility() throws {
     let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
     guard AXIsProcessTrustedWithOptions(prompt) else {
-        fail("Allow Nexonic AI in System Settings → Privacy & Security → Accessibility, then try again.", code: "axDenied")
+        throw HelperError(message: "Allow Nexonic AI in System Settings → Privacy & Security → Accessibility, then try again.", code: "axDenied")
     }
 }
 
-/// Brings the app the user was working in to the front and returns it.
-func activateTarget(excludePid: pid_t) -> Target {
+/// The app that has the keyboard now.
+func focusedPid() -> pid_t? {
+    var v: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute as CFString, &v) == .success,
+          let app = v, CFGetTypeID(app) == AXUIElementGetTypeID() else { return nil }
+    var pid: pid_t = 0
+    return AXUIElementGetPid(app as! AXUIElement, &pid) == .success ? pid : nil
+}
+
+/// Brings the app the user was working in to the front and returns it. Waits only until it is there.
+func activateTarget(excludePid: pid_t) throws -> Target {
     guard let target = frontWindow(excluding: excludePid),
           let app = NSRunningApplication(processIdentifier: target.pid)
-    else { fail("There is no other app on screen to act in.", code: "noWindow") }
+    else { throw HelperError(message: "There is no other app on screen to act in.", code: "noWindow") }
+    if focusedPid() == target.pid { return target }
     app.activate(options: [.activateIgnoringOtherApps])
-    Thread.sleep(forTimeInterval: 0.35)
+    for _ in 0..<20 {
+        usleep(25_000)
+        if focusedPid() == target.pid { break }
+    }
+    usleep(40_000)
     return target
 }
 
@@ -655,7 +743,7 @@ func typeText(_ text: String) {
             e?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
             e?.post(tap: .cghidEventTap)
         }
-        usleep(6_000)
+        usleep(3_000)
     }
 }
 
@@ -665,12 +753,26 @@ func axString(_ el: AXUIElement, _ attr: String) -> String? {
     return v as? String
 }
 
-/// The first pressable element called `name` (buttons, menu items, links, …),
-/// searched breadth-first in the app's windows and menu bar.
-func findPressable(in app: AXUIElement, named name: String) -> AXUIElement? {
+/// Where an element is on screen (points, top-left origin).
+func axFrame(_ el: AXUIElement) -> CGRect? {
+    var p: CFTypeRef?, z: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(el, kAXPositionAttribute as CFString, &p) == .success,
+          AXUIElementCopyAttributeValue(el, kAXSizeAttribute as CFString, &z) == .success,
+          let at = p, let big = z, CFGetTypeID(at) == AXValueGetTypeID(), CFGetTypeID(big) == AXValueGetTypeID() else { return nil }
+    var origin = CGPoint.zero, size = CGSize.zero
+    guard AXValueGetValue(at as! AXValue, .cgPoint, &origin), AXValueGetValue(big as! AXValue, .cgSize, &size),
+          size.width > 0, size.height > 0 else { return nil }
+    return CGRect(origin: origin, size: size)
+}
+
+let pressableRoles: Set<String> = ["AXButton", "AXMenuItem", "AXMenuBarItem", "AXCheckBox", "AXRadioButton",
+                                   "AXLink", "AXPopUpButton", "AXMenuButton", "AXTab", "AXDisclosureTriangle"]
+
+/// The element called `name` in the app's windows and menu bar, searched breadth-first: the exact
+/// name first, else the only one whose name contains it. `pressable` looks at controls only.
+func findElement(in app: AXUIElement, named name: String, pressable: Bool) -> AXUIElement? {
     let want = name.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-    let roles: Set<String> = ["AXButton", "AXMenuItem", "AXMenuBarItem", "AXCheckBox", "AXRadioButton",
-                              "AXLink", "AXPopUpButton", "AXMenuButton", "AXTab", "AXDisclosureTriangle"]
+    guard !want.isEmpty else { return nil }
     var queue: [AXUIElement] = []
     for attr in [kAXFocusedWindowAttribute, kAXMainWindowAttribute, kAXMenuBarAttribute] {
         var v: CFTypeRef?
@@ -678,71 +780,161 @@ func findPressable(in app: AXUIElement, named name: String) -> AXUIElement? {
             queue.append(v as! AXUIElement)
         }
     }
-    var seen = 0
-    while !queue.isEmpty && seen < 4000 {
-        let el = queue.removeFirst()
-        seen += 1
-        if let role = axString(el, kAXRoleAttribute), roles.contains(role) {
-            for attr in [kAXTitleAttribute, kAXDescriptionAttribute, "AXIdentifier"] {
-                if let t = axString(el, attr), t.lowercased().trimmingCharacters(in: .whitespaces) == want { return el }
+    var next = 0
+    var partial: [(name: String, el: AXUIElement)] = []
+    while next < queue.count && next < 4000 {
+        let el = queue[next]
+        next += 1
+        let role = axString(el, kAXRoleAttribute) ?? ""
+        if !pressable || pressableRoles.contains(role) {
+            for attr in [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, "AXIdentifier"] {
+                guard let t = axString(el, attr)?.lowercased().trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { continue }
+                if t == want { return el }
+                if t.contains(want), t.count <= want.count + 40, attr != "AXIdentifier" {
+                    partial.append((t, el))
+                    break
+                }
             }
         }
         var kids: CFTypeRef?
         if AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &kids) == .success,
            let arr = kids as? [AXUIElement] { queue.append(contentsOf: arr) }
     }
-    return nil
+    return Set(partial.map { $0.name }).count == 1 ? partial[0].el : nil
 }
 
-func act(excludePid: pid_t, kind: String, value: String) -> Never {
-    needAccessibility()
+/// Where `name` is written in the last picture of the target window: the exact line, else the only one with it.
+func findText(_ name: String, in target: Target) -> CGRect? {
+    guard let last = Kept.look, last.windowID == target.windowID else { return nil }
+    let want = name.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !want.isEmpty else { return nil }
+    let texts = last.lines.map { $0.text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) }
+    var hit = texts.firstIndex(of: want)
+    if hit == nil {
+        let with = texts.indices.filter { texts[$0].contains(want) }
+        if with.count == 1 { hit = with[0] }
+    }
+    guard let line = hit else { return nil }
+    let b = last.lines[line].box, f = last.frame
+    return CGRect(x: f.minX + b.minX * f.width, y: f.minY + (1 - b.maxY) * f.height, width: b.width * f.width, height: b.height * f.height)
+}
+
+/// Where a control or a piece of text is, for pointing at it.
+func locate(excludePid: pid_t, name: String) async throws -> [String: Any] {
+    guard let target = frontWindow(excluding: excludePid) else {
+        throw HelperError(message: "There is no other app on screen to point in.", code: "noWindow")
+    }
+    var spot: CGRect?
+    if AXIsProcessTrusted() {
+        spot = findElement(in: AXUIElementCreateApplication(target.pid), named: name, pressable: false).flatMap(axFrame)
+    }
+    if spot == nil {
+        if Kept.look?.windowID != target.windowID { _ = try? await look(excludePid: excludePid) }
+        spot = findText(name, in: target)
+    }
+    guard let r = spot else {
+        throw HelperError(message: "I cannot see \"\(name)\" in \(target.app).", code: "notFound")
+    }
+    return ["type": "spot", "app": target.app, "x": r.minX, "y": r.minY, "w": r.width, "h": r.height]
+}
+
+/// Real mouse clicks at a screen point (global, top-left origin). The user's pointer goes back where it was.
+func mouseClick(at p: CGPoint, button: CGMouseButton = .left, count: Int = 1) {
+    let src = CGEventSource(stateID: .combinedSessionState)
+    let back = CGEvent(source: nil)?.location
+    let (down, up): (CGEventType, CGEventType) = button == .right ? (.rightMouseDown, .rightMouseUp) : (.leftMouseDown, .leftMouseUp)
+    CGEvent(mouseEventSource: src, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: button)?.post(tap: .cghidEventTap)
+    usleep(30_000)
+    for n in 1...max(1, count) {
+        for type in [down, up] {
+            let e = CGEvent(mouseEventSource: src, mouseType: type, mouseCursorPosition: p, mouseButton: button)
+            e?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
+            e?.post(tap: .cghidEventTap)
+            usleep(25_000)
+        }
+    }
+    if let back {
+        usleep(30_000)
+        CGWarpMouseCursorPosition(back)
+        CGAssociateMouseAndMouseCursorPosition(1)
+    }
+}
+
+func act(excludePid: pid_t, kind: String, value: String) throws -> [String: Any] {
+    try needAccessibility()
+    func did(_ target: Target, _ what: String, at p: CGPoint? = nil) -> [String: Any] {
+        var out: [String: Any] = ["type": "act", "app": target.app, "did": what]
+        if let p { out["x"] = p.x; out["y"] = p.y }
+        return out
+    }
     switch kind {
     case "type":
-        guard !value.isEmpty, value.count <= 2000 else { fail("Nothing to type, or too much (2,000 characters at most).", code: "bad") }
-        let target = activateTarget(excludePid: excludePid)
+        guard !value.isEmpty, value.count <= 2000 else {
+            throw HelperError(message: "Nothing to type, or too much (2,000 characters at most).", code: "bad")
+        }
+        let target = try activateTarget(excludePid: excludePid)
         typeText(value)
-        emit(["type": "act", "app": target.app, "did": "Typed \(value.count) characters in \(target.app)"])
+        return did(target, "Typed \(value.count) characters in \(target.app)")
     case "keys":
-        guard let (code, flags) = parseCombo(value) else { fail("\(value) is not a key combination I know.", code: "bad") }
-        let target = activateTarget(excludePid: excludePid)
+        guard let (code, flags) = parseCombo(value) else {
+            throw HelperError(message: "\(value) is not a key combination I know.", code: "bad")
+        }
+        let target = try activateTarget(excludePid: excludePid)
         post(code, flags)
-        emit(["type": "act", "app": target.app, "did": "Pressed \(value) in \(target.app)"])
-    case "click":
-        let target = activateTarget(excludePid: excludePid)
-        let app = AXUIElementCreateApplication(target.pid)
-        guard let el = findPressable(in: app, named: value) else {
-            fail("There is no button or menu item called \"\(value)\" in \(target.app).", code: "notFound")
-        }
-        guard AXUIElementPerformAction(el, kAXPressAction as CFString) == .success else {
-            fail("\(target.app) did not let me click \"\(value)\".", code: "press")
-        }
-        emit(["type": "act", "app": target.app, "did": "Clicked \"\(value)\" in \(target.app)"])
-    case "clickat":
-        // M106: a real mouse click at a screen point (global, top-left origin, in points).
-        let parts = value.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
-        guard parts.count == 2 else { fail("\(value) is not a screen point (x,y).", code: "bad") }
-        let target = activateTarget(excludePid: excludePid)
-        usleep(120_000)
-        let p = CGPoint(x: parts[0], y: parts[1])
+        return did(target, "Pressed \(value) in \(target.app)")
+    case "scroll":
+        // "down 3" / "up": lines of a mouse wheel over the middle of the window.
+        let parts = value.lowercased().split(separator: " ")
+        let amount = Int32(parts.count > 1 ? (Int(parts[1]) ?? 3) : 3)
+        let target = try activateTarget(excludePid: excludePid)
+        let back = CGEvent(source: nil)?.location
+        let middle = CGPoint(x: target.bounds.midX, y: target.bounds.midY)
         let src = CGEventSource(stateID: .combinedSessionState)
-        for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
-            CGEvent(mouseEventSource: src, mouseType: type, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
-            usleep(40_000)
+        CGEvent(mouseEventSource: src, mouseType: .mouseMoved, mouseCursorPosition: middle, mouseButton: .left)?.post(tap: .cghidEventTap)
+        usleep(20_000)
+        let step: Int32 = parts.first == "up" ? 5 : -5
+        for _ in 0..<max(1, min(amount, 20)) {
+            CGEvent(scrollWheelEvent2Source: src, units: .line, wheelCount: 1, wheel1: step, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
+            usleep(15_000)
         }
-        emit(["type": "act", "app": target.app, "did": "Clicked at \(Int(p.x)),\(Int(p.y)) in \(target.app)"])
+        if let back {
+            CGWarpMouseCursorPosition(back)
+            CGAssociateMouseAndMouseCursorPosition(1)
+        }
+        return did(target, "Scrolled \(parts.first == "up" ? "up" : "down") in \(target.app)", at: middle)
+    case "click", "double", "right":
+        let target = try activateTarget(excludePid: excludePid)
+        let app = AXUIElementCreateApplication(target.pid)
+        let el = findElement(in: app, named: value, pressable: true)
+        let frame = el.flatMap(axFrame)
+        let middle = frame.map { CGPoint(x: $0.midX, y: $0.midY) }
+        if kind == "click", let el, AXUIElementPerformAction(el, kAXPressAction as CFString) == .success {
+            return did(target, "Clicked \"\(value)\" in \(target.app)", at: middle)
+        }
+        // Not a control the app describes: the text itself, where it was seen on screen.
+        guard let p = middle ?? findText(value, in: target).map({ CGPoint(x: $0.midX, y: $0.midY) }) else {
+            throw HelperError(message: "There is no button, menu item or text called \"\(value)\" in \(target.app).", code: "notFound")
+        }
+        mouseClick(at: p, button: kind == "right" ? .right : .left, count: kind == "double" ? 2 : 1)
+        let word = kind == "double" ? "Double-clicked" : kind == "right" ? "Right-clicked" : "Clicked"
+        return did(target, "\(word) \"\(value)\" in \(target.app)", at: p)
+    case "clickat", "doubleat", "rightat":
+        // M106: a screen point (global, top-left origin, in points).
+        let parts = value.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        guard parts.count == 2 else { throw HelperError(message: "\(value) is not a screen point (x,y).", code: "bad") }
+        let target = try activateTarget(excludePid: excludePid)
+        let p = CGPoint(x: parts[0], y: parts[1])
+        mouseClick(at: p, button: kind == "rightat" ? .right : .left, count: kind == "doubleat" ? 2 : 1)
+        return did(target, "Clicked at \(Int(p.x)),\(Int(p.y)) in \(target.app)", at: p)
     default:
-        fail("unknown action \(kind)", code: "bad")
+        throw HelperError(message: "unknown action \(kind)", code: "bad")
     }
-    exit(0)
 }
 
-func screenUi(excludePid: pid_t) -> Never {
-    let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-    guard AXIsProcessTrustedWithOptions(prompt) else {
-        fail("Allow Nexonic AI in System Settings → Privacy & Security → Accessibility, then try again.", code: "axDenied")
-    }
+func screenUi(excludePid: pid_t) throws -> [String: Any] {
+    try needAccessibility()
     guard let target = frontWindow(excluding: excludePid) else {
-        fail("There is no other window on screen to read UI elements from.", code: "noWindow")
+        throw HelperError(message: "There is no other window on screen to read UI elements from.", code: "noWindow")
     }
     let app = AXUIElementCreateApplication(target.pid)
     var queue: [AXUIElement] = []
@@ -798,7 +990,7 @@ func screenUi(excludePid: pid_t) -> Never {
     var summary = lines.joined(separator: "\n")
     let truncated = summary.count > maxChars || seen >= 1500 || items.count >= 160
     if summary.count > maxChars { summary = String(summary.prefix(maxChars)) }
-    emit([
+    return [
         "type": "screenUi",
         "app": target.app,
         "title": target.title,
@@ -806,18 +998,60 @@ func screenUi(excludePid: pid_t) -> Never {
         "elements": items,
         "summary": summary,
         "truncated": truncated,
-    ])
-    exit(0)
+    ]
+}
+
+/// Answers requests until stdin closes (the app quit or no longer needs it).
+/// In:  {"id":7,"args":["act","click","Save"]}   Out: the usual answer plus "id".
+func serve(excludePid: pid_t) async {
+    while let line = readLine(strippingNewline: true) {
+        guard let data = line.data(using: .utf8),
+              let req = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let id = req["id"] as? Int, let args = req["args"] as? [String], let cmd = args.first
+        else { continue }
+        var out: [String: Any]
+        do {
+            switch cmd {
+            case "look": out = try await look(excludePid: excludePid)
+            case "screen_ui": out = try screenUi(excludePid: excludePid)
+            case "locate" where args.count > 1: out = try await locate(excludePid: excludePid, name: args[1])
+            case "act" where args.count > 2: out = try act(excludePid: excludePid, kind: args[1], value: args[2])
+            default: throw HelperError(message: "unknown request \(cmd)", code: "bad")
+            }
+        } catch let e as HelperError {
+            out = ["type": "error", "message": e.message, "code": e.code]
+        } catch {
+            out = ["type": "error", "message": error.localizedDescription, "code": "failed"]
+        }
+        out["id"] = id
+        emit(out)
+    }
 }
 
 let args = CommandLine.arguments
 switch args.count > 1 ? args[1] : "" {
 case "look":
     let pid = pid_t(args.count > 2 ? args[2] : "") ?? -1
-    Task { await look(excludePid: pid) }
+    Task {
+        do {
+            emit(try await look(excludePid: pid))
+            exit(0)
+        } catch let e as HelperError {
+            fail(e.message, code: e.code)
+        } catch {
+            fail(error.localizedDescription, code: "failed")
+        }
+    }
+    dispatchMain()
+case "serve":
+    let pid = pid_t(args.count > 2 ? args[2] : "") ?? -1
+    Task {
+        await serve(excludePid: pid)
+        exit(0)
+    }
     dispatchMain()
 case "screen_ui":
-    screenUi(excludePid: pid_t(args.count > 2 ? args[2] : "") ?? -1)
+    finish { try screenUi(excludePid: pid_t(args.count > 2 ? args[2] : "") ?? -1) }
 case "selection":
     selection(excludePid: pid_t(args.count > 2 ? args[2] : "") ?? -1)
 case "camera":
@@ -830,11 +1064,11 @@ case "camera_detect":
 case "read" where args.count > 2:
     readFile(args[2])
 case "act" where args.count > 4:
-    act(excludePid: pid_t(args[2]) ?? -1, kind: args[3], value: args[4...].joined(separator: " "))
+    finish { try act(excludePid: pid_t(args[2]) ?? -1, kind: args[3], value: args[4...].joined(separator: " ")) }
 case "check":
     // Used by CI: the frameworks load and permission state can be read.
     emit(["type": "check", "screen": CGPreflightScreenCaptureAccess()])
 default:
-    FileHandle.standardError.write("usage: nexonic-see look|screen_ui|selection <exclude-pid> | act <exclude-pid> type|keys|click|clickat <value> | read <file> | camera|cameras|camera_detect [id] | check\n".data(using: .utf8)!)
+    FileHandle.standardError.write("usage: nexonic-see look|screen_ui|selection|serve <exclude-pid> | act <exclude-pid> type|keys|scroll|click|double|right|clickat <value> | read <file> | camera|cameras|camera_detect [id] | check\n".data(using: .utf8)!)
     exit(2)
 }
