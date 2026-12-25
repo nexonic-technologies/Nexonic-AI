@@ -522,7 +522,8 @@ mod tests {
 
     #[test]
     fn run_recorded_handles_paths_containing_to() {
-        let home = temp_home().canonicalize().unwrap();
+        // Windows puts "\\\\?\\" in front of real paths; people and undo see them without it.
+        let home = crate::computer::plain_path(temp_home().canonicalize().unwrap());
         let review = home.join("Documents").join("to review");
         std::fs::create_dir_all(&review).unwrap();
         let src = home.join("Documents").join("note to self.md");
