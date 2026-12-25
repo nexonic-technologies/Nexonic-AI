@@ -26,7 +26,7 @@ See the [Master Plan](docs/MASTER_PLAN.md) for goals and roadmap.
 | **Offline Human Voice** | Supertonic 3 CPU ONNX (`~404 MB` on-demand pack) + Speech Prep | Cross-platform offline human voice (`M4` default for Nexo) in English & Pakistani Urdu (Devanagari phonetics) at `~566 MB` RSS; optional ElevenLabs & OpenAI TTS |
 | **Memory & Confidentiality** | Encrypted SQLite (`XChaCha20-Poly1305`) + `WAL` | Strict domain separation (`Private(Nexo)`, `Collective`), `never_share_with` user confidentiality isolation, corrections & consolidation |
 | **Awareness & Computer Control** | Native macOS helpers (`nexonic-see`, `nexonic-listen`) + cross-platform Rust fallback | On-demand window OCR & selected text (macOS), Spotlight or bounded home-folder search, pure-Rust `.pdf`/`.docx`/`.odt`/UTF-8/HTML/RTF reading across all OSes, SSRF-guarded websites, single photo camera capture, Custom Rules & Auto-review preflight, and Agent mode that works in your apps step by step while you watch, with its own pointer to explain things |
-| **Goals & Connections** | `goals.rs`, `reminders.rs`, `inbox.rs`, `calendars.rs`, `web.rs`, MCP | Long goals that run for days and ask before they act, reminders and planned tasks by asking, your inbox and calendars (read-only), Nexo's own browser with its own sign-ins, one-click apps such as Notion, Linear and Atlassian |
+| **Goals & Connections** | `goals.rs`, `triggers.rs`, `ideas.rs`, `reminders.rs`, `inbox.rs`, `calendars.rs`, `web.rs`, MCP | Long goals that run for days and ask before they act, work that starts by itself when an email, file or page change comes in, ideas for what it could do, reminders by asking, your inbox and calendars (read-only), Nexo's own browser with its own sign-ins, one-click apps such as Notion, Linear and Atlassian |
 | **Phone & Nexo Home** | `remote.rs`, `home.rs`, `crates/relay` | Tasks and approvals from your phone, encrypted end to end, on your network or anywhere through your own relay; or simply through your own Telegram bot; a spare computer or server as [Nexo Home](docs/NEXO_HOME.md) |
 | **Evolution & Licensing** | On-device reflection, skills, LoRA curation, `Ed25519` | Pending fact/routine/style/skill approvals, confidential-filtered ChatML/JSONL export, AGPL-3.0 Community base with offline signed `NX1` licences |
 
@@ -73,7 +73,7 @@ docs/            Design system, coverage matrix, milestones, status, evaluation 
 ## Documentation Index
 
 - [Implementation Status](docs/IMPLEMENTATION_STATUS.md) — component-by-component engineering tracker
-- [Milestones](docs/MILESTONES.md) — delivery log (`M01`–`M118`)
+- [Milestones](docs/MILESTONES.md) — delivery log (`M01`–`M119`)
 - [Research & Architecture](docs/RESEARCH_AND_ARCHITECTURE.md) — system decisions and security boundaries
 - [Master Plan](docs/MASTER_PLAN.md) — vision, goals and roadmap for Nexo
 - [Design System](docs/DESIGN_SYSTEM.md) & [Design Coverage Matrix](docs/DESIGN_COVERAGE_MATRIX.md) — tokens, motion rules, and all 19 screens

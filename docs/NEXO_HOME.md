@@ -39,7 +39,7 @@ On the computer: *Settings › Phone › Pair a phone* (a server prints the code
 2. Paste the token in *Settings › Phone › Telegram*, or when `--home-setup` asks for it.
 3. Open your bot and press Start, or send it the code that is shown (10 minutes, once).
 
-The bot answers only you. Write what you need; steps that change or send something come with two buttons. `/goals`, `/goal <what>` and `/reminders` work too. Your computer asks Telegram for messages, so nothing has to be opened in your network. Telegram itself can read what you write there: use the Android app for private things.
+The bot answers only you. Write what you need; steps that change or send something come with two buttons. `/goals`, `/goal <what>`, `/reminders` and `/ideas` work too, and you can write “when a file lands in Documents, tell me what it is”. Your computer asks Telegram for messages, so nothing has to be opened in your network. Telegram itself can read what you write there: use the Android app for private things.
 
 ## 3. The relay
 
