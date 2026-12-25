@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+### Faster hands (`M112`)
+- In Agent mode Nexo does several steps at once and looks at the app again only where something changed. Windows no longer starts a script for every click.
+- Move the mouse and Nexo waits; press Esc twice and it stops; say or type what it should do differently while it works.
+- New steps: double-click, right-click, scroll, and clicking a point in the picture when a button has no name.
+- Nexo has its own pointer. It shows where it clicks, and can circle, box or point at things and write a short note, to explain instead of doing.
+- Choose your own shortcut for the small assistant window.
+
+### Long goals (`M113`)
+- Give Nexo something that takes days ("find a flat under 2 crore"). It works in short rounds in the background, keeps a plan and notes, and tells you when there is news.
+- On its own it only looks things up. Sending, buying or changing something waits in the list for your yes, on the computer or the phone.
+
+### Your inbox, calendars and Nexo's own browser (`M114`)
+- Nexo can read your inbox if you allow it (Gmail, iCloud, Yahoo, Zoho, Hostinger and other IMAP mailboxes). It only looks; nothing is marked, moved or deleted.
+- Calendars from Google, Outlook, iCloud and others on every system, through their private link, with repeating, moved and cancelled events.
+- Nexo has a browser of its own with its own sign-ins. It opens pages, clicks, types and scrolls; show it to watch, sign in or take over. It replaces the read-only browser sandbox.
+- One click to connect Notion, Linear, Atlassian, Asana, Sentry, Stripe, Cloudflare, Supabase and Hugging Face. The connector cards that could not connect to anything are gone.
+
+### Always on (`M115`)
+- Nexo Home: a computer that stays awake and ready, or a server without a screen (`nexonic-ai-desktop --home`). See [NEXO_HOME.md](NEXO_HOME.md).
+- Your phone reaches the computer from anywhere through your own small relay, still encrypted end to end, and can approve the steps that wait and follow your goals.
+- Permissions can stay as they are after a restart, if you want that.
+
+### Also
+- A new app icon: Nexo in its ring of light.
+- On Linux Nexo reads small text on screen much better.
+- Tasks from the phone no longer fail right after the start, and a task whose step failed ends with the reason instead of waiting.
+
 ### Reliability round (`M111`)
 - "Hey Nexo", briefings, meeting heads-ups and tasks from your phone reach the floating orb every time, and only one window answers.
 - Replies are read aloud in order, without repeating or skipping a sentence.

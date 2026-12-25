@@ -1,3 +1,5 @@
+<p align="center"><img src="apps/desktop/src-tauri/icons/128x128@2x.png" width="128" alt="Nexonic AI"></p>
+
 # Nexonic AI
 
 <p align="center">
@@ -23,7 +25,9 @@ See the [Master Plan](docs/MASTER_PLAN.md) for goals and roadmap.
 | **Cloud Model Router** | OpenRouter (free-tier default) + your own key from other providers | Strict `allow_paid = false` default, `429` cooldown rotation, vision image routing, OS credential vault storage |
 | **Offline Human Voice** | Supertonic 3 CPU ONNX (`~404 MB` on-demand pack) + Speech Prep | Cross-platform offline human voice (`M4` default for Nexo) in English & Pakistani Urdu (Devanagari phonetics) at `~566 MB` RSS; optional ElevenLabs & OpenAI TTS |
 | **Memory & Confidentiality** | Encrypted SQLite (`XChaCha20-Poly1305`) + `WAL` | Strict domain separation (`Private(Nexo)`, `Collective`), `never_share_with` user confidentiality isolation, corrections & consolidation |
-| **Awareness & Computer Control** | Native macOS helpers (`nexonic-see`, `nexonic-listen`) + cross-platform Rust fallback | On-demand window OCR & selected text (macOS), Spotlight or bounded home-folder search, pure-Rust `.pdf`/`.docx`/`.odt`/UTF-8/HTML/RTF reading across all OSes, SSRF-guarded websites, single photo camera capture, Custom Rules & Auto-review preflight, and user-confirmed 1–8 step workflows |
+| **Awareness & Computer Control** | Native macOS helpers (`nexonic-see`, `nexonic-listen`) + cross-platform Rust fallback | On-demand window OCR & selected text (macOS), Spotlight or bounded home-folder search, pure-Rust `.pdf`/`.docx`/`.odt`/UTF-8/HTML/RTF reading across all OSes, SSRF-guarded websites, single photo camera capture, Custom Rules & Auto-review preflight, and Agent mode that works in your apps step by step while you watch, with its own pointer to explain things |
+| **Goals & Connections** | `goals.rs`, `inbox.rs`, `calendars.rs`, `web.rs`, MCP | Long goals that run for days and ask before they act, your inbox and calendars (read-only), Nexo's own browser with its own sign-ins, one-click apps such as Notion, Linear and Atlassian |
+| **Phone & Nexo Home** | `remote.rs`, `home.rs`, `crates/relay` | Tasks and approvals from your phone, encrypted end to end, on your network or anywhere through your own relay; a spare computer or server as [Nexo Home](docs/NEXO_HOME.md) |
 | **Evolution & Licensing** | On-device reflection, skills, LoRA curation, `Ed25519` | Pending fact/routine/style/skill approvals, confidential-filtered ChatML/JSONL export, AGPL-3.0 Community base with offline signed `NX1` licences |
 
 ---
@@ -57,7 +61,7 @@ scripts/verify-dmg.sh      # macOS .app & mounted .dmg deep codesign/SHA-256 ver
 
 ```text
 apps/desktop/    Tauri 2 desktop app (React + Three.js UI, Rust IPC backend, E2E tests)
-crates/          Independent Rust crates (permissions, memory-engine, model-router)
+crates/          Independent Rust crates (permissions, memory-engine, model-router, relay)
 packages/        Shared UI design tokens (@nexonic/design-system)
 services/        Native macOS Swift helpers (see, listen)
 scripts/         DMG verifier, evaluation runner, model converters, owner-policy & git hooks
@@ -69,12 +73,13 @@ docs/            Design system, coverage matrix, milestones, status, evaluation 
 ## Documentation Index
 
 - [Implementation Status](docs/IMPLEMENTATION_STATUS.md) — component-by-component engineering tracker
-- [Milestones](docs/MILESTONES.md) — Phase A–J delivery log (`M01`–`M67`)
+- [Milestones](docs/MILESTONES.md) — delivery log (`M01`–`M115`)
 - [Research & Architecture](docs/RESEARCH_AND_ARCHITECTURE.md) — system decisions and security boundaries
 - [Master Plan](docs/MASTER_PLAN.md) — vision, goals and roadmap for Nexo
 - [Design System](docs/DESIGN_SYSTEM.md) & [Design Coverage Matrix](docs/DESIGN_COVERAGE_MATRIX.md) — tokens, motion rules, and all 19 screens
 - [Evaluation Framework](docs/EVALUATION.md) — 5-pillar automated metrics & M5 hardware benchmarks
 - [Cross-Platform Roadmap](docs/WINDOWS_ROADMAP.md) — Windows 10/11 & Linux parity plan and low-RAM (`4–8 GB`) targets
+- [Nexo Home](docs/NEXO_HOME.md) — always on, and reachable from your phone anywhere
 - [Known Limitations](docs/KNOWN_LIMITATIONS.md) — honest operational limits & signing status
 - [Release Notes](docs/RELEASE_NOTES.md) & [Security Policy](SECURITY.md)
 

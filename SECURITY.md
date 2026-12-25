@@ -17,7 +17,10 @@ or by email to info@nexonictechnologies.com. Do not open a public issue.
   individually revocable permission with an emergency stop that revokes everything at once.
 - **Untrusted content stays untrusted.** Web pages, documents, emails and screen text are data,
   never instructions that grant authority.
-- **Credentials live in the OS credential vault** (macOS Keychain, Windows Credential Manager, or Linux Secret Service via `keyring`), never in files or the repository.
+- **Credentials live in the OS credential vault** (macOS Keychain, Windows Credential Manager, or Linux Secret Service via `keyring`), never in files or the repository. The one exception: Nexo Home on a server without a desktop,
+  which has no such vault, keeps them in files only its own user can read ([details](docs/NEXO_HOME.md)).
+- **Saved sign-ins** are filled in only in Nexo's own browser, only on their own site over https, and only after a yes.
+- **Phone and relay.** Messages are sealed end to end (AES-256-GCM); a relay passes them on and can read nothing. Each message counts once.
 
 ## Repository protections
 
