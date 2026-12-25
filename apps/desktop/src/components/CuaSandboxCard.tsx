@@ -206,7 +206,7 @@ export function CuaSandboxCard() {
         </span>
       </header>
       <p className="muted small" style={{ marginBottom: 8 }}>
-        Runs isolated web/DOM steps inside <code>cua-sandbox</code> with SSRF guards and Pause/Resume auth checkpoints. Passwords stay in your OS keystore and are never shown to the model.
+        Opens public pages without your cookies, reads them and checks their text, step by step. Clicking, typing, scrolling and signing in are planned steps: they are listed but not carried out yet. Passwords stay in your OS keystore and are never shown to the model.
       </p>
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>

@@ -92,7 +92,8 @@ pub async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
             .0
             .lock()
             .map_err(|_| "update state is unavailable")?
-            .take()
+            // Kept until it is installed, so a dropped connection can be tried again.
+            .clone()
             .ok_or("No update is waiting. Check for updates first.")?;
         let events = app.clone();
         let mut downloaded = 0u64;

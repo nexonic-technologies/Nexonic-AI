@@ -37,6 +37,17 @@ pub fn split(target: &str) -> (String, Vec<String>) {
 /// Page script for a browser verb, with its arguments as a JSON literal.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn page_script(verb: &str, args: &[String]) -> Result<String, String> {
+    // Without a name the first link or field of the page would match.
+    if matches!(verb, "click" | "fill") && args.is_empty() {
+        return Err(format!(
+            "Say what to {verb}, e.g. `browser {verb} | {}`.",
+            if verb == "click" {
+                "Next page"
+            } else {
+                "Search | red shoes"
+            }
+        ));
+    }
     let a = serde_json::to_string(args).map_err(|e| e.to_string())?;
     let body = match verb {
         "read" => "return JSON.stringify({url: location.href, title: document.title, text: (document.body ? document.body.innerText : '').slice(0, 20000)});",

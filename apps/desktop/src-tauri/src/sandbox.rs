@@ -321,9 +321,9 @@ fn run_session_steps(
                                 index: idx,
                                 kind: step.kind,
                                 target: target_domain,
-                                status: "done".into(),
+                                status: "warning".into(),
                                 detail: format!(
-                                    "Zero-exposure autofill handoff completed for '{label}' ({src}). Secret stayed in OS vault."
+                                    "The saved sign-in '{label}' ({src}) fits this site and stays in your OS vault. This sandbox reads pages only, so it did not sign in."
                                 ),
                                 elapsed_ms: started.elapsed().as_millis() as u64,
                             });
@@ -429,18 +429,21 @@ fn run_session_steps(
                 session.next_index += 1;
             }
             "click_selector" | "type_field" | "scroll" => {
-                let note = if step.kind == "type_field" {
-                    "Entered non-secret field text inside sandbox session.".to_string()
-                } else if step.kind == "scroll" {
-                    format!("Scrolled sandbox viewport ({})", step.target)
-                } else {
-                    format!("Clicked selector '{}' inside sandbox.", step.target)
+                // The sandbox reads pages; it has no live page to act on. Say so instead of
+                // reporting work that did not happen.
+                let what = match step.kind.as_str() {
+                    "type_field" => "Typing into a field",
+                    "scroll" => "Scrolling",
+                    _ => "Clicking",
                 };
+                let note = format!(
+                    "{what} was not carried out: this sandbox reads pages only. Use Watch mode for steps in your own browser."
+                );
                 session.results.push(SandboxStepResult {
                     index: idx,
                     kind: step.kind,
                     target: step.target,
-                    status: "done".into(),
+                    status: "warning".into(),
                     detail: note,
                     elapsed_ms: started.elapsed().as_millis() as u64,
                 });
@@ -500,18 +503,30 @@ pub fn sandbox_state(state: State<'_, AppState>) -> Result<SandboxState, String>
 }
 
 #[tauri::command]
-pub fn sandbox_start(
+pub async fn sandbox_start(
     app: AppHandle,
-    state: State<'_, AppState>,
     goal: String,
     url: String,
     steps: Vec<SandboxStepInput>,
 ) -> Result<SandboxState, String> {
+    // Pages can take seconds to answer: never on the window's own thread.
+    tauri::async_runtime::spawn_blocking(move || start_blocking(&app, &goal, &url, steps))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn start_blocking(
+    app: &AppHandle,
+    goal: &str,
+    url: &str,
+    steps: Vec<SandboxStepInput>,
+) -> Result<SandboxState, String> {
+    let state = app.state::<AppState>();
     let goal_clean = goal.trim().to_string();
     if goal_clean.is_empty() {
         return Err("Provide a goal for the sandboxed CUA workflow.".into());
     }
-    let clean_url = web_url(&url)?;
+    let clean_url = web_url(url)?;
     validate_sandbox_steps(&steps)?;
 
     let app_dir = app
@@ -566,7 +581,7 @@ pub fn sandbox_start(
         load_sandbox_state_in_mem(&mem)
     };
 
-    emit_changed(&app, &next);
+    emit_changed(app, &next);
     Ok(next)
 }
 
@@ -598,12 +613,22 @@ pub fn sandbox_pause(
 }
 
 #[tauri::command]
-pub fn sandbox_resume(
+pub async fn sandbox_resume(
     app: AppHandle,
-    state: State<'_, AppState>,
     session_id: String,
     handoff_id: Option<String>,
 ) -> Result<SandboxState, String> {
+    tauri::async_runtime::spawn_blocking(move || resume_blocking(&app, &session_id, handoff_id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn resume_blocking(
+    app: &AppHandle,
+    session_id: &str,
+    handoff_id: Option<String>,
+) -> Result<SandboxState, String> {
+    let state = app.state::<AppState>();
     let (mut session, rules, vault) = {
         let mem = state
             .memory
@@ -640,10 +665,10 @@ pub fn sandbox_resume(
                 st.sessions[pos] = session;
             }
         }
-        save_sessions_in_mem(&mut mem, &st.sessions, Some(&session_id))?;
+        save_sessions_in_mem(&mut mem, &st.sessions, Some(session_id))?;
         st
     };
-    emit_changed(&app, &next);
+    emit_changed(app, &next);
     Ok(next)
 }
 
@@ -901,6 +926,9 @@ mod tests {
         run_session_steps(&mut session, &perms_lock, &rules, None, &[]);
         assert_eq!(session.status, "paused_for_auth");
         assert_eq!(session.next_index, 1);
+        // Steps it cannot do are never reported as done.
+        assert_eq!(session.results[0].status, "warning");
+        assert!(session.results[0].detail.contains("not carried out"));
         assert_eq!(session.auth_domain.as_deref(), Some("example.com"));
 
         // Emergency stop immediately halts sandbox execution

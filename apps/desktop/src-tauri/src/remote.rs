@@ -48,6 +48,8 @@ const MAX_HEADER_LINE: usize = 8 * 1024;
 const MAX_HEADERS: usize = 64;
 const MAX_CONNS: usize = 32;
 const MAX_SEEN_NONCES: usize = 4096;
+/// How long a task's report can still be asked for.
+const TASK_KEEP_SECS: u64 = 24 * 60 * 60;
 const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 // ---------- crypto ----------
@@ -411,11 +413,16 @@ fn handle(app: &AppHandle, mut stream: TcpStream) {
                     &json!({"error": "The message could not be opened."}),
                 );
             };
+            // The phone asks every few seconds while a task runs: once a minute is
+            // enough for "last seen", without saving the memory file each time.
             let mut list = devices(&state);
-            if let Some(d) = list.iter_mut().find(|d| d.id == dev) {
+            if let Some(d) = list
+                .iter_mut()
+                .find(|d| d.id == dev && now().saturating_sub(d.last_seen) >= 60)
+            {
                 d.last_seen = now();
+                let _ = store_devices(&state, &list);
             }
-            let _ = store_devices(&state, &list);
             let out = if path == "/task" {
                 let nonce = req.get("n").and_then(Value::as_str).unwrap_or("");
                 let ts = msg.get("ts").and_then(Value::as_u64).unwrap_or(0);
@@ -450,11 +457,12 @@ fn handle(app: &AppHandle, mut stream: TcpStream) {
                     at: now(),
                     ..Default::default()
                 };
-                TASKS
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .get_or_insert_with(HashMap::new)
-                    .insert(id.clone(), task);
+                {
+                    let mut g = TASKS.lock().unwrap_or_else(|e| e.into_inner());
+                    let all = g.get_or_insert_with(HashMap::new);
+                    all.retain(|_, t| now().saturating_sub(t.at) < TASK_KEEP_SECS);
+                    all.insert(id.clone(), task);
+                }
                 crate::mascot::emit_to_orb(app, "remote-task", json!({"id": id, "text": text}));
                 json!({"id": id})
             } else {

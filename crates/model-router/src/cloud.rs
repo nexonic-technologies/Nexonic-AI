@@ -132,6 +132,26 @@ pub fn error_message(body: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+/// Removes `temperature` when that is what the provider refused. True when it is worth
+/// asking again.
+fn drop_temperature(status: u16, answer: &str, body: &mut Value) -> bool {
+    matches!(status, 400 | 422)
+        && answer.to_ascii_lowercase().contains("temperature")
+        && body
+            .as_object_mut()
+            .is_some_and(|b| b.remove("temperature").is_some())
+}
+
+fn refusal(p: &Provider, status: reqwest::StatusCode, text: &str) -> RouterError {
+    let why = error_message(text).unwrap_or_else(|| text.chars().take(240).collect());
+    let message = format!("{} answered {status}: {why}", p.name);
+    if status.as_u16() == 429 {
+        RouterError::RateLimited(message)
+    } else {
+        RouterError::Provider(message)
+    }
+}
+
 /// Streams a reply from a cloud provider. Returns the full text.
 pub fn chat(
     p: &Provider,
@@ -151,35 +171,41 @@ pub fn chat(
         .build()
         .map_err(|e| RouterError::Provider(format!("Could not start the network client: {e}")))?;
 
-    let body = request_body(p, model, messages, opts);
-    let req = match p.wire {
-        Wire::OpenAiCompatible => client
-            .post(format!("{}/chat/completions", p.base_url))
-            .bearer_auth(key.trim())
-            .header("HTTP-Referer", "https://nexonictechnologies.com")
-            .header("X-Title", "Nexonic AI"),
-        Wire::Anthropic => client
-            .post(format!("{}/v1/messages", p.base_url))
-            .header("x-api-key", key.trim())
-            .header("anthropic-version", "2023-06-01"),
+    let mut body = request_body(p, model, messages, opts);
+    let send = |body: &Value| {
+        let req = match p.wire {
+            Wire::OpenAiCompatible => client
+                .post(format!("{}/chat/completions", p.base_url))
+                .bearer_auth(key.trim())
+                .header("HTTP-Referer", "https://nexonictechnologies.com")
+                .header("X-Title", "Nexonic AI"),
+            Wire::Anthropic => client
+                .post(format!("{}/v1/messages", p.base_url))
+                .header("x-api-key", key.trim())
+                .header("anthropic-version", "2023-06-01"),
+        };
+        req.header("Accept", "text/event-stream")
+            .json(body)
+            .send()
+            .map_err(|e| RouterError::Provider(format!("{} could not be reached: {e}", p.name)))
     };
-    let resp = req
-        .header("Accept", "text/event-stream")
-        .json(&body)
-        .send()
-        .map_err(|e| RouterError::Provider(format!("{} could not be reached: {e}", p.name)))?;
-
-    let status = resp.status();
-    if !status.is_success() {
-        let text = resp.text().unwrap_or_default();
-        let why = error_message(&text).unwrap_or_else(|| text.chars().take(240).collect());
-        let message = format!("{} answered {status}: {why}", p.name);
-        return Err(if status.as_u16() == 429 {
-            RouterError::RateLimited(message)
-        } else {
-            RouterError::Provider(message)
-        });
-    }
+    let first = send(&body)?;
+    let resp = if first.status().is_success() {
+        first
+    } else {
+        let status = first.status();
+        let text = first.text().unwrap_or_default();
+        // Newer reasoning models only take their own temperature: ask again without it.
+        if !drop_temperature(status.as_u16(), &text, &mut body) {
+            return Err(refusal(p, status, &text));
+        }
+        let second = send(&body)?;
+        if !second.status().is_success() {
+            let status = second.status();
+            return Err(refusal(p, status, &second.text().unwrap_or_default()));
+        }
+        second
+    };
 
     let mut full = String::new();
     let mut in_think = false;
@@ -257,6 +283,20 @@ mod tests {
         assert_eq!(b["messages"][0]["role"], "system");
         assert_eq!(b["max_tokens"], 700);
         assert_eq!(b["stream"], true);
+    }
+
+    #[test]
+    fn temperature_is_dropped_only_when_the_provider_refuses_it() {
+        let p = provider("openai").unwrap();
+        let mut b = request_body(p, "gpt-6-luna", &msgs(), GenOptions::default());
+        let no = r#"{"error":{"message":"Unsupported value: 'temperature' does not support 0.7 with this model."}}"#;
+        assert!(!drop_temperature(401, no, &mut b));
+        assert!(!drop_temperature(400, "model not found", &mut b));
+        assert!(b.get("temperature").is_some());
+        assert!(drop_temperature(400, no, &mut b));
+        assert!(b.get("temperature").is_none());
+        // Refused again: no endless retries.
+        assert!(!drop_temperature(400, no, &mut b));
     }
 
     #[test]

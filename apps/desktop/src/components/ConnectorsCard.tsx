@@ -99,7 +99,7 @@ export function ConnectorsCard() {
           ...cur,
           connectors: cur.connectors.map((x) => x.id === c.id ? {
             ...x,
-            statusNote: x.maskedToken ? "Verified: HTTPS endpoint + OS keystore entry valid" : "Add a token to complete keystore check",
+            statusNote: x.maskedToken ? "Checked: https address and saved token. The service itself is not contacted yet" : "Add a token to complete keystore check",
           } : x),
         }));
       }
@@ -141,7 +141,7 @@ export function ConnectorsCard() {
         </span>
       </header>
       <p className="muted small" style={{ marginBottom: 8 }}>
-        Every connector is <b>off by default</b> so Nexonic AI runs offline with zero external accounts. Opt in per service with HTTPS-only endpoints, read-only defaults, channel/repo allowlists, and OS keystore tokens.
+        Every connector is <b>off by default</b> so Nexonic AI runs offline with zero external accounts. Opt in per service with HTTPS-only endpoints, read-only defaults, channel/repo allowlists, and OS keystore tokens. These cards keep your settings ready; to work with a service today, add it under <b>Connections (MCP)</b>.
       </p>
       <ul className="list">
         {st.connectors.map((c) => (
