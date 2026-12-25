@@ -1,3 +1,4 @@
+import { drawNow, elsewhere } from "../lib/pace";
 import { useEffect, useRef } from "react";
 
 /**
@@ -199,7 +200,7 @@ export function DataLinks({
     let last = performance.now();
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible" || !drawNow(now, elsewhere())) return;
       const dt = Math.min((now - last) / 1000, 0.05);
       last = now;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);

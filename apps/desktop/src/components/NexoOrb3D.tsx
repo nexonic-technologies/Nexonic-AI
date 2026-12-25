@@ -7,6 +7,7 @@
  *  (image-based lighting) and a soft contact shadow ground it.
  *  Drop-in replacement for the old robot renderer: same props and hit zones. */
 
+import { drawNow } from "../lib/pace";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -477,6 +478,7 @@ export function NexoOrb3D({
 
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
+      if (!drawNow(now, reduced)) return;
       const dt = Math.min(0.05, (now - prev) / 1000);
       prev = now;
       const cur = live.current;

@@ -39,6 +39,8 @@ import { useConversation, type Turn, type TurnAction, type TurnTool } from "./li
 import { leadsOn } from "./lib/agent";
 import { useAgentChain } from "./lib/useAgentChain";
 import { usePersisted, useReducedMotion } from "./lib/store";
+import { useSavedChat } from "./lib/useSavedChat";
+import { CopyButton, Reply } from "./components/Reply";
 import { DEFAULT_VOICE_PREFS, useSpeaker, withDefaults, type VoicePrefs } from "./lib/voice";
 import { isConversationEnd, useVoiceConversation } from "./lib/voiceConversation";
 import { useListening, type ListenPhase } from "./lib/listen";
@@ -46,6 +48,7 @@ import { setLevel } from "./lib/levels";
 import { useInteractions } from "./lib/interact";
 import { NeuralField } from "./components/NeuralField";
 import { StageAura } from "./components/StageAura";
+const ChatHistory = lazy(() => import("./components/ChatHistory").then((m) => ({ default: m.ChatHistory })));
 const StageBackdrop = lazy(() => import("./components/StageBackdrop").then((m) => ({ default: m.StageBackdrop })));
 import { activeTelemetryNode, resolveNodeTelemetry, type CognitiveNodeId } from "./lib/telemetry";
 import { SCREENS, type Screen } from "./screens/meta";
@@ -185,7 +188,9 @@ export function App() {
   }, [openPanel, renderedPanel, reduced]);
   const goLive = useCallback((on: boolean) => {
     const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
-    if (!reduced && typeof doc.startViewTransition === "function") {
+    // On Linux the whole app ends in WebKit when this runs without the graphics driver.
+    const linux = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+    if (!reduced && !linux && typeof doc.startViewTransition === "function") {
       doc.startViewTransition(() => { flushSync(() => setLive(on)); });
     } else {
       setLive(on);
@@ -273,7 +278,10 @@ export function App() {
     // Said once per session: without a voice Nexo simply answers in text.
     if (missingSaid.current.has(reason)) return;
     missingSaid.current.add(reason);
-    setNotice({ text: `${ai()} is answering in text. ${reason}`, action: { label: "Open Voice", run: () => setVoiceOpen(true) } });
+    const said: Notice = { text: `${ai()} is answering in text. ${reason}`, action: { label: "Open Voice", run: () => setVoiceOpen(true) } };
+    setNotice(said);
+    // Nothing to decide here: it does not stay in front of the conversation.
+    window.setTimeout(() => setNotice((now) => (now === said ? null : now)), 12_000);
   }, (message) => setNotice({ text: `The voice could not speak, so the reply stays as text: ${message}`, action: { label: "Open Voice", run: () => setVoiceOpen(true) } }),
   (engine) => !voiceStatus || voiceStatus[engine].available);
 
@@ -285,6 +293,7 @@ export function App() {
   const convo = useConversation(refreshMemory, speaker.feed);
   // M87: multi-step agent loop (fresh step budget per user request).
   const agent = useAgentChain(convo.send);
+  const chat = useSavedChat(convo, (why) => setNotice({ text: why }));
   // M91: the operation ends when Nexo replies without another tool or action.
   const lastTurn = convo.turns[convo.turns.length - 1];
   useEffect(() => {
@@ -806,7 +815,10 @@ export function App() {
           busy={convo.busy || !!speaker.talking}
           ready={!!brain?.ready}
           onStop={() => { agent.halt(); convo.stop(); speaker.stop(); }}
-          onClear={convo.clear}
+          onClear={() => { agent.halt(); speaker.stop(); chat.fresh(); }}
+          onGoOn={() => { setSentAt(performance.now()); void agent.ask("Go on exactly where you stopped."); }}
+          chat={chat}
+          saving={memConsent !== false}
           onIntel={() => setIntelOpen(true)}
         />
       );
@@ -1594,7 +1606,10 @@ function CollabPanel({
   ready,
   onStop,
   onClear,
+  onGoOn,
   onIntel,
+  chat,
+  saving,
 }: {
   onAction: (id: number, a: TurnAction) => void;
   onTool: (id: number, index: number, t: TurnTool) => void;
@@ -1604,13 +1619,20 @@ function CollabPanel({
   busy: boolean;
   ready: boolean;
   onStop: () => void;
+  /** A new conversation. */
   onClear: () => void;
+  onGoOn: () => void;
   onIntel: () => void;
+  chat: ReturnType<typeof useSavedChat>;
+  saving: boolean;
 }) {
+  const [history, setHistory] = useState(false);
   const { watch, operating } = agent;
   const end = useRef<HTMLLIElement>(null);
   const last = turns[turns.length - 1];
-  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [turns.length, last?.text]);
+  // Also when only a step to approve was added to the reply.
+  const settled = `${last?.streaming}|${last?.cut}|${last?.error}|${last?.action?.state}|${last?.tools?.map((t) => t.state).join()}`;
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [turns.length, last?.text, settled]);
   const watchToggle = (
     <label className="watch-wrap" title="Watch mode: let Nexo click, type and open apps step by step while you watch. Sending, buying, deleting and passwords still ask.">
       <span className="watch-label">Watch</span>
@@ -1632,13 +1654,17 @@ function CollabPanel({
       {busy
         ? <button className="panel-stop" onClick={onStop} title="Stop the reply" aria-label="Stop the reply"><Icon name="stop" size={12} /></button>
         : turns.length > 0
-          ? <button className="ghost chat-clear" onClick={onClear}>Clear</button>
+          ? <button className="ghost chat-clear" onClick={() => { setHistory(false); onClear(); }} title="Start a new conversation"><Icon name="plus" size={12} />New</button>
           : <><span className={`dot ${ready ? "" : "off"}`} />{ready ? "Ready" : "No model"}</>}
+      {inDesktop() && !busy && <button className="ghost chat-clear" aria-expanded={history} onClick={() => setHistory((h) => !h)}><Icon name="layers" size={12} />History</button>}
     </>
   );
   return (
     <Panel icon="chat" title="Conversation" meta={meta}>
-      {turns.length === 0 ? (
+      {history && !busy ? (
+        <Suspense fallback={null}><ChatHistory current={chat.id.current} saving={saving} onClose={() => setHistory(false)} onGone={chat.gone}
+          onOpen={(id, saved) => { agent.halt(); if (chat.open(id, saved)) setHistory(false); }} /></Suspense>
+      ) : turns.length === 0 ? (
         <div className="empty-state">
           <div className="core-solo-badge"><span className="c-core">{ai().slice(0, 1).toUpperCase() || "N"}</span></div>
           {ready ? (
@@ -1680,14 +1706,17 @@ function CollabPanel({
                   ))}
                 </ol>
               )}
-              {t.text ? <p>{t.text}{t.streaming && <span className="caret" aria-hidden="true" />}</p> : t.streaming ? <p className="muted">{t.reasoning ? "Drafting answer…" : "Thinking…"}</p> : null}
+              {t.text ? (t.who === "You" ? <p dir="auto">{t.text}</p> : <Reply text={t.text} streaming={t.streaming} />) : t.streaming ? <p className="muted">{t.reasoning ? "Drafting answer…" : "Thinking…"}</p> : null}
               {t.tools && t.tools.length > 0 && t.who !== "You" && (
                 <ToolBatch tools={t.tools} busyReply={busy} operating={operating && t.id === last?.id} onSettle={(i, next) => onTool(t.id, i, next)} onContinue={agent.continueWith} />
               )}
               {t.action && t.who !== "You" && <ActionChip who={t.who} action={t.action} onSettle={(a) => onAction(t.id, a)} onRunAction={onRunAction} onHeld={agent.hold} watch={operating && t.id === last?.id} paused={agent.paused} />}
               {t.error && <p className="chat-error">{t.error}</p>}
               {t.note && !t.streaming && <small className="chat-note" title={t.note}>The chosen brain was unavailable; this one answered instead.</small>}
-              {t.brain && !t.streaming && <small>{t.brain}{t.remembered ? ` · remembered ${t.remembered} ${t.remembered === 1 ? "thing" : "things"}` : ""}</small>}
+              {t.cut && !t.streaming && (
+                <small className="chat-note">This answer reached its length limit.{t.id === last?.id && !busy && <>{" "}<button type="button" className="link" onClick={onGoOn}>Go on</button></>}</small>
+              )}
+              {t.brain && !t.streaming && <small>{t.brain}{t.remembered ? ` · remembered ${t.remembered} ${t.remembered === 1 ? "thing" : "things"}` : ""}{t.text && <> · <CopyButton text={t.text} /></>}</small>}
             </li>
           ))}
           <OperatingBanner agent={agent} as="li" className="chat-turn watch-banner" onStop={() => { agent.halt(); onStop(); }} />

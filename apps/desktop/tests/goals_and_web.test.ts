@@ -55,3 +55,25 @@ test("one-click apps sign in over https at a fixed address", () => {
     assert.equal(server.transport, "http");
   }
 });
+
+test("replies are split as in the background worker (agent.rs)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const cases = JSON.parse(readFileSync(new URL("./tool-lines.json", import.meta.url), "utf8")) as { about: string; reply: string; text: string; tools: [string, string][] }[];
+  for (const c of cases) {
+    const r = splitReply(c.reply, true);
+    assert.equal(r.text, c.text, c.about);
+    assert.deepEqual((r.tools ?? []).map((t) => [t.kind, t.target]), c.tools, c.about);
+  }
+  // While it is still being written, the email is neither shown nor read aloud.
+  assert.equal(splitReply("Sure.\nTOOL: send email a@b.co | Hi | Dear Ali,\nplease", false).text, "Sure.");
+});
+
+test("Nexo sees later which steps it took", async () => {
+  const { historyFor } = await import("../src/lib/conversation.ts");
+  const r = splitReply("TOOL: calendar\nACTION: open app Mail", true);
+  const turns = [
+    { id: 1, who: "You", text: "hi" },
+    { id: 2, who: "Nexo", text: r.text, steps: r.steps },
+  ] as Turn[];
+  assert.deepEqual(historyFor("Nexo", turns)[1], { role: "assistant", content: "TOOL: calendar\nACTION: open app Mail" });
+});

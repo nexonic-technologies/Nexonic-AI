@@ -1,3 +1,4 @@
+import { drawNow, elsewhere } from "../lib/pace";
 import { useEffect, useRef } from "react";
 import type { MotionLevel } from "@nexonic/design-system";
 
@@ -170,6 +171,7 @@ export function NeuralField({ motion, reduced, pulse }: { motion: MotionLevel; r
     };
 
     const loop = (t: number) => {
+      if (!drawNow(t, elsewhere())) { raf = requestAnimationFrame(loop); return; }
       const dt = Math.max(0, Math.min(48, t - last));
       last = t;
       draw(dt);

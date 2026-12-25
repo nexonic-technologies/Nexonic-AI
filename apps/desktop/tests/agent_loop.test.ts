@@ -140,7 +140,7 @@ test("M95 audit fixes: conversation busy lock stays synced, Watch finishes in ma
 
   assert.match(convo, /busy:\s*sending\s*\|\|\s*speaking !== null\s*\|\|\s*waiting !== null/);
   assert.match(mascot, /if \(!leadsOn\(lastMascotTurn\)\) agent\.finish\(\)/);
-  assert.match(mascot, /window\.innerHeight - 580/);
+  assert.match(mascot, /window\.innerHeight - 625/);
   assert.ok(!app.includes('className="c-core">S<'), "no legacy S initial in empty state");
   assert.match(app, /className="watch-wrap"/);
   assert.match(skin, /color:\s*var\(--on-core,\s*#fff\)/);

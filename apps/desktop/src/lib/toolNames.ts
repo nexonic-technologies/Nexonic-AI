@@ -28,4 +28,7 @@ export const TOOL_LABEL: Record<ToolKind, string> = {
   email: "Read email",
   page: "In Nexo's browser",
   goal: "Start a goal",
+  remind: "Set a reminder",
+  schedule: "Plan a task",
+  reminders: "Reminders",
 };
