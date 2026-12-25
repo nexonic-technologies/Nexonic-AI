@@ -1,4 +1,5 @@
 import type { StepKind, Turn, TurnTool } from "./conversation";
+import { localStamp } from "./when";
 
 /** One thing Nexo did (or is doing) for a task, for the live activity strip and the report. */
 export interface LiveStep {
@@ -124,7 +125,7 @@ export function reportHeadline(r: TaskReport): string {
 
 /** A dated memory of the task, so you can ask later what Nexo did. */
 export function reportMemoryNote(r: TaskReport): string {
-  const when = new Date(r.at).toISOString().slice(0, 16).replace("T", " ");
+  const when = localStamp(new Date(r.at));
   const did = r.steps
     .slice(0, 12)
     .map((s) => `${s.state === "done" ? "✓" : s.state === "failed" ? "✗" : s.state === "ask" ? "…" : "–"} ${s.label}`)

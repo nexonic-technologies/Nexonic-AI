@@ -69,6 +69,8 @@ export function useListening(opts: {
   const timer = useRef(0);
   const heard = useRef("");
   const active = useRef(false);
+  /** Each start gets a number: words that arrive late from an earlier one are ignored. */
+  const session = useRef(0);
   const bridgeStop = useRef<{ stop: () => void; cancel: () => void } | null>(null);
 
   const refresh = useCallback(async () => {
@@ -91,8 +93,10 @@ export function useListening(opts: {
 
   const cancel = useCallback(() => {
     clearTimer();
+    session.current += 1;
     active.current = false;
     heard.current = "";
+    o.current.onLevel(0);
     setPhase("idle");
     if (bridgeStop.current) {
       bridgeStop.current.cancel();
@@ -109,7 +113,8 @@ export function useListening(opts: {
       setError(`Talking to ${ai()} works in the desktop app.`);
       return;
     }
-    const s = status ?? (await refresh());
+    // A "not available" answer may be old: the user can have allowed it since.
+    const s = status?.available ? status : await refresh();
     if (!s?.available) {
       setError(s?.reason ?? "Listening is not available.");
       return;
@@ -119,10 +124,13 @@ export function useListening(opts: {
       setError("No language can be recognised on this device. Enable on-device dictation or speech packs in system settings to download one.");
       return;
     }
+    if (active.current) return;
     active.current = true;
     heard.current = "";
     setPhase("starting");
+    const mine = ++session.current;
     const onEvent = (e: ListenEvent) => {
+      if (mine !== session.current) return;
       switch (e.type) {
         case "ready":
           setPhase("listening");
@@ -205,7 +213,7 @@ export function useListening(opts: {
         };
         rec.onerror = (ev) => onEvent({ type: "error", message: `Speech error: ${ev.error ?? "unknown"}`, code: ev.error ?? null });
         rec.onend = () => {
-          bridgeStop.current = null;
+          if (mine === session.current) bridgeStop.current = null;
           onEvent({ type: "end" });
         };
         bridgeStop.current = { stop: () => rec.stop(), cancel: () => rec.abort() };
@@ -214,6 +222,7 @@ export function useListening(opts: {
       }
       await ipc.listenStart(locale, onEvent);
     } catch (err) {
+      if (mine !== session.current) return;
       active.current = false;
       bridgeStop.current = null;
       setPhase("idle");

@@ -1695,7 +1695,7 @@ function CollabPanel({
               )}
               {t.text ? <p>{t.text}{t.streaming && <span className="caret" aria-hidden="true" />}</p> : t.streaming ? <p className="muted">{t.reasoning ? "Drafting answer…" : "Thinking…"}</p> : null}
               {t.tools && t.tools.length > 0 && t.who !== "You" && (
-                <ToolBatch tools={t.tools} busyReply={busy} onSettle={(i, next) => onTool(t.id, i, next)} onContinue={onUseTool} />
+                <ToolBatch tools={t.tools} busyReply={busy} operating={operating && t.id === last?.id} onSettle={(i, next) => onTool(t.id, i, next)} onContinue={onUseTool} />
               )}
               {t.action && t.who !== "You" && <ActionChip who={t.who} action={t.action} onSettle={(a) => onAction(t.id, a)} onRunAction={onRunAction} watch={watch} />}
               {t.error && <p className="chat-error">{t.error}</p>}

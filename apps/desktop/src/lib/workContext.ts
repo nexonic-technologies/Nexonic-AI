@@ -1,4 +1,5 @@
 import { ipc } from "./ipc";
+import { localStamp } from "./when";
 
 /** What Nexo read from the app you were working in (browser, document, editor, any app). */
 export interface WorkContext {
@@ -51,7 +52,7 @@ export function asTurnContext(w: WorkContext): { label: string; text: string; im
  * this device; only written while "Remember our conversations" is on (the default).
  */
 export function workMemoryNote(w: WorkContext, question: string, at = new Date()): string {
-  const when = at.toISOString().slice(0, 16).replace("T", " ");
+  const when = localStamp(at);
   const excerpt = w.text.replace(/\s+/g, " ").trim().slice(0, 600);
   return `[${when}] Working in ${w.app}${w.title ? ` — ${w.title}` : ""}. Asked: "${question.trim().slice(0, 200)}". On screen: ${excerpt}`;
 }

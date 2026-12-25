@@ -289,6 +289,9 @@ pub async fn listen_start(
     let input = child.stdin.take().ok_or("no helper input")?;
     let id = child.id() as u64;
     *listen.session.lock().map_err(|e| e.to_string())? = Some(Session { id, child, input });
+    // Again, now that this session is known: the previous one may have ended (and
+    // switched "Hey Nexo" back on) while this one was starting.
+    crate::wake::pause(&app);
 
     let session = Arc::clone(&listen.session);
     let app_end = app.clone();
@@ -304,14 +307,19 @@ pub async fn listen_start(
         if !ended {
             let _ = on_event.send(ListenEvent::End);
         }
+        let mut replaced = false;
         if let Ok(mut guard) = session.lock() {
             if guard.as_ref().is_some_and(|s| s.id == id) {
                 if let Some(mut s) = guard.take() {
                     let _ = s.child.wait();
                 }
             }
+            replaced = guard.is_some();
         }
-        crate::wake::resume(&app_end);
+        // Someone is already listening again: "Hey Nexo" stays off until that ends.
+        if !replaced {
+            crate::wake::resume(&app_end);
+        }
     });
     Ok(())
 }
