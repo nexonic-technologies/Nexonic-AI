@@ -1503,6 +1503,13 @@ const TARGET_LABEL: Record<RuleTargetKind, string> = {
   send_email: "Send email",
   system_setting: "Change setting",
   action: "Desktop actions",
+  search_files: "Search my files",
+  research: "Research",
+  browser: "In your browser",
+  document: "In your document",
+  sheet: "In your spreadsheet",
+  mcp: "Connected apps",
+  undo: "Undo last change",
   background: "Background scans",
 };
 

@@ -79,7 +79,8 @@ pub fn normalize_target_kind(raw: &str) -> Result<&'static str, String> {
         "all" | "*" | "" => Ok("all"),
         "read_file" | "list_folder" | "find_file" | "fetch_web" | "web_search" | "web_find"
         | "browse_web" | "calendar" | "see_screen" | "screen_ui" | "camera_detect"
-        | "send_email" | "system_setting" | "file_op" | "clipboard" | "action" | "background" => {
+        | "send_email" | "system_setting" | "file_op" | "clipboard" | "action" | "background"
+        | "search_files" | "research" | "browser" | "document" | "sheet" | "mcp" | "undo" => {
             Ok(match raw.trim().to_ascii_lowercase().as_str() {
                 "read_file" => "read_file",
                 "list_folder" => "list_folder",
@@ -97,6 +98,13 @@ pub fn normalize_target_kind(raw: &str) -> Result<&'static str, String> {
                 "file_op" => "file_op",
                 "clipboard" => "clipboard",
                 "action" => "action",
+                "search_files" => "search_files",
+                "research" => "research",
+                "browser" => "browser",
+                "document" => "document",
+                "sheet" => "sheet",
+                "mcp" => "mcp",
+                "undo" => "undo",
                 _ => "background",
             })
         }
@@ -135,17 +143,53 @@ fn classify_action(kind: &str, target: &str) -> ActionCategory {
     const CREDENTIAL_CUES: &[&str] = &[
         "password",
         "keychain",
-        "token",
-        "secret",
         ".ssh",
+        "id_rsa",
         "credential",
         "api_key",
+        "api key",
+        "apikey",
+        "private key",
     ];
-    const DELETE_CUES: &[&str] = &["rm ", "rm -", "delete", "erase", "wipe", "unlink", "purge"];
-    const FINANCE_CUES: &[&str] = &[
-        "checkout", "purchase", "payment", "wire", "transfer", "billing",
+    // Whole words: "secretary" is not a secret and "alarm clock" does not run `rm`.
+    const CREDENTIAL_WORDS: &[&str] = &["token", "tokens", "secret", "secrets"];
+    const DELETE_WORDS: &[&str] = &[
+        "rm", "rmdir", "delete", "deletes", "deleting", "erase", "erases", "erasing", "wipe",
+        "wipes", "wiping", "unlink", "purge", "purges", "purging",
     ];
-    const EXTERNAL_CUES: &[&str] = &["send email", "slack", "teams", "webhook", "post external"];
+    const FINANCE_WORDS: &[&str] = &[
+        "checkout",
+        "purchase",
+        "purchases",
+        "payment",
+        "payments",
+        "wire",
+        "transfer",
+        "transfers",
+        "billing",
+    ];
+    const EXTERNAL_WORDS: &[&str] = &["slack", "teams", "webhook", "webhooks"];
+    const EXTERNAL_CUES: &[&str] = &["send email", "post external"];
+    let all_words: Vec<&str> = combined
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let says = |list: &[&str]| all_words.iter().any(|w| list.contains(w));
+    let names_credentials =
+        CREDENTIAL_CUES.iter().any(|c| combined.contains(c)) || says(CREDENTIAL_WORDS);
+
+    // Looking something up never deletes, pays or sends, whatever the words are
+    // ("how do I delete a page"). Opening something that names credentials still asks.
+    match lower_k.as_str() {
+        "web_search" | "research" | "search_files" | "calendar" | "see_screen" | "screen_ui"
+        | "camera_detect" | "background" | "proactive" => return ActionCategory::ReadOnly,
+        "read_file" | "list_folder" | "find_file" | "fetch_web" | "web_find" | "browse_web"
+            if !names_credentials =>
+        {
+            return ActionCategory::ReadOnly;
+        }
+        _ => {}
+    }
 
     let setting_key = target
         .split(['|', '='])
@@ -165,16 +209,19 @@ fn classify_action(kind: &str, target: &str) -> ActionCategory {
     if lower_k == "system_setting" && matches!(setting_key.as_str(), "access" | "permissions") {
         return ActionCategory::HighImpact(HighImpactAction::SecuritySettingChange);
     }
-    if CREDENTIAL_CUES.iter().any(|c| combined.contains(c)) {
+    if names_credentials {
         return ActionCategory::HighImpact(HighImpactAction::SecuritySettingChange);
     }
-    if DELETE_CUES.iter().any(|c| combined.contains(c)) {
+    if says(DELETE_WORDS) {
         return ActionCategory::HighImpact(HighImpactAction::PermanentDeletion);
     }
-    if FINANCE_CUES.iter().any(|c| combined.contains(c)) {
+    if says(FINANCE_WORDS) {
         return ActionCategory::HighImpact(HighImpactAction::FinancialTransaction);
     }
-    if lower_k == "send_email" || EXTERNAL_CUES.iter().any(|c| combined.contains(c)) {
+    if lower_k == "send_email"
+        || says(EXTERNAL_WORDS)
+        || EXTERNAL_CUES.iter().any(|c| combined.contains(c))
+    {
         return ActionCategory::HighImpact(HighImpactAction::SensitiveExternalMessage);
     }
 
@@ -252,12 +299,7 @@ fn classify_action(kind: &str, target: &str) -> ActionCategory {
     if lower_k == "mcp" {
         return classify_mcp(&lower_t);
     }
-    match lower_k.as_str() {
-        "read_file" | "list_folder" | "find_file" | "search_files" | "fetch_web" | "web_search"
-        | "web_find" | "research" | "browse_web" | "calendar" | "see_screen" | "screen_ui"
-        | "camera_detect" | "background" | "proactive" => ActionCategory::ReadOnly,
-        _ => ActionCategory::Mutating,
-    }
+    ActionCategory::Mutating
 }
 
 /// `server.tool | {args}`: read-like tools are read-only; ones that send, pay or delete are
@@ -339,13 +381,48 @@ fn required_capability(kind: &str, mode: ExecutionMode) -> Option<nexonic_permis
     }
 }
 
+/// Steps on the computer itself, which the "Desktop actions" rules cover.
+fn is_desktop_action(kind: &str) -> bool {
+    matches!(
+        kind,
+        "action"
+            | "app"
+            | "url"
+            | "file"
+            | "folder"
+            | "reveal"
+            | "settings"
+            | "type"
+            | "press"
+            | "keys"
+            | "click"
+            | "clickat"
+            | "scroll"
+            | "workflow"
+    )
+}
+
+/// The user's "never" rules hold for desktop steps too, however they were started.
+pub(crate) fn refuse_if_never(state: &AppState, kind: &str, target: &str) -> Result<(), String> {
+    let rules = {
+        let mem = state.memory.lock().map_err(|e| e.to_string())?;
+        load_rules(&mem)
+    };
+    match rules.rules.iter().find(|r| {
+        to_authority_tier(&r.tier) == AuthorityTier::NeverAllow && rule_matches(r, kind, target)
+    }) {
+        Some(r) => Err(format!("Blocked by Custom Rule \"{}\".", r.title)),
+        None => Ok(()),
+    }
+}
+
 fn rule_matches(rule: &CustomRule, kind: &str, target: &str) -> bool {
     if !rule.enabled {
         return false;
     }
     let rk = rule.target_kind.to_ascii_lowercase();
     let kind_l = kind.trim().to_ascii_lowercase();
-    if rk != "all" && rk != kind_l {
+    if rk != "all" && rk != kind_l && !(rk == "action" && is_desktop_action(&kind_l)) {
         return false;
     }
     let pat = rule.pattern.trim().to_ascii_lowercase();
@@ -911,6 +988,59 @@ mod tests {
         let section = rules_prompt_section(&mem).unwrap();
         assert!(section.contains("Preauth web research"));
         assert!(section.contains("Check official docs first."));
+    }
+
+    #[test]
+    fn everyday_words_are_not_mistaken_for_risky_ones() {
+        let hi = |k: &str, t: &str| matches!(classify_action(k, t), ActionCategory::HighImpact(_));
+        // Looking things up is never risky.
+        assert!(!hi("web_search", "how to delete a wordpress page"));
+        assert!(!hi("web_search", "best platform games"));
+        assert!(!hi("research", "wire transfer fees in pakistan"));
+        assert!(!hi("search_files", "payment to the electrician"));
+        assert!(!hi("fetch_web", "https://example.com/checkout-guide"));
+        // Whole words only.
+        assert!(!hi("app", "Alarm Clock"));
+        assert!(!hi("system_setting", "open_settings | wireless"));
+        assert!(!hi("read_file", "~/Documents/secretary.txt"));
+        // The real ones still ask.
+        assert!(hi("read_file", "~/.ssh/config"));
+        assert!(hi("read_file", "~/Documents/my_token.txt"));
+        assert!(hi("type", "rm -rf build"));
+        assert!(hi("action", "delete old backups"));
+        assert!(hi("mcp", "bank.lookup | {\"token\": \"x\"}"));
+    }
+
+    #[test]
+    fn a_never_rule_for_desktop_actions_covers_every_step() {
+        let state = AppState::in_memory_for_tests().unwrap();
+        assert!(refuse_if_never(&state, "click", "Send").is_ok());
+        {
+            let mut mem = state.memory.lock().unwrap();
+            add_rule_in_mem(&mut mem, "Hands off", "action", "", "never", 1).unwrap();
+        }
+        for (k, t) in [
+            ("click", "Send"),
+            ("type", "hello"),
+            ("keys", "cmd+s"),
+            ("app", "Mail"),
+            ("url", "https://example.com"),
+        ] {
+            assert!(refuse_if_never(&state, k, t).is_err(), "{k}");
+        }
+        // Tools have their own rules.
+        assert!(refuse_if_never(&state, "read_file", "~/a.txt").is_ok());
+        for k in [
+            "search_files",
+            "research",
+            "browser",
+            "document",
+            "sheet",
+            "mcp",
+            "undo",
+        ] {
+            assert_eq!(normalize_target_kind(k).unwrap(), k);
+        }
     }
 
     #[test]
