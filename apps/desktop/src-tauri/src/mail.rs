@@ -168,7 +168,10 @@ pub fn send_now(
     transport(a)?
         .send(&msg)
         .map_err(|e| format!("The mail server did not accept the email: {e}"))?;
-    let mut mem = state.memory.lock().map_err(|e| e.to_string())?;
+    // The email is out: a problem with the list below must not look like a failed send.
+    let Ok(mut mem) = state.memory.lock() else {
+        return Ok(());
+    };
     let mut log: Vec<SentMail> = load_kv(&mem, SENT_KEY);
     log.push(SentMail {
         to: to.to_string(),
@@ -177,7 +180,24 @@ pub fn send_now(
     });
     let start = log.len().saturating_sub(MAX_SENT_LOG);
     log.drain(..start);
-    store_kv(&mut mem, SENT_KEY, &log)
+    let _ = store_kv(&mut mem, SENT_KEY, &log);
+    Ok(())
+}
+
+/// Google shows app passwords as four groups of four letters: the spaces are not part
+/// of them. Any other password is kept exactly, spaces inside it included.
+fn clean_password(p: &str) -> String {
+    let p = p.trim();
+    let groups: Vec<&str> = p.split_whitespace().collect();
+    let app_password = groups.len() == 4
+        && groups
+            .iter()
+            .all(|g| g.len() == 4 && g.chars().all(|c| c.is_ascii_alphabetic()));
+    if app_password {
+        groups.concat()
+    } else {
+        p.to_string()
+    }
 }
 
 #[tauri::command]
@@ -198,7 +218,7 @@ pub fn mail_account_set(
 ) -> Result<MailAccountView, String> {
     let account = validate(account)?;
     if let Some(p) = password {
-        let clean: String = p.chars().filter(|c| !c.is_whitespace()).collect();
+        let clean = clean_password(&p);
         if !clean.is_empty() {
             save_provider_key(PASSWORD_SLOT, &clean)?;
         }
@@ -260,6 +280,13 @@ mod tests {
             from_name: "Owner <x>\r\nBcc: y@z.com".into(),
             send_direct: true,
         }
+    }
+
+    #[test]
+    fn only_app_password_spaces_are_removed() {
+        assert_eq!(clean_password(" abcd efgh ijkl mnop "), "abcdefghijklmnop");
+        assert_eq!(clean_password("my dog has fleas9"), "my dog has fleas9");
+        assert_eq!(clean_password("  "), "");
     }
 
     #[test]

@@ -230,33 +230,20 @@ pub fn connectors_prompt(state: &AppState) -> String {
         Err(_) => return String::new(),
     };
     let st = load_connectors_state_in_mem(&mem);
-    let active: Vec<String> = st
+    let saved: Vec<String> = st
         .connectors
         .into_iter()
         .filter(|c| c.enabled && c.connected)
-        .map(|c| {
-            let scope = if c.read_only_default {
-                "read-only default"
-            } else {
-                "write-gated by Custom Rules"
-            };
-            if c.allowlist.is_empty() {
-                format!("- {} ({scope})", c.label)
-            } else {
-                format!(
-                    "- {} ({scope}; allowlist: {})",
-                    c.label,
-                    c.allowlist.join(", ")
-                )
-            }
-        })
+        .map(|c| c.label)
         .collect();
-    if active.is_empty() {
+    if saved.is_empty() {
         return String::new();
     }
+    // These cards keep settings and a token; nothing talks to the service yet. Said
+    // plainly, so the assistant never pretends to have read someone's inbox.
     format!(
-        "## Opt-In Connectors Enabled\n{}\nExternal sends remain confirmation-gated under Custom Rules.",
-        active.join("\n")
+        "The user saved settings for {}, but these connectors do not reach the service yet: never claim to have read or sent anything through them. Suggest Settings › Connections (MCP) for a working link.",
+        saved.join(", ")
     )
 }
 
@@ -329,7 +316,7 @@ pub fn connectors_configure(
             c.masked_token = m;
             c.connected = true;
             c.enabled = true;
-            c.status_note = "Connected (token stored in OS keystore)".into();
+            c.status_note = "Settings and token saved (token in the OS keystore)".into();
         } else {
             c.connected = !c.masked_token.is_empty();
             c.status_note = if c.connected {
@@ -385,7 +372,7 @@ pub fn connectors_toggle(
         c.enabled = enabled;
         c.status_note = if enabled {
             if c.connected {
-                "Opted-in and active".into()
+                "On · settings saved".into()
             } else {
                 "Enabled; awaiting OS vault token".into()
             }
@@ -432,7 +419,7 @@ pub fn connectors_test(
             .unwrap_or(false);
         c.status_note = if url_ok && has_secret {
             c.connected = true;
-            "Verified: HTTPS endpoint valid + token present in OS keystore".into()
+            "Checked: https address and saved token. The service itself is not contacted yet".into()
         } else if !url_ok {
             c.connected = false;
             "Check failed: valid HTTPS endpoint required".into()

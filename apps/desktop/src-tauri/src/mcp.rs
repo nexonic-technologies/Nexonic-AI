@@ -131,6 +131,42 @@ struct Stdio_ {
     rx: Receiver<Value>,
 }
 
+/// The program goes away with its connection, also when the first hello failed.
+impl Drop for Stdio_ {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Why a request failed, which decides whether it may be sent again: a tool that
+/// sends, creates or pays must never run twice.
+#[derive(Debug)]
+struct Fail {
+    msg: String,
+    /// The server never acted on it (not connected, sign-in or session refused).
+    undelivered: bool,
+}
+
+impl Fail {
+    fn undelivered(msg: impl Into<String>) -> Self {
+        Self {
+            msg: msg.into(),
+            undelivered: true,
+        }
+    }
+}
+
+/// Anything else may have reached the server.
+impl From<String> for Fail {
+    fn from(msg: String) -> Self {
+        Self {
+            msg,
+            undelivered: false,
+        }
+    }
+}
+
 enum Session {
     Stdio(Stdio_),
     Http { session_id: Option<String> },
@@ -150,17 +186,12 @@ impl McpState {
         *n
     }
 
+    /// Forgets the connection; a call that is still running keeps it until it ends.
     fn drop_session(&self, id: &str) {
-        if let Ok(mut map) = self.sessions.lock() {
-            if let Some(s) = map.remove(id) {
-                if let Ok(mut s) = s.lock() {
-                    if let Session::Stdio(p) = &mut *s {
-                        let _ = p.child.kill();
-                        let _ = p.child.wait();
-                    }
-                }
-            }
-        }
+        self.sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(id);
     }
 }
 
@@ -234,19 +265,26 @@ fn rpc_error(v: &Value) -> Option<String> {
     })
 }
 
-fn stdio_request(p: &mut Stdio_, id: u64, method: &str, params: Value) -> Result<Value, String> {
+fn stdio_request(p: &mut Stdio_, id: u64, method: &str, params: Value) -> Result<Value, Fail> {
+    if let Ok(Some(code)) = p.child.try_wait() {
+        return Err(Fail::undelivered(format!("The server stopped ({code}).")));
+    }
     let msg = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-    writeln!(p.input, "{msg}").map_err(|e| format!("The server stopped: {e}"))?;
-    p.input.flush().map_err(|e| e.to_string())?;
+    writeln!(p.input, "{msg}")
+        .and_then(|_| p.input.flush())
+        .map_err(|e| Fail::undelivered(format!("The server stopped: {e}")))?;
     let deadline = std::time::Instant::now() + CALL_TIMEOUT;
     loop {
         let left = deadline.saturating_duration_since(std::time::Instant::now());
-        let v =
-            p.rx.recv_timeout(left)
-                .map_err(|_| "The server did not answer in time.".to_string())?;
+        let v = p.rx.recv_timeout(left).map_err(|e| match e {
+            mpsc::RecvTimeoutError::Timeout => "The server did not answer in time.".to_string(),
+            mpsc::RecvTimeoutError::Disconnected => {
+                "The server stopped before it answered.".to_string()
+            }
+        })?;
         if v.get("id").and_then(Value::as_u64) == Some(id) {
             if let Some(e) = rpc_error(&v) {
-                return Err(e);
+                return Err(e.into());
             }
             return Ok(v.get("result").cloned().unwrap_or(Value::Null));
         }
@@ -288,7 +326,7 @@ fn http_post(
     session_id: &mut Option<String>,
     body: Value,
     expect_id: Option<u64>,
-) -> Result<Value, String> {
+) -> Result<Value, Fail> {
     let raw_url = server.url.trim();
     valid_url(raw_url)?;
     let parsed =
@@ -300,7 +338,9 @@ fn http_post(
     if !local {
         let host = parsed.host_str().unwrap_or("");
         if !crate::context::is_public_host(host) {
-            return Err("Private or internal network addresses cannot be used.".into());
+            return Err("Private or internal network addresses cannot be used."
+                .to_string()
+                .into());
         }
         crate::context::resolve_public_host(&parsed)?;
     }
@@ -329,9 +369,11 @@ fn http_post(
             req = req.header(header, s);
         }
     }
-    let resp = req
-        .send()
-        .map_err(|e| format!("Could not reach the server: {e}"))?;
+    let had_session = session_id.is_some();
+    let resp = req.send().map_err(|e| Fail {
+        undelivered: e.is_connect(),
+        msg: format!("Could not reach the server: {e}"),
+    })?;
     if let Some(sid) = resp
         .headers()
         .get("mcp-session-id")
@@ -341,7 +383,7 @@ fn http_post(
     }
     let status = resp.status();
     if status.as_u16() == 401 || status.as_u16() == 403 {
-        return Err("The server refused the token. Check the secret, or this server may need a sign-in Nexonic AI does not support yet.".into());
+        return Err(Fail::undelivered("The server refused the token. Check the secret, or this server may need a sign-in Nexonic AI does not support yet."));
     }
     let ct = resp
         .headers()
@@ -351,10 +393,14 @@ fn http_post(
         .to_string();
     let text = resp.text().map_err(|e| e.to_string())?;
     if !status.is_success() {
-        return Err(format!("The server answered {status}."));
+        return Err(Fail {
+            // 400/404 to a known session means it expired there: nothing was run.
+            undelivered: had_session && matches!(status.as_u16(), 400 | 404),
+            msg: format!("The server answered {status}."),
+        });
     }
     match expect_id {
-        Some(id) => parse_http_reply(&ct, &text, id),
+        Some(id) => Ok(parse_http_reply(&ct, &text, id)?),
         None => Ok(Value::Null),
     }
 }
@@ -366,7 +412,7 @@ fn request(
     secret: Option<&str>,
     method: &str,
     params: Value,
-) -> Result<Value, String> {
+) -> Result<Value, Fail> {
     let id = mcp.id();
     match sess {
         Session::Stdio(p) => stdio_request(p, id, method, params),
@@ -420,7 +466,8 @@ fn session(
             "capabilities": {},
             "clientInfo": {"name": "Nexonic AI", "version": env!("CARGO_PKG_VERSION")}
         }),
-    )?;
+    )
+    .map_err(|f| f.msg)?;
     match &mut sess {
         Session::Stdio(p) => stdio_notify(p, "notifications/initialized"),
         Session::Http { session_id } => {
@@ -459,7 +506,8 @@ fn list_tools(app: &AppHandle, server: &McpServer) -> Result<Vec<McpTool>, Strin
             secret.as_deref(),
             "tools/list",
             params,
-        )?;
+        )
+        .map_err(|f| f.msg)?;
         if let Some(arr) = r.get("tools").and_then(Value::as_array) {
             tools.extend(
                 arr.iter()
@@ -552,8 +600,8 @@ pub fn call(app: &AppHandle, target: &str) -> Result<(String, String), String> {
     if !server.tools.is_empty() && !server.tools.iter().any(|t| t.name == tool) {
         return Err(format!("{} has no tool called \"{tool}\".", server.name));
     }
-    let attempt = |app: &AppHandle| -> Result<Value, String> {
-        let (sess, secret) = session(app, &server)?;
+    let attempt = |app: &AppHandle| -> Result<Value, Fail> {
+        let (sess, secret) = session(app, &server).map_err(Fail::undelivered)?;
         let mcp = app.state::<McpState>();
         let mut s = sess.lock().map_err(|e| e.to_string())?;
         request(
@@ -567,14 +615,16 @@ pub fn call(app: &AppHandle, target: &str) -> Result<(String, String), String> {
     };
     let r = match attempt(app) {
         Ok(r) => r,
-        Err(_) => {
+        Err(f) if f.undelivered => {
             // A dead process, an expired session or an expired sign-in: reconnect once.
             app.state::<McpState>().drop_session(&server.id);
             if server.auth == "oauth" {
                 crate::mcp_oauth::access_token(&server.id, true)?;
             }
-            attempt(app)?
+            attempt(app).map_err(|f| f.msg)?
         }
+        // The server may have done it already (it was only slow, or said no): never again.
+        Err(f) => return Err(f.msg),
     };
     let (text, is_error) = result_text(&r);
     if is_error {
@@ -783,8 +833,7 @@ pub fn mcp_remove(
 pub async fn mcp_refresh(app: AppHandle, id: String) -> Result<Vec<McpServer>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let mut list = load(&state);
-        let Some(server) = list.iter().find(|s| s.id == id).cloned() else {
+        let Some(server) = load(&state).into_iter().find(|s| s.id == id) else {
             return Err("That connection was removed.".to_string());
         };
         app.state::<McpState>().drop_session(&id);
@@ -796,6 +845,8 @@ pub async fn mcp_refresh(app: AppHandle, id: String) -> Result<Vec<McpServer>, S
         } else {
             list_tools(&app, &server)
         };
+        // Read again: the list may have changed while the server was answering.
+        let mut list = load(&state);
         if let Some(s) = list.iter_mut().find(|s| s.id == id) {
             s.checked_at = now();
             match result {
@@ -934,11 +985,18 @@ for line in sys.stdin:
         )
         .unwrap();
         assert_eq!(result_text(&r).0, "echo: hi token=s3cret");
-        assert_eq!(
-            stdio_request(&mut p, 4, "bogus", json!({})).unwrap_err(),
-            "nope"
-        );
+        // The server said no: it was asked, so the same call is never sent again.
+        let no = stdio_request(&mut p, 4, "bogus", json!({})).unwrap_err();
+        assert_eq!(no.msg, "nope");
+        assert!(!no.undelivered);
+        // The program is gone: nothing was asked, starting it again is fine.
         let _ = p.child.kill();
+        let _ = p.child.wait();
+        assert!(
+            stdio_request(&mut p, 5, "tools/call", json!({}))
+                .unwrap_err()
+                .undelivered
+        );
     }
 
     #[test]
