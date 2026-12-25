@@ -1,6 +1,8 @@
 # Release Notes
 
-## Unreleased
+## v0.4.0 — Hands, goals and home (25 December 2026)
+
+Nexo can now work in your apps, follow long goals, read your inbox and calendars, and take tasks from your phone, from anywhere.
 
 ### Faster hands (`M112`)
 - In Agent mode Nexo does several steps at once and looks at the app again only where something changed. Windows no longer starts a script for every click.
@@ -28,6 +30,16 @@
 - A new app icon: Nexo in its ring of light.
 - On Linux Nexo reads small text on screen much better.
 - Tasks from the phone no longer fail right after the start, and a task whose step failed ends with the reason instead of waiting.
+
+### Also new since v0.3.0 (`M83–M110`)
+- **The orb:** Nexo is a living glass orb that stays on screen when the app is in the background and knows which app you are working in.
+- **"Hey Nexo":** a wake word that is recognised on your Mac only (off by default), and spoken conversations with follow-up questions.
+- **Speaks up:** morning briefing, weekly summary and a heads-up before meetings (off by default).
+- **Search my files:** a private index of the folders you choose, with PDF, Word and text files.
+- **Connections:** other apps through MCP, with sign-in in the browser. Email is sent from your own account, always after your OK.
+- **Files, documents, research and undo:** create, move and rename files, work in open documents and sheets, compare sources, and take the last change back.
+- **Your phone:** pair the Android app and send tasks to your computer.
+- **One click:** Full RW, Read-Only or Off for all access.
 
 ### Reliability round (`M111`)
 - "Hey Nexo", briefings, meeting heads-ups and tasks from your phone reach the floating orb every time, and only one window answers.
