@@ -1,6 +1,6 @@
 # Release Notes
 
-## Unreleased — Acts by itself, full answers and Telegram
+## v0.5.0 — Acts by itself, full answers and Telegram (25 December 2026)
 
 Every feature of v0.4.0 was gone through again, in a real window. This version fixes what did not hold up and adds what was missing most.
 
