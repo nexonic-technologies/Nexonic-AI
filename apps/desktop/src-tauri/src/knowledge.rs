@@ -24,6 +24,8 @@ use crate::AppState;
 const KEY: &str = "knowledge.prefs";
 const MAX_FILE_BYTES: u64 = 15 * 1024 * 1024;
 const MAX_FILES: usize = 30_000;
+/// 2: whole documents (before, only the first pages were read).
+const INDEX_VERSION: i64 = 2;
 const CHUNK_CHARS: usize = 1_200;
 const OVERLAP_CHARS: usize = 150;
 /// Re-scan at most this often in the background.
@@ -66,6 +68,8 @@ pub struct Hit {
 }
 
 /// One scan at a time.
+const BUSY: &str = "Already reading your files.";
+const STOPPED: &str = "Stopped reading your files.";
 static SCANNING: Mutex<bool> = Mutex::new(false);
 static ABORT_SCAN: AtomicBool = AtomicBool::new(false);
 
@@ -106,6 +110,16 @@ pub fn open(path: &Path) -> Result<Connection, String> {
          CREATE VIRTUAL TABLE IF NOT EXISTS passages USING fts5(path UNINDEXED, body, tokenize='unicode61 remove_diacritics 2');",
     )
     .map_err(|e| format!("Could not prepare the file index: {e}"))?;
+    // Raised when files are read differently: everything is read again once.
+    let version: i64 = c
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap_or(0);
+    if version < INDEX_VERSION {
+        c.execute_batch(&format!(
+            "DELETE FROM files; DELETE FROM passages; PRAGMA user_version = {INDEX_VERSION};"
+        ))
+        .map_err(|e| format!("Could not prepare the file index: {e}"))?;
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -215,23 +229,22 @@ pub fn walk(roots: &[PathBuf], limit: usize) -> Vec<(PathBuf, u64, u64)> {
 fn resolve_folders(folders: &[String], home: &Path) -> Vec<PathBuf> {
     folders
         .iter()
-        .filter_map(|f| {
-            let f = f.trim();
-            let p = if let Some(rest) = f.strip_prefix("~/") {
-                home.join(rest)
-            } else if f == "~" {
-                home.to_path_buf()
-            } else {
-                PathBuf::from(f)
-            };
-            let real = p.canonicalize().ok()?;
-            (real.starts_with(home) && real.is_dir()).then_some(real)
-        })
+        .filter_map(|f| crate::computer::home_path(f, home, Some(true)).ok())
         .collect()
 }
 
+#[cfg(test)]
+fn sync(conn: &mut Connection, roots: &[PathBuf]) -> Result<(u64, u64, u64), String> {
+    sync_until(conn, roots, &|| false)
+}
+
 /// Brings the index up to date with the folders. Returns (files, passages, changed).
-pub fn sync(conn: &mut Connection, roots: &[PathBuf]) -> Result<(u64, u64, u64), String> {
+/// `stop` ends it early; what was read so far stays in the index.
+fn sync_until(
+    conn: &mut Connection,
+    roots: &[PathBuf],
+    stop: &dyn Fn() -> bool,
+) -> Result<(u64, u64, u64), String> {
     let found = walk(roots, MAX_FILES);
     let known: std::collections::HashMap<String, (i64, i64)> = {
         let mut st = conn
@@ -251,7 +264,7 @@ pub fn sync(conn: &mut Connection, roots: &[PathBuf]) -> Result<(u64, u64, u64),
         .iter()
         .map(|(p, _, _)| p.to_string_lossy().to_string())
         .collect();
-    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let mut tx = conn.transaction().map_err(|e| e.to_string())?;
     for gone in known.keys().filter(|k| !present.contains(*k)) {
         tx.execute("DELETE FROM passages WHERE path = ?1", params![gone])
             .map_err(|e| e.to_string())?;
@@ -260,18 +273,25 @@ pub fn sync(conn: &mut Connection, roots: &[PathBuf]) -> Result<(u64, u64, u64),
     }
     let mut changed = 0u64;
     for (path, mtime, size) in &found {
+        if stop() {
+            return Err(STOPPED.into());
+        }
         let key = path.to_string_lossy().to_string();
         if known.get(&key) == Some(&(*mtime as i64, *size as i64)) {
             continue;
         }
         changed += 1;
+        // Saved in steps, so a long first read is not lost when the app closes.
+        if changed % 100 == 0 {
+            tx.commit().map_err(|e| e.to_string())?;
+            tx = conn.transaction().map_err(|e| e.to_string())?;
+        }
         tx.execute("DELETE FROM passages WHERE path = ?1", params![key])
             .map_err(|e| e.to_string())?;
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
         let text = std::fs::read(path)
             .ok()
-            .and_then(|b| crate::context::extract_document_text(name, &b).ok())
-            .map(|c| c.text)
+            .and_then(|b| crate::context::whole_document_text(name, &b).ok())
             .unwrap_or_default();
         // The file name is searchable too ("the contract", "invoice march").
         let title = path
@@ -279,7 +299,12 @@ pub fn sync(conn: &mut Connection, roots: &[PathBuf]) -> Result<(u64, u64, u64),
             .and_then(|n| n.to_str())
             .unwrap_or("")
             .replace(['_', '-', '.'], " ");
-        for (i, c) in chunks(&text).into_iter().take(400).enumerate() {
+        let mut parts = chunks(&text);
+        if parts.is_empty() {
+            // A scan or an old .doc: at least its name can be found.
+            parts.push(String::new());
+        }
+        for (i, c) in parts.into_iter().take(400).enumerate() {
             let body = if i == 0 { format!("{title}. {c}") } else { c };
             tx.execute(
                 "INSERT INTO passages(path, body) VALUES (?1, ?2)",
@@ -418,20 +443,34 @@ fn dirs_home() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-fn run_scan(app: &AppHandle) -> Result<KnowledgePrefs, String> {
-    {
-        let mut s = SCANNING.lock().map_err(|e| e.to_string())?;
+/// Frees the "reading" mark however the scan ends.
+struct Scanning;
+
+impl Scanning {
+    fn begin() -> Result<Self, String> {
+        let mut s = SCANNING.lock().unwrap_or_else(|e| e.into_inner());
         if *s {
-            return Err("Already reading your files.".into());
+            return Err(BUSY.into());
         }
-        ABORT_SCAN.store(false, Ordering::Release);
         *s = true;
+        ABORT_SCAN.store(false, Ordering::Release);
+        Ok(Self)
     }
+}
+
+impl Drop for Scanning {
+    fn drop(&mut self) {
+        *SCANNING.lock().unwrap_or_else(|e| e.into_inner()) = false;
+    }
+}
+
+fn run_scan(app: &AppHandle) -> Result<KnowledgePrefs, String> {
+    let _reading = Scanning::begin()?;
+    let state = app.state::<AppState>();
+    let stopped = || ABORT_SCAN.load(Ordering::Acquire);
     let result = (|| -> Result<KnowledgePrefs, String> {
-        let state = app.state::<AppState>();
         let mut p = load(&state);
-        if !p.enabled || ABORT_SCAN.load(Ordering::Acquire) {
-            remove_db_files(app);
+        if !p.enabled {
             return Ok(p);
         }
         let home = dirs_home().ok_or("No home folder.")?;
@@ -441,12 +480,15 @@ fn run_scan(app: &AppHandle) -> Result<KnowledgePrefs, String> {
         let _ = app.emit("knowledge-changed", &p);
         let (files, passages, changed) = {
             let mut conn = open(&db_path(app)?)?;
-            sync(&mut conn, &roots)?
+            sync_until(&mut conn, &roots, &stopped)?
         };
-        let latest = load(&state);
-        if !latest.enabled || ABORT_SCAN.load(Ordering::Acquire) {
-            remove_db_files(app);
-            return Ok(latest);
+        // The settings may have changed while the files were read: keep the newest.
+        let mut p = load(&state);
+        if !p.enabled {
+            return Ok(p);
+        }
+        if stopped() {
+            return Err(STOPPED.into());
         }
         p.files = files;
         p.passages = passages;
@@ -464,13 +506,12 @@ fn run_scan(app: &AppHandle) -> Result<KnowledgePrefs, String> {
         let _ = app.emit("knowledge-changed", &p);
         Ok(p)
     })();
-    if let Ok(mut s) = SCANNING.lock() {
-        *s = false;
-    }
-    if let Err(e) = &result {
-        let state = app.state::<AppState>();
-        let mut p = load(&state);
-        if p.enabled && !ABORT_SCAN.load(Ordering::Acquire) {
+    let mut p = load(&state);
+    if !p.enabled {
+        // Turned off meanwhile: nothing of the index stays.
+        remove_db_files(app);
+    } else if let Err(e) = &result {
+        if !stopped() {
             p.status = e.clone();
             let _ = store(&state, &p);
         }
@@ -510,7 +551,7 @@ pub async fn knowledge_set(
         .filter(|f| !f.is_empty())
         .take(12)
         .collect();
-    for f in &clean {
+    for f in clean.iter().filter(|_| enabled) {
         if resolve_folders(std::slice::from_ref(f), &home).is_empty() {
             return Err(format!("“{f}” is not a folder inside your home folder."));
         }
@@ -519,23 +560,30 @@ pub async fn knowledge_set(
     p.enabled = enabled;
     p.folders = clean;
     if !enabled {
-        ABORT_SCAN.store(true, Ordering::Release);
-        // Turning it off removes the index from this computer.
-        remove_db_files(&app);
         p.files = 0;
         p.passages = 0;
         p.last_scan = 0;
         p.status = "Off · index deleted".into();
     } else {
-        ABORT_SCAN.store(false, Ordering::Release);
         p.last_scan = 0;
     }
     store(&state, &p)?;
+    // A scan that is still running used the old settings: end it.
+    ABORT_SCAN.store(true, Ordering::Release);
+    if !enabled {
+        // Turning it off removes the index from this computer.
+        remove_db_files(&app);
+    }
     let _ = app.emit("knowledge-changed", &p);
     if enabled {
         let app2 = app.clone();
         std::thread::spawn(move || {
-            let _ = run_scan(&app2);
+            for _ in 0..240 {
+                match run_scan(&app2) {
+                    Err(e) if e == BUSY => std::thread::sleep(Duration::from_millis(250)),
+                    _ => break,
+                }
+            }
         });
     }
     Ok(p)
@@ -568,6 +616,35 @@ mod tests {
             Some("\"contract\"* OR \"signed\"* OR \"march\"*")
         );
         assert_eq!(fts_query("what is it"), None);
+    }
+
+    #[test]
+    fn the_end_of_a_long_document_is_found_and_scans_by_name() {
+        let dir = std::env::temp_dir().join(format!("nx-know-long-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut text = "Ordinary words about the project. ".repeat(3_000);
+        text.push_str("The zanzibar clause is on the last page.");
+        std::fs::write(dir.join("long.txt"), text).unwrap();
+        std::fs::write(dir.join("Passport_scan.pdf"), b"%PDF-1.4 only a picture").unwrap();
+        let db = dir.join("index.sqlite");
+        let mut conn = open(&db).unwrap();
+        sync(&mut conn, std::slice::from_ref(&dir)).unwrap();
+        let hits = search_conn(&conn, "zanzibar clause", 3).unwrap();
+        assert!(hits[0].passage.contains("zanzibar"));
+        assert!(search_conn(&conn, "passport", 3).unwrap()[0]
+            .path
+            .ends_with("Passport_scan.pdf"));
+        // An index made by an older version is read again.
+        conn.execute_batch("PRAGMA user_version = 1;").unwrap();
+        drop(conn);
+        let mut conn = open(&db).unwrap();
+        assert!(sync(&mut conn, std::slice::from_ref(&dir)).unwrap().2 >= 2);
+        // Stopping keeps the error apart from a finished scan.
+        conn.execute_batch("DELETE FROM files;").unwrap();
+        assert!(sync_until(&mut conn, std::slice::from_ref(&dir), &|| true).is_err());
+        drop(conn);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

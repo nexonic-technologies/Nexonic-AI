@@ -217,21 +217,21 @@ $text = ""
 try {
   Add-Type -AssemblyName System.Runtime.WindowsRuntime
   [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime] | Out-Null
+  [Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics,ContentType=WindowsRuntime] | Out-Null
+  [Windows.Graphics.Imaging.SoftwareBitmap,Windows.Graphics,ContentType=WindowsRuntime] | Out-Null
+  # Windows PowerShell cannot await: turn each operation into a .NET task by its result type.
+  $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+  })[0]
+  function Await($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(20000) | Out-Null; $t.Result }
   $ocr = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
   if ($ocr) {
-    $ras = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
-    $writer = New-Object Windows.Storage.Streams.DataWriter($ras)
-    $writer.WriteBytes($bytes)
-    $null = $writer.StoreAsync().GetResults()
-    $null = $writer.FlushAsync().GetResults()
-    $ras.Seek(0)
-    $decOp = [Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($ras)
-    $dec = [System.WindowsRuntimeSystemExtensions]::AsTask($decOp, [Windows.Graphics.Imaging.BitmapDecoder]).GetAwaiter().GetResult()
-    $sbmpOp = $dec.GetSoftwareBitmapAsync()
-    $sbmp = [System.WindowsRuntimeSystemExtensions]::AsTask($sbmpOp, [Windows.Graphics.Imaging.SoftwareBitmap]).GetAwaiter().GetResult()
-    $resOp = $ocr.RecognizeAsync($sbmp)
-    $res = [System.WindowsRuntimeSystemExtensions]::AsTask($resOp, [Windows.Media.Ocr.OcrResult]).GetAwaiter().GetResult()
-    $text = $res.Text
+    $ms.Position = 0
+    $ras = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($ms)
+    $dec = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($ras)) ([Windows.Graphics.Imaging.BitmapDecoder])
+    $sbmp = Await ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+    $res = Await ($ocr.RecognizeAsync($sbmp)) ([Windows.Media.Ocr.OcrResult])
+    $text = ($res.Lines | ForEach-Object { $_.Text }) -join "`n"
   }
 } catch {}
 $lines = if ([string]::IsNullOrEmpty($text)) { 0 } else { ($text -split "`n").Count }

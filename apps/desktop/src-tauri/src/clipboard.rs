@@ -8,20 +8,31 @@ use std::process::{Command, Stdio};
 /// Most text Nexo reads from or puts on the clipboard.
 pub const MAX_CLIP_CHARS: usize = 20_000;
 
+/// The clipboard tool, told to use UTF-8 (macOS would drop Urdu and accents without it)
+/// and without a console window flashing up on Windows.
+fn tool(cmd: &str, args: &[&str]) -> Command {
+    let mut c = Command::new(cmd);
+    c.args(args);
+    #[cfg(target_os = "macos")]
+    c.env("LC_CTYPE", "UTF-8");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    c
+}
+
 fn run_out(cmd: &str, args: &[&str]) -> Option<String> {
-    let out = Command::new(cmd)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .ok()?;
+    let out = tool(cmd, args).stdin(Stdio::null()).output().ok()?;
     out.status
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 fn run_in(cmd: &str, args: &[&str], text: &str) -> bool {
-    let Ok(mut child) = Command::new(cmd)
-        .args(args)
+    let Ok(mut child) = tool(cmd, args)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -46,7 +57,7 @@ pub fn read() -> Result<String, String> {
             "-NoProfile",
             "-NonInteractive",
             "-Command",
-            "Get-Clipboard -Raw",
+            "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); [Console]::Out.Write([string](Get-Clipboard -Raw))",
         ],
     );
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -67,7 +78,7 @@ pub fn write(text: &str) -> Result<(), String> {
             "-NoProfile",
             "-NonInteractive",
             "-Command",
-            "$t = [Console]::In.ReadToEnd(); Set-Clipboard -Value $t",
+            "$in = [IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.UTF8Encoding]::new($false)); Set-Clipboard -Value $in.ReadToEnd()",
         ],
         &text,
     );

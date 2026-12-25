@@ -298,6 +298,12 @@ fn deliver(app: &AppHandle, kind: &str, context: String) {
 
 static LAST_HEADSUP: Mutex<Option<Instant>> = Mutex::new(None);
 
+/// How often the calendar is looked at: often enough that a meeting cannot start
+/// between two looks when the heads-up is only a minute or two.
+fn headsup_every(minutes: u32) -> Duration {
+    HEADSUP_EVERY.min(Duration::from_secs(u64::from(minutes.clamp(1, 60)) * 30))
+}
+
 /// Called from the background check (every 20 seconds).
 pub fn tick(app: &AppHandle) {
     let state = app.state::<AppState>();
@@ -319,7 +325,7 @@ pub fn tick(app: &AppHandle) {
     if p.heads_up {
         {
             let mut last = LAST_HEADSUP.lock().unwrap_or_else(|e| e.into_inner());
-            if last.is_some_and(|t| t.elapsed() < HEADSUP_EVERY) {
+            if last.is_some_and(|t| t.elapsed() < headsup_every(p.heads_up_minutes)) {
                 return;
             }
             *last = Some(Instant::now());
@@ -416,6 +422,14 @@ pub async fn briefing_now(app: AppHandle, kind: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_short_heads_up_looks_at_the_calendar_often_enough() {
+        for minutes in 1..=60 {
+            assert!(headsup_every(minutes) < Duration::from_secs(u64::from(minutes) * 60));
+        }
+        assert_eq!(headsup_every(30), HEADSUP_EVERY);
+    }
 
     fn at(day: &str, weekday: u32, hhmm: &str) -> Now {
         Now {

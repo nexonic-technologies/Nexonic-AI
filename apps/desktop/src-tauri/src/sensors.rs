@@ -451,7 +451,7 @@ pub fn sensors_clear_events(
 fn enumerate_windows_cameras() -> CameraInventory {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let script = "Get-CimInstance Win32_PnPEntity | Where-Object { $_.PNPClass -in @('Camera','Image') } | Select-Object DeviceID,Name,Status | ConvertTo-Json -Compress";
+    let script = "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); Get-CimInstance Win32_PnPEntity | Where-Object { $_.PNPClass -in @('Camera','Image') } | Select-Object DeviceID,Name,Status | ConvertTo-Json -Compress";
     let mut devices = Vec::new();
     if let Ok(out) = Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", script])

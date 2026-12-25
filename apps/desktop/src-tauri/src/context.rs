@@ -149,110 +149,158 @@ fn clip_text(s: &str, max_chars: usize) -> (String, bool) {
     (out, truncated)
 }
 
+/// One byte of a `\'xx` escape in the usual Windows (cp1252) code page.
+fn cp1252(b: u8) -> char {
+    const HIGH: [char; 32] = [
+        '€', ' ', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', ' ', 'Ž', ' ', ' ', '‘',
+        '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', ' ', 'ž', 'Ÿ',
+    ];
+    match b {
+        0x80..=0x9F => HIGH[usize::from(b - 0x80)],
+        _ => char::from(b),
+    }
+}
+
 /// Minimal pure-Rust RTF text extractor (skips font/style/info destination groups).
+/// Letters outside English arrive as `\uNNNN` followed by a stand-in for old readers
+/// (`\ucN` says how many characters to skip), so Urdu and Arabic documents read right.
 fn strip_rtf(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len() / 3);
+    let mut out: Vec<u16> = Vec::with_capacity(raw.len() / 3);
+    let push = |out: &mut Vec<u16>, c: char| {
+        let mut buf = [0u16; 2];
+        out.extend_from_slice(c.encode_utf16(&mut buf));
+    };
     let mut skip_depth: Option<usize> = None;
-    let mut depth: usize = 0;
+    // `\uc` value of every open group.
+    let mut stand_ins: Vec<usize> = vec![1];
+    let mut pending_skip = 0usize;
     let bytes = raw.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        let b = bytes[i];
-        match b {
+        let depth = stand_ins.len();
+        match bytes[i] {
             b'{' => {
-                depth += 1;
                 i += 1;
-                if skip_depth.is_none() {
-                    let rest = &bytes[i..];
-                    if rest.starts_with(b"\\*")
-                        || rest.starts_with(b"\\fonttbl")
-                        || rest.starts_with(b"\\colortbl")
-                        || rest.starts_with(b"\\stylesheet")
-                        || rest.starts_with(b"\\info")
-                        || rest.starts_with(b"\\pict")
-                        || rest.starts_with(b"\\object")
-                    {
-                        skip_depth = Some(depth);
-                    }
+                pending_skip = 0;
+                stand_ins.push(stand_ins.last().copied().unwrap_or(1));
+                let rest = &bytes[i..];
+                let hidden = [
+                    &b"\\*"[..],
+                    b"\\fonttbl",
+                    b"\\colortbl",
+                    b"\\stylesheet",
+                    b"\\info",
+                    b"\\pict",
+                    b"\\object",
+                ];
+                if skip_depth.is_none() && hidden.iter().any(|h| rest.starts_with(h)) {
+                    skip_depth = Some(depth + 1);
                 }
             }
             b'}' => {
+                i += 1;
+                pending_skip = 0;
                 if skip_depth == Some(depth) {
                     skip_depth = None;
                 }
-                depth = depth.saturating_sub(1);
-                i += 1;
+                if depth > 1 {
+                    stand_ins.pop();
+                }
             }
             b'\\' => {
                 i += 1;
-                if i >= bytes.len() {
-                    break;
-                }
-                let next = bytes[i];
-                if matches!(next, b'\\' | b'{' | b'}') {
-                    if skip_depth.is_none() {
-                        out.push(next as char);
+                let Some(&next) = bytes.get(i) else { break };
+                let shown = skip_depth.is_none();
+                match next {
+                    b'\\' | b'{' | b'}' => {
+                        i += 1;
+                        if pending_skip > 0 {
+                            pending_skip -= 1;
+                        } else if shown {
+                            push(&mut out, char::from(next));
+                        }
                     }
-                    i += 1;
-                } else if next == b'\'' && i + 2 < bytes.len() {
-                    if skip_depth.is_none() {
-                        if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
-                            if let Ok(ch) = u8::from_str_radix(hex_str, 16) {
-                                if ch >= 0x20 {
-                                    out.push(ch as char);
+                    b'\'' => {
+                        let hex = bytes
+                            .get(i + 1..i + 3)
+                            .filter(|h| h.iter().all(u8::is_ascii_hexdigit))
+                            .and_then(|h| std::str::from_utf8(h).ok())
+                            .and_then(|h| u8::from_str_radix(h, 16).ok());
+                        i += if hex.is_some() { 3 } else { 1 };
+                        if pending_skip > 0 {
+                            pending_skip -= 1;
+                        } else if let Some(b) = hex.filter(|b| shown && *b >= 0x20) {
+                            push(&mut out, cp1252(b));
+                        }
+                    }
+                    b'\r' | b'\n' => {
+                        i += 1;
+                        if shown {
+                            push(&mut out, '\n');
+                        }
+                    }
+                    b'~' => {
+                        i += 1;
+                        if shown {
+                            push(&mut out, ' ');
+                        }
+                    }
+                    _ if next.is_ascii_alphabetic() => {
+                        let start = i;
+                        while bytes.get(i).is_some_and(u8::is_ascii_alphabetic) {
+                            i += 1;
+                        }
+                        let word = &bytes[start..i];
+                        let num = i;
+                        if bytes.get(i) == Some(&b'-') {
+                            i += 1;
+                        }
+                        while bytes.get(i).is_some_and(u8::is_ascii_digit) {
+                            i += 1;
+                        }
+                        let value: Option<i32> = raw.get(num..i).and_then(|n| n.parse().ok());
+                        if bytes.get(i) == Some(&b' ') {
+                            i += 1;
+                        }
+                        match (word, value) {
+                            (b"uc", Some(n)) => {
+                                if let Some(top) = stand_ins.last_mut() {
+                                    *top = n.clamp(0, 8) as usize;
                                 }
                             }
+                            (b"u", Some(n)) => {
+                                // Signed 16-bit; characters beyond that come as a pair.
+                                if shown {
+                                    out.push(n as u16);
+                                }
+                                pending_skip = stand_ins.last().copied().unwrap_or(1);
+                            }
+                            (b"par" | b"line", _) if shown => push(&mut out, '\n'),
+                            (b"tab", _) if shown => push(&mut out, '\t'),
+                            _ => {}
                         }
                     }
-                    i += 3;
-                } else if next == b'\r' || next == b'\n' {
-                    if skip_depth.is_none() {
-                        out.push('\n');
-                    }
-                    i += 1;
-                } else {
-                    let start = i;
-                    while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
-                        i += 1;
-                    }
-                    let word = &bytes[start..i];
-                    if i < bytes.len() && (bytes[i] == b'-' || bytes[i].is_ascii_digit()) {
-                        if bytes[i] == b'-' {
-                            i += 1;
-                        }
-                        while i < bytes.len() && bytes[i].is_ascii_digit() {
-                            i += 1;
-                        }
-                    }
-                    if i < bytes.len() && bytes[i] == b' ' {
-                        i += 1;
-                    }
-                    if skip_depth.is_none() {
-                        if word == b"par" || word == b"line" {
-                            out.push('\n');
-                        } else if word == b"tab" {
-                            out.push('\t');
-                        }
-                    }
+                    // Any other control symbol (`\-`, `\_`, …) shows nothing.
+                    _ => i += raw[i..].chars().next().map_or(1, char::len_utf8),
                 }
             }
-            b'\r' | b'\n' => {
-                i += 1;
-            }
+            b'\r' | b'\n' => i += 1,
             _ => {
-                if skip_depth.is_none() {
-                    let slice = &raw[i..];
-                    if let Some(ch) = slice.chars().next() {
-                        out.push(ch);
-                        i += ch.len_utf8();
-                        continue;
-                    }
+                let Some(ch) = raw.get(i..).and_then(|r| r.chars().next()) else {
+                    i += 1;
+                    continue;
+                };
+                i += ch.len_utf8();
+                if pending_skip > 0 {
+                    pending_skip -= 1;
+                } else if skip_depth.is_none() {
+                    push(&mut out, ch);
                 }
-                i += 1;
             }
         }
     }
-    out.lines()
+    String::from_utf16_lossy(&out)
+        .lines()
         .map(str::trim_end)
         .collect::<Vec<_>>()
         .join("\n")
@@ -794,6 +842,17 @@ fn extract_pdf_text(bytes: &[u8]) -> Result<String, String> {
 /// Cross-platform pure-Rust document text extraction (used directly on Windows/Linux/Android,
 /// and as a fallback when the macOS helper is absent in development builds).
 pub fn extract_document_text(name: &str, bytes: &[u8]) -> Result<ContextText, String> {
+    let (text, truncated) = clip_text(&whole_document_text(name, bytes)?, MAX_TEXT);
+    Ok(ContextText {
+        label: format!("File · {name}"),
+        text,
+        truncated,
+        preview: None,
+    })
+}
+
+/// The whole text of a document, e.g. for the file index.
+pub fn whole_document_text(name: &str, bytes: &[u8]) -> Result<String, String> {
     let ext = Path::new(name)
         .extension()
         .and_then(|e| e.to_str())
@@ -837,13 +896,7 @@ pub fn extract_document_text(name: &str, bytes: &[u8]) -> Result<ContextText, St
     if raw_text.is_empty() {
         return Err("That file had no readable text.".into());
     }
-    let (text, truncated) = clip_text(&raw_text, MAX_TEXT);
-    Ok(ContextText {
-        label: format!("File · {name}"),
-        text,
-        truncated,
-        preview: None,
-    })
+    Ok(raw_text)
 }
 
 /// Documents the helper reads, by extension.
@@ -884,7 +937,10 @@ pub fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+            let hex = s
+                .get(i + 1..i + 3)
+                .filter(|h| h.bytes().all(|c| c.is_ascii_hexdigit()));
+            if let Some(v) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
                 out.push(v);
                 i += 3;
                 continue;
@@ -1428,24 +1484,36 @@ fn decode_entities(s: &str) -> String {
     out
 }
 
-/// Removes every `<tag …>…</tag>` block (case-insensitive) for the given tags.
+/// Removes every `<tag …>…</tag>` block (case-insensitive) for the given tags,
+/// in one pass over the page.
 fn drop_blocks(html: &str, tags: &[&str]) -> String {
-    let mut s = html.to_string();
-    for tag in tags {
-        loop {
-            let lower = s.to_ascii_lowercase();
-            let Some(start) = lower.find(&format!("<{tag}")) else {
-                break;
-            };
-            let close = format!("</{tag}>");
-            let end = lower[start..]
-                .find(&close)
-                .map(|e| start + e + close.len())
-                .unwrap_or(s.len());
-            s.replace_range(start..end, " ");
-        }
+    // ASCII lowercasing keeps every byte position.
+    let lower = html.to_ascii_lowercase();
+    // `<nav` must not match `<navigation`.
+    let opens_with = |at: usize, tag: &str| {
+        lower[at + 1..].starts_with(tag)
+            && !lower.as_bytes()[at + 1 + tag.len()..]
+                .first()
+                .is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'-')
+    };
+    let mut out = String::with_capacity(html.len());
+    let mut from = 0;
+    let mut look = 0;
+    while let Some(at) = lower[look..].find('<').map(|p| look + p) {
+        let Some(tag) = tags.iter().find(|t| opens_with(at, t)) else {
+            look = at + 1;
+            continue;
+        };
+        out.push_str(&html[from..at]);
+        out.push(' ');
+        let close = format!("</{tag}>");
+        from = lower[at..]
+            .find(&close)
+            .map_or(html.len(), |e| at + e + close.len());
+        look = from;
     }
-    s
+    out.push_str(&html[from..]);
+    out
 }
 
 /// The readable text of a page: its title and the main content (article or
@@ -1538,6 +1606,19 @@ pub async fn context_website(
 
 /// Synchronously fetches and extracts clean readable text from a public `http(s)` URL with SSRF protection.
 pub(crate) fn fetch_website_text_sync(raw_url: &str) -> Result<ContextText, String> {
+    fetch_whole_website_sync(raw_url).map(clipped)
+}
+
+/// Cuts the text to what fits in one question to the brain.
+fn clipped(mut ctx: ContextText) -> ContextText {
+    let (text, cut) = clip_text(&ctx.text, MAX_TEXT);
+    ctx.truncated |= cut;
+    ctx.text = text;
+    ctx
+}
+
+/// The whole readable text of a page (long pages are not cut).
+pub(crate) fn fetch_whole_website_sync(raw_url: &str) -> Result<ContextText, String> {
     let url = web_url(raw_url)?;
     let parsed = reqwest::Url::parse(&url).map_err(|e| e.to_string())?;
     resolve_public_host(&parsed)?;
@@ -1601,8 +1682,6 @@ pub(crate) fn fetch_website_text_sync(raw_url: &str) -> Result<ContextText, Stri
         .next()
         .unwrap_or("")
         .to_string();
-    let truncated = text.chars().count() > MAX_TEXT;
-    let text: String = text.chars().take(MAX_TEXT).collect();
     let label = if title.is_empty() {
         format!("Website · {host}")
     } else {
@@ -1611,7 +1690,7 @@ pub(crate) fn fetch_website_text_sync(raw_url: &str) -> Result<ContextText, Stri
     Ok(ContextText {
         label,
         text: format!("{url}\n\n{text}"),
-        truncated,
+        truncated: false,
         preview: None,
     })
 }
@@ -1627,12 +1706,13 @@ pub(crate) async fn fetch_website_text(raw_url: &str) -> Result<ContextText, Str
 /// Fetches a public website and prioritizes lines matching `question`.
 pub(crate) fn web_find_sync(raw_url: &str, question: &str) -> Result<ContextText, String> {
     Ok(focus_on_question(
-        fetch_website_text_sync(raw_url)?,
+        fetch_whole_website_sync(raw_url)?,
         question,
     ))
 }
 
-/// Puts the lines that best match `question` first (used by `web_find` and `browse_web`).
+/// Puts the lines that best match `question` first (used by `web_find` and `browse_web`),
+/// wherever they are on the page, then cuts the text to size.
 pub(crate) fn focus_on_question(mut ctx: ContextText, question: &str) -> ContextText {
     let q_terms: Vec<String> = question
         .to_ascii_lowercase()
@@ -1641,7 +1721,7 @@ pub(crate) fn focus_on_question(mut ctx: ContextText, question: &str) -> Context
         .map(str::to_string)
         .collect();
     if q_terms.is_empty() {
-        return ctx;
+        return clipped(ctx);
     }
     let mut scored: Vec<(usize, usize, &str)> = ctx
         .text
@@ -1662,15 +1742,14 @@ pub(crate) fn focus_on_question(mut ctx: ContextText, question: &str) -> Context
     let top_matches: Vec<&str> = scored.into_iter().take(18).map(|(_, _, l)| l).collect();
     if !top_matches.is_empty() {
         let excerpt = top_matches.join("\n");
-        let combined = format!(
+        ctx.text = format!(
             "Most relevant matches for \"{}\":\n{}\n\nFull page extract:\n{}",
             question.trim(),
             excerpt,
             ctx.text
         );
-        ctx.text = combined.chars().take(MAX_TEXT).collect();
     }
-    ctx
+    clipped(ctx)
 }
 
 /// Largest index `<= i` that is a char boundary of `s` (stable stand-in for
@@ -1907,6 +1986,59 @@ mod tests {
             "(kMDItemDisplayName == \"*a*\"cd || kMDItemTextContent == \"a*\"cd) && (kMDItemDisplayName == \"*x*\"cd || kMDItemTextContent == \"x*\"cd)"
         );
         assert!(spotlight_query("  \"  ").is_none());
+    }
+
+    #[test]
+    fn rtf_keeps_urdu_and_never_panics_on_odd_input() {
+        // "سلام" the way Word writes it, each letter with a "?" for old readers.
+        let urdu = r"{\rtf1\ansi\uc1 \u1587?\u1604?\u1575?\u1605? Ali\par}";
+        assert_eq!(strip_rtf(urdu), "سلام Ali");
+        // Two stand-ins, smart quotes, an emoji as a surrogate pair.
+        assert_eq!(
+            strip_rtf(r"{\rtf1{\uc2\u8212\'97\'97}x \'93hi\'94 \u-10179?\u-8704?}"),
+            "—x “hi” 😀"
+        );
+        assert_eq!(strip_rtf(r"a\'é b\'9"), "aé b9");
+        assert_eq!(strip_rtf(r"cut \u"), "cut");
+        let _ = strip_rtf(r"}}}\'");
+        let _ = strip_rtf("\\é{\\*\\x}");
+    }
+
+    #[test]
+    fn an_answer_far_down_a_long_page_is_found() {
+        let mut text = "filler line about nothing\n".repeat(2_000);
+        text.push_str("The warranty lasts 24 months.");
+        let ctx = ContextText {
+            label: "Website".into(),
+            text,
+            truncated: false,
+            preview: None,
+        };
+        let out = focus_on_question(ctx, "how long is the warranty");
+        assert!(out.text.contains("The warranty lasts 24 months."));
+        assert!(out.truncated && out.text.chars().count() <= MAX_TEXT);
+    }
+
+    #[test]
+    fn percent_signs_before_other_letters_are_kept() {
+        assert_eq!(percent_decode("100%é"), "100%é");
+        assert_eq!(percent_decode("a%+1b%zz"), "a%+1b%zz");
+    }
+
+    #[test]
+    fn hidden_blocks_are_removed_quickly_and_by_whole_tag() {
+        assert_eq!(
+            drop_blocks(
+                "a<NAV class=x>menu</nav>b<navigation>c</navigation>",
+                &["nav"]
+            ),
+            "a b<navigation>c</navigation>"
+        );
+        assert_eq!(drop_blocks("x<script>never closed", &["script"]), "x ");
+        let page = "<svg></svg>word ".repeat(60_000);
+        let started = std::time::Instant::now();
+        assert!(drop_blocks(&page, &["svg"]).starts_with(" word"));
+        assert!(started.elapsed().as_secs() < 5);
     }
 
     #[test]
