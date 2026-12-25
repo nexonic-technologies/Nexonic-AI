@@ -85,7 +85,7 @@ export function ContextSheet({
           {cloud
             ? `${ai()} uses ${brain}: the text above${sendPicture ? " and the picture" : ""} will be sent to ${brain}.${ctx.preview && !sendPicture ? " The picture is not sent." : ""}`
             : `${ai()} uses ${brain}: the text stays on this computer.${ctx.preview ? " The picture is not sent anywhere." : ""}`}
-          {ctx.preview && !pictures && cloud ? ` ${brain} reads text only; choose a brain that sees pictures (e.g. GPT-4o, Claude, Gemini, or a free OpenRouter vision model) to send pictures.` : ""}
+          {ctx.preview && !pictures && cloud ? ` ${brain} reads text only; choose one in Intelligence that sees pictures to send them.` : ""}
         </p>
         <div className="screen-actions">
           <button className="ghost" onClick={onClose}>Cancel</button>

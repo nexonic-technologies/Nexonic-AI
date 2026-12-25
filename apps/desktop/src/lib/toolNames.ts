@@ -1,0 +1,31 @@
+import type { ToolKind } from "./conversation";
+
+/** What each tool is called where it asks for your OK. */
+export const TOOL_LABEL: Record<ToolKind, string> = {
+  read_file: "Read file",
+  list_folder: "List folder",
+  find_file: "Find files",
+  fetch_web: "Fetch website",
+  web_search: "Search web",
+  web_find: "Extract web info",
+  browse_web: "Browse website",
+  file_op: "Change files",
+  clipboard: "Clipboard",
+  calendar: "Check Calendar",
+  see_screen: "Look at screen",
+  screen_ui: "Read screen UI",
+  camera_detect: "Scan camera",
+  send_email: "Compose email",
+  system_setting: "Change setting",
+  mcp: "Use connected app",
+  search_files: "Search my files",
+  browser: "In your browser",
+  document: "In your document",
+  sheet: "In your spreadsheet",
+  research: "Research",
+  undo: "Undo last change",
+  show: "Point at",
+  email: "Read email",
+  page: "In Nexo's browser",
+  goal: "Start a goal",
+};

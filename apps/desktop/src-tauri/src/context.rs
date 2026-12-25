@@ -1620,6 +1620,38 @@ fn clipped(mut ctx: ContextText) -> ContextText {
 /// The whole readable text of a page (long pages are not cut).
 pub(crate) fn fetch_whole_website_sync(raw_url: &str) -> Result<ContextText, String> {
     let url = web_url(raw_url)?;
+    let html = fetch_public_text(&url, &["html", "text"])?;
+    let (title, text) = page_text(&html);
+    if text.trim().is_empty() {
+        return Err(
+            "No readable text was found on that page (it may need a browser to load).".into(),
+        );
+    }
+    let host = url
+        .split("://")
+        .nth(1)
+        .unwrap_or("")
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .to_string();
+    let label = if title.is_empty() {
+        format!("Website · {host}")
+    } else {
+        format!("Website · {host} — {title}")
+    };
+    Ok(ContextText {
+        label,
+        text: format!("{url}\n\n{text}"),
+        truncated: false,
+        preview: None,
+    })
+}
+
+/// Downloads a text from a public address (never a private one, also not after a redirect).
+/// `kinds`: what the content type may contain.
+pub(crate) fn fetch_public_text(raw_url: &str, kinds: &[&str]) -> Result<String, String> {
+    let url = web_url(raw_url)?;
     let parsed = reqwest::Url::parse(&url).map_err(|e| e.to_string())?;
     resolve_public_host(&parsed)?;
     let client = reqwest::blocking::Client::builder()
@@ -1657,7 +1689,7 @@ pub(crate) fn fetch_whole_website_sync(raw_url: &str) -> Result<ContextText, Str
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if !kind.is_empty() && !kind.contains("html") && !kind.contains("text") {
+    if !kind.is_empty() && !kinds.iter().any(|k| kind.contains(k)) {
         return Err("That link is not a web page (it may be a file to download).".into());
     }
     let mut bytes = Vec::new();
@@ -1667,32 +1699,7 @@ pub(crate) fn fetch_whole_website_sync(raw_url: &str) -> Result<ContextText, Str
     if bytes.len() > MAX_PAGE {
         return Err("The page is too large to read.".into());
     }
-    let html = String::from_utf8_lossy(&bytes).into_owned();
-    let (title, text) = page_text(&html);
-    if text.trim().is_empty() {
-        return Err(
-            "No readable text was found on that page (it may need a browser to load).".into(),
-        );
-    }
-    let host = url
-        .split("://")
-        .nth(1)
-        .unwrap_or("")
-        .split('/')
-        .next()
-        .unwrap_or("")
-        .to_string();
-    let label = if title.is_empty() {
-        format!("Website · {host}")
-    } else {
-        format!("Website · {host} — {title}")
-    };
-    Ok(ContextText {
-        label,
-        text: format!("{url}\n\n{text}"),
-        truncated: false,
-        preview: None,
-    })
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Fetches and extracts clean readable text from a public `http(s)` URL with SSRF protection.

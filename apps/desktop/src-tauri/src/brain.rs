@@ -478,6 +478,45 @@ pub fn brain_set_active(
     Ok(status(&app, &state, &brain))
 }
 
+/// Sets up a brain from the terminal of a Nexo Home: an engine on this computer or a provider.
+pub(crate) fn choose(
+    app: &AppHandle,
+    id: &str,
+    key: Option<&str>,
+    model: &str,
+) -> Result<(), String> {
+    let (state, brain) = (app.state::<AppState>(), app.state::<BrainState>());
+    if let Some(kind) = LocalRuntimeKind::from_id(id) {
+        if model.trim().is_empty() {
+            return Err("type the name of the model".into());
+        }
+        let url = runtime_url_for(&state, kind);
+        brain_set_local_runtime(
+            app.clone(),
+            app.state(),
+            app.state(),
+            id.into(),
+            url,
+            model.into(),
+            true,
+        )?;
+        return Ok(());
+    }
+    if let Some(key) = key {
+        brain_save_key(app.clone(), app.state(), app.state(), id.into(), key.into())?;
+    }
+    if !model.trim().is_empty() {
+        brain_set_model(
+            app.clone(),
+            app.state(),
+            app.state(),
+            id.into(),
+            model.into(),
+        )?;
+    }
+    brain_set_active(app.clone(), state, brain, id.into()).map(|_| ())
+}
+
 #[tauri::command]
 pub async fn brain_probe_local_engines(app: AppHandle) -> Result<Vec<LocalRuntimeProbe>, String> {
     let state = app.state::<AppState>();
@@ -717,6 +756,7 @@ pub async fn agent_reply(
         .find(|h| matches!(h.role, Role::User))
         .map(|h| h.content.clone())
         .unwrap_or_default();
+    LAST_CHAT.store(crate::now_secs(), std::sync::atomic::Ordering::Relaxed);
     let app2 = app.clone();
     let out = tauri::async_runtime::spawn_blocking(move || {
         reply_blocking(&app, &agent, history, &on_event)
@@ -744,6 +784,28 @@ pub async fn agent_reply(
         }
     }
     out
+}
+
+/// When the user last talked with Nexo (seconds): background work keeps out of the way.
+static LAST_CHAT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Whether the user has not talked with Nexo for `secs` seconds.
+pub(crate) fn quiet_for(secs: u64) -> bool {
+    crate::now_secs().saturating_sub(LAST_CHAT.load(std::sync::atomic::Ordering::Relaxed)) >= secs
+}
+
+/// A reply for work that has no window: the same brain, memory, tools and rules as the chat.
+/// `talk` alternates between the user's side (`true`) and Nexo's. Blocking.
+pub(crate) fn ask(app: &AppHandle, talk: &[(bool, String)]) -> Result<String, String> {
+    let history = talk
+        .iter()
+        .map(|(user, text)| HistoryItem {
+            role: if *user { Role::User } else { Role::Assistant },
+            content: text.clone(),
+            images: Vec::new(),
+        })
+        .collect();
+    reply_blocking(app, "Nexo", history, &Channel::new(|_| Ok(())))
 }
 
 /// The user's Personality Studio settings, active acquired skills, and, while
@@ -792,11 +854,12 @@ fn with_custom(
     if let Some(p) = crate::personalize::prompt_section(state) {
         out.push_str(&p);
     }
-    if can_open {
+    if can_open && !crate::home::on() {
         out.push_str(crate::custom::ACTION_NOTE);
     }
     if has_tools {
-        out.push_str(crate::custom::TOOLS_NOTE);
+        let email = crate::mail::reading_account(state).is_some();
+        out.push_str(&crate::custom::tools_note(email, !crate::home::on()));
         // M102: tools of the apps the user connected (MCP servers).
         if let Some(m) = crate::mcp::prompt_section(state) {
             out.push_str(&m);
@@ -819,16 +882,6 @@ fn with_custom(
     }
     if let Some(sp) = crate::spaces::spaces_prompt(state) {
         out.push_str(&sp);
-    }
-    let sb = crate::sandbox::sandbox_prompt(state);
-    if !sb.is_empty() {
-        out.push_str("\n\n");
-        out.push_str(&sb);
-    }
-    let cn = crate::connectors::connectors_prompt(state);
-    if !cn.is_empty() {
-        out.push_str("\n\n");
-        out.push_str(&cn);
     }
     if let Some(m) = memory {
         out.push_str(&m);

@@ -1,16 +1,16 @@
-//! Computer Control (M32): open an app, website, file or folder, act inside
-//! an app (type, keys, click), or execute a user-confirmed multi-step workflow
-//! (up to 8 validated steps) — only with Computer automation permission.
+//! Computer Control (M32): open an app, website, file, folder or settings page, and the
+//! checks every step (type, keys, click, scroll, …) passes before `hands.rs` carries it out —
+//! only with Computer automation permission. Also the user's saved workflows.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
 
 use nexonic_memory_engine::persist::PersistentMemory;
 use nexonic_permissions::Capability;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 
+use crate::apps::{installed, matching, App};
 use crate::AppState;
 
 const WORKFLOWS_KEY: &str = "computer.workflows";
@@ -33,26 +33,6 @@ pub struct WorkflowPreset {
     pub created_at: u64,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkflowStepResult {
-    pub index: usize,
-    pub kind: String,
-    pub target: String,
-    pub ok: bool,
-    pub detail: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkflowReport {
-    pub completed: usize,
-    pub total: usize,
-    pub stopped_on_error: bool,
-    pub steps: Vec<WorkflowStepResult>,
-}
-
-/// Where macOS keeps apps the user can open.
 /// The user's home folder on every platform (HOME on macOS/Linux, USERPROFILE on Windows).
 pub fn home_dir() -> Result<PathBuf, String> {
     std::env::var_os("HOME")
@@ -60,49 +40,6 @@ pub fn home_dir() -> Result<PathBuf, String> {
         .filter(|h| !h.is_empty())
         .map(PathBuf::from)
         .ok_or_else(|| "no home folder".to_string())
-}
-
-fn app_dirs() -> Vec<PathBuf> {
-    let mut dirs = vec![
-        PathBuf::from("/Applications"),
-        PathBuf::from("/Applications/Utilities"),
-        PathBuf::from("/System/Applications"),
-        PathBuf::from("/System/Applications/Utilities"),
-    ];
-    if let Ok(home) = std::env::var("HOME") {
-        dirs.push(Path::new(&home).join("Applications"));
-    }
-    dirs
-}
-
-/// Names of the installed apps ("Safari", "Notes", …), sorted, no duplicates.
-pub fn installed_apps(dirs: &[PathBuf]) -> Vec<String> {
-    let mut names: Vec<String> = dirs
-        .iter()
-        .filter_map(|d| std::fs::read_dir(d).ok())
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let name = e.file_name().to_string_lossy().into_owned();
-            name.strip_suffix(".app").map(str::to_string)
-        })
-        .filter(|n| !n.is_empty() && !n.starts_with('.'))
-        .collect();
-    names.sort_by_key(|n| n.to_lowercase());
-    names.dedup();
-    names
-}
-
-/// The installed app whose name matches `want` (case and spacing forgiven).
-pub fn match_app(apps: &[String], want: &str) -> Option<String> {
-    let norm = |s: &str| {
-        s.to_lowercase()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    let w = norm(want.trim().trim_end_matches(".app"));
-    apps.iter().find(|a| norm(a) == w).cloned()
 }
 
 /// Only plain web links.
@@ -168,15 +105,6 @@ pub fn home_path(raw: &str, home: &Path, want_dir: Option<bool>) -> Result<PathB
     }
 }
 
-/// Installed apps, for the Computer Control page.
-#[tauri::command]
-pub fn computer_apps() -> Vec<String> {
-    if !cfg!(target_os = "macos") {
-        return Vec::new();
-    }
-    installed_apps(&app_dirs())
-}
-
 /// Opens an app, a web link, a file or a folder, or shows a file in Finder.
 /// `kind`: "app" | "url" | "file" | "folder" | "reveal". Returns what was opened.
 #[tauri::command]
@@ -192,22 +120,10 @@ pub async fn computer_open(
         "Computer automation",
     )?;
     crate::rules::refuse_if_never(&state, &kind, &target)?;
-    if !cfg!(target_os = "macos") && kind == "app" {
-        return Err(
-            "Opening apps by name works on macOS for now; links, files and folders work here."
-                .into(),
-        );
-    }
     // Starting another program can take a moment: never on the window's own thread.
-    let out = tauri::async_runtime::spawn_blocking(move || {
-        if kind == "settings" {
-            let uri = settings_uri(&target, cfg!(target_os = "windows"));
-            return open_external_scheme(&uri).map(|_| settings_label(&target));
-        }
-        open_with_dirs(&kind, &target, &home_dir()?, &app_dirs())
-    })
-    .await
-    .map_err(|e| e.to_string())?;
+    let out = tauri::async_runtime::spawn_blocking(move || open_now(&kind, &target))
+        .await
+        .map_err(|e| e.to_string())?;
     if let Ok(msg) = &out {
         crate::cognition::pulse_later(&app, "Action", msg.clone(), true);
     }
@@ -450,18 +366,14 @@ fn settings_label(name: &str) -> String {
     }
 }
 
-fn open_with_dirs(
-    kind: &str,
-    target: &str,
-    home: &Path,
-    dirs: &[PathBuf],
-) -> Result<String, String> {
+/// Opens an app, link, file, folder or settings page and says what was opened. Blocking.
+pub(crate) fn open_now(kind: &str, target: &str) -> Result<String, String> {
+    let home = home_dir()?;
     let (args, label): (Vec<String>, String) = match kind {
-        "app" => {
-            let apps = installed_apps(dirs);
-            let app = match_app(&apps, target)
-                .ok_or_else(|| format!("No app called \"{}\" is installed.", target.trim()))?;
-            (vec!["-a".into(), app.clone()], app)
+        "app" => return crate::apps::open(target),
+        "settings" => {
+            let uri = settings_uri(target, cfg!(target_os = "windows"));
+            return open_external_scheme(&uri).map(|_| settings_label(target));
         }
         "url" => {
             let link = web_link(target)?;
@@ -470,7 +382,7 @@ fn open_with_dirs(
         "file" | "folder" | "reveal" => {
             let path = home_path(
                 target,
-                home,
+                &home,
                 match kind {
                     "file" => Some(false),
                     "folder" => Some(true),
@@ -620,11 +532,26 @@ pub fn check_act(kind: &str, value: &str) -> Result<String, String> {
             }
         }
         // M106: "at 640,410 | Send button" clicks a point in the last screen picture.
-        "click" if v.to_ascii_lowercase().starts_with("at ") => picture_point(v)
-            .map(|_| v.to_string())
-            .ok_or_else(|| "Write the point as: at <x>,<y> | <what it is>".to_string()),
-        "click" if !v.is_empty() && v.chars().count() <= 80 => Ok(v.to_string()),
-        "click" => Err("Which button or menu item?".into()),
+        "click" | "double" | "right" if v.to_ascii_lowercase().starts_with("at ") => {
+            picture_point(v)
+                .map(|_| v.to_string())
+                .ok_or_else(|| "Write the point as: at <x>,<y> | <what it is>".to_string())
+        }
+        "click" | "double" | "right" if !v.is_empty() && v.chars().count() <= 80 => {
+            Ok(v.to_string())
+        }
+        "click" | "double" | "right" => Err("Which button or menu item?".into()),
+        "scroll" => {
+            let l = v.to_ascii_lowercase();
+            let mut parts = l.split_whitespace();
+            let dir = parts.next().unwrap_or("");
+            let n: u32 = parts.next().map_or(Ok(3), str::parse).unwrap_or(0);
+            if matches!(dir, "up" | "down") && (1..=20).contains(&n) && parts.next().is_none() {
+                Ok(format!("{dir} {n}"))
+            } else {
+                Err("Scroll `up` or `down`, with 1 to 20 steps if you like: down 5.".into())
+            }
+        }
         other => Err(format!("unknown action: {other}")),
     }
 }
@@ -638,8 +565,10 @@ pub fn picture_point(v: &str) -> Option<(f64, f64)> {
 }
 
 /// Turns "click at x,y" into a click at the matching screen point of the last look.
-fn resolve_click_at(kind: &str, value: &str) -> Result<(String, String), String> {
-    if kind != "click" || !value.trim().to_ascii_lowercase().starts_with("at ") {
+pub(crate) fn resolve_point(kind: &str, value: &str) -> Result<(String, String), String> {
+    if !matches!(kind, "click" | "double" | "right")
+        || !value.trim().to_ascii_lowercase().starts_with("at ")
+    {
         return Ok((kind.to_string(), value.to_string()));
     }
     let (px, py) = picture_point(value).ok_or("Write the point as: at <x>,<y> | <what it is>")?;
@@ -648,345 +577,10 @@ fn resolve_click_at(kind: &str, value: &str) -> Result<(String, String), String>
     )?;
     let (sx, sy) = crate::see::picture_to_screen(&frame, px, py)
         .ok_or("That point is outside the last screen picture.")?;
-    Ok(("clickat".into(), format!("{},{}", sx.round(), sy.round())))
-}
-
-/// Windows: a real mouse click at a screen point (`NEXO_POINT` = "x,y").
-#[cfg(any(test, target_os = "windows"))]
-pub const WIN_CLICKAT_SCRIPT: &str = r#"
-$xy = ([string]$env:NEXO_POINT).Split(",")
-[NexoWin]::SetForegroundWindow($h) | Out-Null
-Start-Sleep -Milliseconds 120
-[NexoWin]::SetCursorPos([int]$xy[0], [int]$xy[1]) | Out-Null
-[NexoWin]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
-[NexoWin]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
-@{ type = "act"; did = ("Clicked at " + $xy[0] + "," + $xy[1] + " in " + $win.Current.Name) } | ConvertTo-Json -Compress
-"#;
-
-/// PowerShell prelude (M91): finds the frontmost visible app window that does not
-/// belong to Nexonic AI (z-order walk), as `$h` (HWND) and `$win` (UIA element).
-/// Values always come in through environment variables (`NEXO_PID`, …), never
-/// spliced into the script.
-#[cfg(any(test, target_os = "windows"))]
-pub const WIN_TARGET_PRELUDE: &str = r#"
-[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-if (-not ('NexoWin' -as [type])) {
-Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-public static class NexoWin {
-  [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr h);
-  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
-  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
-  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
-  [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
-  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
-  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, UIntPtr e);
-  public static IntPtr Target(uint self) {
-    IntPtr h = GetTopWindow(IntPtr.Zero);
-    while (h != IntPtr.Zero) {
-      uint pid;
-      GetWindowThreadProcessId(h, out pid);
-      if (pid != self && IsWindowVisible(h) && !IsIconic(h) && GetWindowTextLength(h) > 0) { return h; }
-      h = GetWindow(h, 2);
-    }
-    return IntPtr.Zero;
-  }
-}
-"@
-}
-$h = [NexoWin]::Target([uint32]$env:NEXO_PID)
-if ($h -eq [IntPtr]::Zero) {
-  @{ type = "error"; message = "No other app window is open to work in." } | ConvertTo-Json -Compress
-  exit 0
-}
-$win = [System.Windows.Automation.AutomationElement]::FromHandle($h)
-"#;
-
-/// Types or presses keys in the target window (text comes from `NEXO_KEYS`).
-#[cfg(any(test, target_os = "windows"))]
-pub const WIN_SENDKEYS_SCRIPT: &str = r#"
-[NexoWin]::SetForegroundWindow($h) | Out-Null
-Start-Sleep -Milliseconds 150
-Add-Type -AssemblyName System.Windows.Forms
-[System.Windows.Forms.SendKeys]::SendWait($env:NEXO_KEYS)
-@{ type = "act"; did = ("Sent keys to " + $win.Current.Name) } | ConvertTo-Json -Compress
-"#;
-
-/// Clicks a control by its visible name (`NEXO_CLICK`): exact match first, then
-/// "contains"; uses Invoke/Select/Toggle/Expand, else a real mouse click at its centre.
-#[cfg(any(test, target_os = "windows"))]
-pub const WIN_CLICK_SCRIPT: &str = r#"
-$want = [string]$env:NEXO_CLICK
-$all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-$best = $null
-foreach ($el in $all) { if ([string]$el.Current.Name -ieq $want) { $best = $el; break } }
-if ($best -eq $null) {
-  foreach ($el in $all) {
-    $n = [string]$el.Current.Name
-    if ($n -and $n.ToLower().Contains($want.ToLower())) { $best = $el; break }
-  }
-}
-if ($best -eq $null) {
-  @{ type = "error"; message = ("No button or item named '" + $want + "' in " + $win.Current.Name + ".") } | ConvertTo-Json -Compress
-  exit 0
-}
-[NexoWin]::SetForegroundWindow($h) | Out-Null
-Start-Sleep -Milliseconds 120
-$p = $null
-if ($best.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { $p.Invoke() }
-elseif ($best.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p)) { $p.Select() }
-elseif ($best.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$p)) { $p.Toggle() }
-elseif ($best.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$p)) { $p.Expand() }
-else {
-  $r = $best.Current.BoundingRectangle
-  [NexoWin]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) | Out-Null
-  [NexoWin]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
-  [NexoWin]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
-}
-@{ type = "act"; did = ("Clicked '" + $best.Current.Name + "' in " + $win.Current.Name) } | ConvertTo-Json -Compress
-"#;
-
-/// Reads the `{type:"act"|"error"}` line our PowerShell scripts print.
-#[cfg(any(test, target_os = "windows"))]
-pub fn parse_win_act(out: &str) -> Result<String, String> {
-    let line: serde_json::Value = out
-        .lines()
-        .rev()
-        .find_map(|l| serde_json::from_str(l.trim()).ok())
-        .ok_or("Windows gave no answer.")?;
-    match line["type"].as_str() {
-        Some("act") => Ok(line["did"].as_str().unwrap_or("Done").to_string()),
-        _ => Err(line["message"]
-            .as_str()
-            .unwrap_or("It did not work.")
-            .to_string()),
-    }
-}
-
-#[cfg(any(test, target_os = "windows"))]
-pub fn format_windows_sendkeys(kind: &str, value: &str) -> Result<String, String> {
-    match kind {
-        "type" => {
-            let mut out = String::with_capacity(value.len());
-            for ch in value.chars() {
-                if matches!(
-                    ch,
-                    '+' | '^' | '%' | '~' | '(' | ')' | '{' | '}' | '[' | ']'
-                ) {
-                    out.push('{');
-                    out.push(ch);
-                    out.push('}');
-                } else {
-                    out.push(ch);
-                }
-            }
-            Ok(out)
-        }
-        "keys" => {
-            let mut mods = String::new();
-            let mut main_key = String::new();
-            for raw in value.split('+') {
-                let p = raw.trim().to_ascii_lowercase();
-                match p.as_str() {
-                    "ctrl" | "control" | "cmd" | "command" => mods.push('^'),
-                    "alt" | "option" | "opt" => mods.push('%'),
-                    "shift" => mods.push('+'),
-                    "enter" | "return" => main_key = "{ENTER}".into(),
-                    "tab" => main_key = "{TAB}".into(),
-                    "escape" | "esc" => main_key = "{ESC}".into(),
-                    "backspace" => main_key = "{BACKSPACE}".into(),
-                    "delete" => main_key = "{DELETE}".into(),
-                    "up" => main_key = "{UP}".into(),
-                    "down" => main_key = "{DOWN}".into(),
-                    "left" => main_key = "{LEFT}".into(),
-                    "right" => main_key = "{RIGHT}".into(),
-                    "space" => main_key = " ".into(),
-                    other => main_key = other.to_string(),
-                }
-            }
-            Ok(format!("{mods}{main_key}"))
-        }
-        _ => Err("Windows UI click requires a keyboard shortcut or text step.".into()),
-    }
-}
-
-#[cfg(any(test, target_os = "linux"))]
-pub fn format_xdotool_args(kind: &str, value: &str) -> Result<Vec<String>, String> {
-    match kind {
-        "type" => Ok(vec![
-            "type".into(),
-            "--clearmodifiers".into(),
-            "--".into(),
-            value.to_string(),
-        ]),
-        "keys" => {
-            let mapped: Vec<String> = value
-                .split('+')
-                .map(|p| match p.trim().to_ascii_lowercase().as_str() {
-                    "cmd" | "command" => "Super_L".into(),
-                    "ctrl" | "control" => "Control_L".into(),
-                    "shift" => "Shift_L".into(),
-                    "opt" | "option" | "alt" => "Alt_L".into(),
-                    "enter" | "return" => "Return".into(),
-                    "escape" | "esc" => "Escape".into(),
-                    "backspace" => "BackSpace".into(),
-                    "delete" => "Delete".into(),
-                    "tab" => "Tab".into(),
-                    "space" => "space".into(),
-                    "left" => "Left".into(),
-                    "right" => "Right".into(),
-                    "up" => "Up".into(),
-                    "down" => "Down".into(),
-                    "," => "comma".into(),
-                    "." => "period".into(),
-                    "/" => "slash".into(),
-                    "-" => "minus".into(),
-                    "=" => "equal".into(),
-                    "[" => "bracketleft".into(),
-                    "]" => "bracketright".into(),
-                    ";" => "semicolon".into(),
-                    "'" => "apostrophe".into(),
-                    other => other.to_string(),
-                })
-                .collect();
-            Ok(vec![
-                "key".into(),
-                "--clearmodifiers".into(),
-                mapped.join("+"),
-            ])
-        }
-        "clickat" => {
-            let (x, y) = value.split_once(',').ok_or("bad point")?;
-            Ok(vec![
-                "mousemove".into(),
-                x.trim().to_string(),
-                y.trim().to_string(),
-                "click".into(),
-                "1".into(),
-            ])
-        }
-        _ => Err("Linux automation click supports typing and key shortcuts via xdotool.".into()),
-    }
-}
-
-/// Types text, presses a key combination or clicks a named button or menu
-/// item in the app the user was working in (the one in front of Nexonic AI).
-/// `kind`: "type" | "keys" | "click". Returns what was done.
-#[tauri::command]
-pub async fn computer_act(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    kind: String,
-    value: String,
-) -> Result<String, String> {
-    crate::see::allowed(
-        &state,
-        Capability::ComputerAutomation,
-        "Computer automation",
-    )?;
-    let value = check_act(&kind, &value)?;
-    crate::rules::refuse_if_never(&state, &kind, &value)?;
-    let out = run_act_helper(&app, &kind, &value).await;
-    if out.is_ok() {
-        crate::cognition::pulse_later(&app, "Action", describe_act(&kind, &value), true);
-    }
-    out
-}
-
-/// M109: a short line for the Action stream and the core.
-pub fn describe_act(kind: &str, value: &str) -> String {
-    let v: String = value.chars().take(60).collect();
-    match kind {
-        "type" => format!("Typed “{v}”"),
-        "press" => format!("Pressed {v}"),
-        "click" | "clickat" => format!("Clicked {v}"),
-        "scroll" => format!("Scrolled {v}"),
-        _ => format!("{kind} {v}"),
-    }
-}
-
-fn run_act_blocking(app: &AppHandle, kind: &str, value: &str) -> Result<String, String> {
-    let (kind_owned, value_owned) = resolve_click_at(kind, value)?;
-    let (kind, value) = (kind_owned.as_str(), value_owned.as_str());
-    #[cfg(target_os = "macos")]
-    {
-        let helper = crate::see::helper_path(app).ok_or(
-            "Typing and clicking are not included in this build (development build). Release builds ship them inside the app.",
-        )?;
-        let args = vec![
-            "act".into(),
-            std::process::id().to_string(),
-            kind.to_string(),
-            value.to_string(),
-        ];
-        let out = crate::see::run_helper(helper, args)?;
-        let line: serde_json::Value = serde_json::from_str(out.lines().last().unwrap_or(""))
-            .map_err(|_| "The helper gave no answer.".to_string())?;
-        match line["type"].as_str() {
-            Some("act") => Ok(line["did"].as_str().unwrap_or("Done").to_string()),
-            _ => Err(line["message"]
-                .as_str()
-                .unwrap_or("It did not work.")
-                .to_string()),
-        }
-    }
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let _ = app;
-        let (script, env_key, env_val) = if kind == "clickat" {
-            (WIN_CLICKAT_SCRIPT, "NEXO_POINT", value.to_string())
-        } else if kind == "click" {
-            (WIN_CLICK_SCRIPT, "NEXO_CLICK", value.to_string())
-        } else {
-            (
-                WIN_SENDKEYS_SCRIPT,
-                "NEXO_KEYS",
-                format_windows_sendkeys(kind, value)?,
-            )
-        };
-        let full = format!("{WIN_TARGET_PRELUDE}{script}");
-        let out = Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-Command", &full])
-            .env("NEXO_PID", std::process::id().to_string())
-            .env(env_key, env_val)
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .map_err(|e| format!("Windows automation could not start: {e}"))?;
-        parse_win_act(&String::from_utf8_lossy(&out.stdout))
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let _ = app;
-        let args = format_xdotool_args(kind, value)?;
-        let st = Command::new("xdotool").args(&args).status().map_err(|_| {
-            "Install `xdotool` on Linux to send typed text or shortcuts.".to_string()
-        })?;
-        if st.success() {
-            Ok(format!("Executed xdotool {kind}"))
-        } else {
-            Err("xdotool could not deliver action to active window.".into())
-        }
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-    {
-        let _ = (app, kind, value);
-        Err("Desktop app actions are supported on macOS, Windows, and Linux.".into())
-    }
-}
-
-async fn run_act_helper(app: &AppHandle, kind: &str, value: &str) -> Result<String, String> {
-    let app = app.clone();
-    let kind = kind.to_string();
-    let value = value.to_string();
-    tauri::async_runtime::spawn_blocking(move || run_act_blocking(&app, &kind, &value))
-        .await
-        .map_err(|e| e.to_string())?
+    Ok((
+        format!("{kind}at"),
+        format!("{},{}", sx.round(), sy.round()),
+    ))
 }
 
 /// Parses a `"wait"` duration in milliseconds (100..=3000 ms).
@@ -1009,7 +603,7 @@ pub fn validate_step(
     kind: &str,
     target: &str,
     home: &Path,
-    apps: &[String],
+    apps: &[App],
 ) -> Result<WorkflowStep, String> {
     let lower = kind.trim().to_ascii_lowercase();
     let clean_kind = match lower.as_str() {
@@ -1019,11 +613,11 @@ pub fn validate_step(
     let clean_target = target.trim();
     match clean_kind {
         "app" => {
-            let matched = match_app(apps, clean_target)
+            let app = matching(apps, clean_target)
                 .ok_or_else(|| format!("No app called \"{clean_target}\" is installed."))?;
             Ok(WorkflowStep {
                 kind: "app".into(),
-                target: matched,
+                target: app.name.clone(),
             })
         }
         "url" => Ok(WorkflowStep {
@@ -1046,7 +640,7 @@ pub fn validate_step(
                 target: clean_target.to_string(),
             })
         }
-        "type" | "keys" | "click" => Ok(WorkflowStep {
+        "type" | "keys" | "click" | "double" | "right" | "scroll" => Ok(WorkflowStep {
             kind: clean_kind.to_string(),
             target: check_act(clean_kind, target)?,
         }),
@@ -1065,7 +659,7 @@ pub fn validate_step(
 pub fn validate_workflow(
     steps: &[WorkflowStep],
     home: &Path,
-    apps: &[String],
+    apps: &[App],
 ) -> Result<Vec<WorkflowStep>, String> {
     if steps.is_empty() {
         return Err("Add at least one step to the workflow.".into());
@@ -1099,7 +693,7 @@ pub fn save_workflow_in_mem(
     name: &str,
     steps: &[WorkflowStep],
     home: &Path,
-    apps: &[String],
+    apps: &[App],
     now_secs: u64,
 ) -> Result<Vec<WorkflowPreset>, String> {
     let clean_name = name.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -1152,7 +746,7 @@ pub fn computer_workflows_save(
     steps: Vec<WorkflowStep>,
 ) -> Result<Vec<WorkflowPreset>, String> {
     let home = home_dir()?;
-    let apps = computer_apps();
+    let apps = installed();
     let now = crate::now_secs();
     let mut m = state.memory.lock().map_err(|e| e.to_string())?;
     save_workflow_in_mem(&mut m, &name, &steps, &home, &apps, now)
@@ -1166,114 +760,6 @@ pub fn computer_workflows_delete(
 ) -> Result<Vec<WorkflowPreset>, String> {
     let mut m = state.memory.lock().map_err(|e| e.to_string())?;
     delete_workflow_in_mem(&mut m, &id)
-}
-
-/// Validates and runs a confirmed sequence of up to 8 Computer Control steps.
-/// Re-checks `ComputerAutomation` before each step so Emergency Stop halts it mid-flight.
-#[tauri::command]
-pub async fn computer_workflow(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    steps: Vec<WorkflowStep>,
-) -> Result<WorkflowReport, String> {
-    crate::see::allowed(
-        &state,
-        Capability::ComputerAutomation,
-        "Computer automation",
-    )?;
-    if !cfg!(target_os = "macos") {
-        return Err("Running workflows needs macOS.".into());
-    }
-    let home = home_dir()?;
-    let dirs = app_dirs();
-    let apps = installed_apps(&dirs);
-    let validated = validate_workflow(&steps, &home, &apps)?;
-    let total = validated.len();
-
-    tauri::async_runtime::spawn_blocking(move || {
-        let st = app.state::<AppState>();
-        let mut results = Vec::new();
-        let mut stopped_on_error = false;
-        let mut completed = 0usize;
-
-        for (idx, step) in validated.iter().enumerate() {
-            let refused =
-                crate::see::allowed(&st, Capability::ComputerAutomation, "Computer automation")
-                    .and_then(|_| crate::rules::refuse_if_never(&st, &step.kind, &step.target));
-            if let Err(err) = refused {
-                results.push(WorkflowStepResult {
-                    index: idx,
-                    kind: step.kind.clone(),
-                    target: step.target.clone(),
-                    ok: false,
-                    detail: err,
-                });
-                stopped_on_error = true;
-                break;
-            }
-            let outcome = match step.kind.as_str() {
-                "app" | "url" | "file" | "folder" | "reveal" => {
-                    let res = open_with_dirs(&step.kind, &step.target, &home, &dirs);
-                    // Let macOS bring newly opened windows to focus before typing/clicking.
-                    if res.is_ok()
-                        && validated
-                            .get(idx + 1)
-                            .is_some_and(|n| matches!(n.kind.as_str(), "type" | "keys" | "click"))
-                    {
-                        std::thread::sleep(Duration::from_millis(350));
-                    }
-                    res
-                }
-                "settings" => {
-                    let uri = settings_uri(&step.target, cfg!(target_os = "windows"));
-                    let res = open_external_scheme(&uri).map(|_| settings_label(&step.target));
-                    if res.is_ok() {
-                        std::thread::sleep(Duration::from_millis(600));
-                    }
-                    res
-                }
-                "type" | "keys" | "click" => run_act_blocking(&app, &step.kind, &step.target),
-                "wait" => {
-                    let ms = parse_wait_ms(&step.target).unwrap_or(300);
-                    std::thread::sleep(Duration::from_millis(ms));
-                    Ok(format!("Paused {ms}ms"))
-                }
-                other => Err(format!("unknown step: {other}")),
-            };
-            match outcome {
-                Ok(detail) => {
-                    completed += 1;
-                    results.push(WorkflowStepResult {
-                        index: idx,
-                        kind: step.kind.clone(),
-                        target: step.target.clone(),
-                        ok: true,
-                        detail,
-                    });
-                }
-                Err(err) => {
-                    results.push(WorkflowStepResult {
-                        index: idx,
-                        kind: step.kind.clone(),
-                        target: step.target.clone(),
-                        ok: false,
-                        detail: err,
-                    });
-                    stopped_on_error = true;
-                    break;
-                }
-            }
-        }
-
-        WorkflowReport {
-            completed,
-            total,
-            stopped_on_error,
-            steps: results,
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -1298,29 +784,15 @@ mod tests {
         assert!(check_act("type", &"a".repeat(2001)).is_err());
         assert_eq!(check_act("click", "\"Save\"").unwrap(), "Save");
         assert!(check_act("shell", "rm").is_err());
+        assert_eq!(check_act("double", "report.pdf").unwrap(), "report.pdf");
+        assert_eq!(check_act("scroll", "Down").unwrap(), "down 3");
+        assert_eq!(check_act("scroll", "up 10").unwrap(), "up 10");
+        for bad in ["", "left", "down 0", "down 99", "down 2 x"] {
+            assert!(check_act("scroll", bad).is_err(), "{bad}");
+        }
     }
 
     use super::*;
-
-    #[test]
-    fn apps_are_listed_and_matched() {
-        let dir = std::env::temp_dir().join(format!("nx-apps-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("Safari.app")).unwrap();
-        std::fs::create_dir_all(dir.join("Visual Studio Code.app")).unwrap();
-        std::fs::create_dir_all(dir.join("notes.txt")).unwrap();
-        let apps = installed_apps(std::slice::from_ref(&dir));
-        assert_eq!(
-            apps,
-            vec!["Safari".to_string(), "Visual Studio Code".to_string()]
-        );
-        assert_eq!(match_app(&apps, "safari"), Some("Safari".into()));
-        assert_eq!(
-            match_app(&apps, "visual  studio code.app"),
-            Some("Visual Studio Code".into())
-        );
-        assert_eq!(match_app(&apps, "rm -rf"), None);
-        std::fs::remove_dir_all(dir).ok();
-    }
 
     #[test]
     fn only_web_links_open() {
@@ -1381,7 +853,10 @@ mod tests {
     fn workflow_validation_checks_all_steps_and_bounds() {
         let home = std::env::temp_dir().join(format!("nx-wf-{}", std::process::id()));
         std::fs::create_dir_all(home.join("Documents")).unwrap();
-        let apps = vec!["Safari".to_string(), "Notes".to_string()];
+        let apps = ["Safari", "Notes"].map(|n| App {
+            name: n.into(),
+            open: n.into(),
+        });
 
         assert!(validate_workflow(&[], &home, &apps).is_err());
         assert!(validate_workflow(
@@ -1441,7 +916,10 @@ mod tests {
         let state = AppState::in_memory_for_tests().unwrap();
         let home = std::env::temp_dir().join(format!("nx-wf-mem-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
-        let apps = vec!["Safari".to_string(), "Notes".to_string()];
+        let apps = ["Safari", "Notes"].map(|n| App {
+            name: n.into(),
+            open: n.into(),
+        });
         let mut m = state.memory.lock().unwrap();
 
         let list = save_workflow_in_mem(
@@ -1470,56 +948,5 @@ mod tests {
         assert!(after.is_empty());
 
         std::fs::remove_dir_all(home).ok();
-    }
-
-    #[test]
-    fn windows_and_linux_key_formatters_escape_and_map_cleanly() {
-        assert_eq!(
-            format_windows_sendkeys("type", "a+b(1)").unwrap(),
-            "a{+}b{(}1{)}"
-        );
-        assert_eq!(format_windows_sendkeys("keys", "ctrl+s").unwrap(), "^s");
-        assert_eq!(
-            format_windows_sendkeys("keys", "alt+enter").unwrap(),
-            "%{ENTER}"
-        );
-        assert_eq!(
-            format_xdotool_args("keys", "cmd+return").unwrap(),
-            vec!["key", "--clearmodifiers", "Super_L+Return"]
-        );
-        assert_eq!(
-            format_xdotool_args("type", "hello").unwrap(),
-            vec!["type", "--clearmodifiers", "--", "hello"]
-        );
-        assert_eq!(
-            format_xdotool_args("keys", "opt+tab+,").unwrap(),
-            vec!["key", "--clearmodifiers", "Alt_L+Tab+comma"]
-        );
-    }
-
-    #[test]
-    fn m91_windows_scripts_take_values_from_env_and_report_json() {
-        // No user text is ever spliced into the PowerShell code.
-        for script in [
-            WIN_TARGET_PRELUDE,
-            WIN_SENDKEYS_SCRIPT,
-            WIN_CLICK_SCRIPT,
-            WIN_CLICKAT_SCRIPT,
-        ] {
-            assert!(!script.contains("{value}") && !script.contains("{kind}"));
-        }
-        assert!(WIN_TARGET_PRELUDE.contains("$env:NEXO_PID"));
-        assert!(WIN_SENDKEYS_SCRIPT.contains("$env:NEXO_KEYS"));
-        assert!(WIN_CLICK_SCRIPT.contains("$env:NEXO_CLICK"));
-        assert_eq!(
-            parse_win_act("noise\n{\"type\":\"act\",\"did\":\"Clicked 'Save' in Notepad\"}")
-                .unwrap(),
-            "Clicked 'Save' in Notepad"
-        );
-        assert_eq!(
-            parse_win_act("{\"type\":\"error\",\"message\":\"No button named 'X'\"}").unwrap_err(),
-            "No button named 'X'"
-        );
-        assert!(parse_win_act("").is_err());
     }
 }

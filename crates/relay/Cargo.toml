@@ -1,0 +1,16 @@
+[package]
+name = "nexonic-relay"
+description = "Passes sealed messages between a phone and a computer running Nexonic AI. Cannot read them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "nexonic-relay"
+path = "src/main.rs"
+
+[lints]
+workspace = true

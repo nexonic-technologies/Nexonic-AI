@@ -10,7 +10,7 @@ import { ai } from "./assistant";
 
 export type VoiceEngine = "local" | "elevenlabs" | "openai";
 /** Default voice per engine for Nexo. */
-export const ENGINE_DEFAULTS: Record<VoiceEngine, Record<"Nexo", string>> = {
+const ENGINE_DEFAULTS: Record<VoiceEngine, Record<"Nexo", string>> = {
   local: { Nexo: "M4" },
   elevenlabs: { Nexo: "" },
   openai: { Nexo: "ash" },

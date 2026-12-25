@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { inDesktop, ipc, type McpServer } from "../lib/ipc";
-import { MCP_TEMPLATES, parseMcpConfig, shortId } from "../lib/mcpImport";
+import { MCP_APPS, MCP_TEMPLATES, parseMcpConfig, shortId } from "../lib/mcpImport";
 import { ai } from "../lib/assistant";
 import { Icon } from "./Icon";
 
@@ -70,6 +70,18 @@ export function McpCard() {
     }
   };
 
+  /** One click: keep the address, then sign in in the browser. */
+  const connect = async (s: McpServer) => {
+    setErr(null);
+    try {
+      const l = await ipc.mcpSave(s);
+      if (l) setList(l);
+      await signIn(s.id);
+    } catch (e) {
+      setErr(String(e));
+    }
+  };
+
   const importPasted = async () => {
     if (paste === null) return;
     const { servers, problems } = parseMcpConfig(paste);
@@ -109,7 +121,7 @@ export function McpCard() {
         </span>
       </header>
       <p className="muted small" style={{ marginBottom: 8 }}>
-        Connect GitHub, Notion, Linear, Slack, databases and hundreds of other apps through their MCP server, the open standard AI assistants use for tools. Many let you simply sign in with your account in the browser.
+        Pick an app and sign in with your own account in the browser, or add any other app that has an MCP server.
         {` ${ai()} `}can then use them when you ask. Tokens stay in your keychain. Reading (list, get, search) can run on its own; anything that sends, creates, changes or deletes asks you first.
       </p>
 
@@ -147,6 +159,15 @@ export function McpCard() {
         ))}
       </ul>
 
+      {!draft && paste === null && (
+        <div className="app-grid">
+          {MCP_APPS.filter((a) => !list.some((s) => s.id === a.server.id)).map((a) => (
+            <button key={a.server.id} type="button" className="chip-btn" disabled={!inDesktop() || busy !== null} onClick={() => void connect(a.server)}>
+              <b>{a.server.name}</b><small className="muted">{a.note}</small>
+            </button>
+          ))}
+        </div>
+      )}
       {!draft && paste === null && (
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
           {MCP_TEMPLATES.map((t) => (

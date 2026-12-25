@@ -807,25 +807,6 @@ pub fn activity_timeline_clear(
     Ok(snap)
 }
 
-#[tauri::command]
-pub fn activity_log_event(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    category: String,
-    title: String,
-    detail: String,
-    status: String,
-    trace: Option<String>,
-) -> Result<TriggersState, String> {
-    {
-        let mut mem = state.memory.lock().map_err(|e| e.to_string())?;
-        record_timeline_in_mem(&mut mem, &category, &title, &detail, &status, trace);
-    }
-    let snap = state_snapshot(&state);
-    let _ = app.emit("triggers-changed", &snap);
-    Ok(snap)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

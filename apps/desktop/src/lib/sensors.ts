@@ -7,9 +7,9 @@ import type {
   SensorPrefs,
 } from "./ipc";
 
-export type MotionActivityLevel = "still" | "subtle" | "active" | "alert";
-export type LightCondition = "dark" | "dim" | "balanced" | "bright";
-export type CameraMovementType =
+type MotionActivityLevel = "still" | "subtle" | "active" | "alert";
+type LightCondition = "dark" | "dim" | "balanced" | "bright";
+type CameraMovementType =
   | "steady"
   | "pan-left"
   | "pan-right"
@@ -75,7 +75,7 @@ const SENSITIVITY_CFG: Record<
   low: { pixelDelta: 34, triggerPct: 9.0 },
 };
 
-export function classifyLightCondition(avgLuma: number): LightCondition {
+function classifyLightCondition(avgLuma: number): LightCondition {
   if (avgLuma < 45) return "dark";
   if (avgLuma < 95) return "dim";
   if (avgLuma < 200) return "balanced";
@@ -92,7 +92,7 @@ function zoneLabelFor(cx: number, cy: number, spreadW: number, spreadH: number):
   return `${v}-${h}`;
 }
 
-export function isSkinPixel(r: number, g: number, b: number): boolean {
+function isSkinPixel(r: number, g: number, b: number): boolean {
   const max = Math.max(r, g, b);
   const min = Math.min(r, g, b);
   return r > 95 && g > 40 && b > 20 && max - min > 15 && Math.abs(r - g) > 15 && r > g && r > b;

@@ -2,7 +2,7 @@
 // going step by step until the user's request is done. Read-only tools continue on
 // their own within a per-request step budget; anything that changes the computer or
 // sends something (email, settings) still waits for the user's click every time.
-import type { TurnAction, TurnTool } from "./conversation";
+import type { Turn, TurnAction, TurnTool } from "./conversation";
 
 /** Most automatic tool steps Nexo may take for one user request. */
 export const AGENT_MAX_STEPS = 8;
@@ -11,7 +11,7 @@ export const AGENT_MAX_STEPS = 8;
 export const MAX_TOOLS_PER_REPLY = 4;
 
 /** Tools whose results flow back to Nexo without another click (they only read). */
-export const AUTO_CONTINUE_TOOLS: ReadonlySet<TurnTool["kind"]> = new Set<TurnTool["kind"]>([
+const AUTO_CONTINUE_TOOLS: ReadonlySet<TurnTool["kind"]> = new Set<TurnTool["kind"]>([
   "read_file",
   "list_folder",
   "find_file",
@@ -25,7 +25,28 @@ export const AUTO_CONTINUE_TOOLS: ReadonlySet<TurnTool["kind"]> = new Set<TurnTo
   "camera_detect",
   "search_files",
   "research",
+  "email",
+  "page",
 ]);
+
+/** While Nexo is operating, these only look at this computer: no click needed for each one. */
+const LOOKS_ALONE: ReadonlySet<TurnTool["kind"]> = new Set<TurnTool["kind"]>([
+  "see_screen",
+  "screen_ui",
+  "calendar",
+  "find_file",
+  "list_folder",
+  "search_files",
+  "email",
+]);
+
+/** Pointing at something never needs a click. While Nexo operates, looking does not either, nor
+ *  do ordinary steps in its own browser; sending, paying and signing in there always do. */
+export function runsWithoutAsking({ kind, target }: Pick<TurnTool, "kind" | "target">, operating: boolean, v: { readOnly: boolean; highImpact?: boolean }): boolean {
+  // A long address can carry something out: you see it first.
+  if (kind === "page") return operating && !v.highImpact && !(/^\s*(open|go)\b/i.test(target) && (/[?#@%]/.test(target) || target.length > 140));
+  return v.readOnly && (kind === "show" || (operating && LOOKS_ALONE.has(kind)));
+}
 
 /** Browser, document and sheet tools only read when their first word is "read". */
 function onlyReads(t: TurnTool): boolean {
@@ -46,9 +67,15 @@ export function batchSettled(tools: readonly TurnTool[]): boolean {
 export function batchAutoContinues(tools: readonly TurnTool[], operating = false): boolean {
   return (
     batchSettled(tools) &&
-    tools.every((t) => (operating || onlyReads(t)) && t.state !== "declined") &&
-    tools.some((t) => t.state === "done")
+    tools.every((t) => (operating || t.kind === "show" || onlyReads(t)) && t.state !== "declined") &&
+    // Once Nexo has pointed at everything, its explanation is already there.
+    tools.some((t) => t.state === "done" && (t.kind !== "show" || tools.some((x) => x.state === "failed")))
   );
+}
+
+/** Whether Nexo's last reply still leads to another step (else the operation is over). */
+export function leadsOn(t: Pick<Turn, "action" | "tools">): boolean {
+  return !!t.action || !!t.tools?.some((x) => x.state === "ask") || batchAutoContinues(t.tools ?? [], true);
 }
 
 /** One attachment holding every result (and failure) of a batch, in order. */
@@ -69,7 +96,7 @@ export function batchResult(tools: readonly TurnTool[]): { label: string; text: 
 }
 
 /** Stable key so the same call repeated within one request is caught. */
-export function callKey(t: Pick<TurnTool, "kind" | "target">): string {
+function callKey(t: Pick<TurnTool, "kind" | "target">): string {
   return `${t.kind}|${t.target.trim().toLowerCase().replace(/\s+/g, " ")}`;
 }
 
@@ -77,8 +104,8 @@ export type StepVerdict =
   | { ok: true; step: number }
   | { ok: false; reason: string };
 
-/** Steps allowed when the user lets Nexo operate apps while they watch (M91). */
-export const WATCH_MAX_STEPS = 20;
+/** Steps allowed when the user lets Nexo operate apps while they watch (M91); each can hold several actions. */
+export const WATCH_MAX_STEPS = 40;
 
 /** Per-request step budget and loop guard. Pure, so it is unit-testable. */
 export class AgentChain {
@@ -147,23 +174,39 @@ export function continuationPrompt(step: number, goal: string, manual: boolean, 
 export const OPERATE_GUIDE = [
   "Agent mode is on: the user lets you operate their computer while they watch, like a live assistant.",
   "If the request is only a question, just answer it (no ACTION). If it is a task, do it yourself:",
-  "work one step at a time. Look first (TOOL: screen ui, or TOOL: see screen when you need the picture),",
-  "then do exactly ONE action and nothing else: ACTION: open app <name> | ACTION: open url <https://…> |",
+  "look first (TOOL: screen ui, or TOOL: see screen when you need the picture), then act.",
+  "Write the ACTION lines you are sure about, up to 5, one per line; they run in order.",
+  "Use several only when every control is already on screen (fill a form, a known shortcut); after anything that opens a new page or window, stop and wait to see it.",
+  "ACTION: open app <name> | ACTION: open url <https://…> |",
   "ACTION: open settings <pane, e.g. displays, sound, bluetooth, wi-fi, keyboard, notifications, privacy> |",
-  "ACTION: click <exact visible label> | ACTION: type <text> | ACTION: press <keys, e.g. cmd+l> | ACTION: wait <ms>.",
+  "ACTION: click <exact visible label> | ACTION: double click <label> | ACTION: right click <label> | ACTION: scroll <up|down> <1-20> |",
+  "ACTION: type <text> | ACTION: press <keys, e.g. cmd+l> | ACTION: wait <ms>.",
   "If a control has no readable label, take TOOL: see screen and then ACTION: click at <x>,<y> | <what it is>, using pixel coordinates in that picture.",
   "For simple switches prefer TOOL: setting <dark_mode|volume|brightness|wifi|lock> | <value>.",
-  "After each action you are shown the app again. Use labels exactly as they appear on screen.",
+  "For a task on a website that does not need the user's own open tabs, use your own browser: TOOL: page open | <https://…>, then page read, click, type and scroll.",
+  "After your actions you are shown the app again, and told when nothing changed: then try another way instead of repeating it. Use labels exactly as they appear on screen.",
+  "To teach instead of doing, point at things: TOOL: show circle | <label> | <short note>.",
   "Stop and ask the user before anything that sends, buys, deletes, signs in or needs a password;",
   "when the task is done, finish with a one-line summary of what you changed, without an ACTION line.",
 ].join(" ");
 
 /** One line describing what an action did, for the next step. */
 export function actionOutcome(a: TurnAction): string {
-  const what = a.kind === "workflow" ? `${a.steps?.length ?? 0}-step workflow` : `${a.kind} ${a.target}`;
+  if (a.kind === "workflow" && a.steps?.length) {
+    // Which of the steps worked matters for what to do next.
+    const said = { ask: "not done", done: "done", declined: "declined by the user", failed: "FAILED" } as const;
+    const list = a.steps.map((s, i) => `${i + 1}. ${s.kind} ${s.target.slice(0, 80)}: ${said[s.state]}${s.state === "failed" && s.result ? ` (${s.result})` : ""}`);
+    return `Your actions: ${list.join("; ")}.`;
+  }
+  const what = `${a.kind} ${a.target}`;
   if (a.state === "done") return `Action done: ${what}${a.result ? ` → ${a.result}` : ""}.`;
   if (a.state === "declined") return `The user declined the action (${what}).`;
   return `Action failed: ${what}${a.result ? ` → ${a.result}` : ""}.`;
+}
+
+/** What the user said while Nexo was working: it counts more than the plan. */
+export function steerLine(said: readonly string[]): string {
+  return said.length ? `The user just said: "${said.join('" and then "')}". Follow that from here on.` : "";
 }
 
 /** The message that hands an action's outcome (and a fresh look at the app) back to Nexo. */
@@ -172,9 +215,10 @@ export function watchPrompt(step: number, max: number, goal: string, a: TurnActi
   return [
     `Watch mode step ${step} of ${max}. ${actionOutcome(a)}`,
     goal ? `The user's request was: "${goal}".` : "",
+    a.after && !a.after.changed ? "Nothing readable on screen changed. Do not simply repeat it: look with TOOL: see screen, or try another way." : "",
     sawScreen ? "The app as it looks now is attached." : "Look again with TOOL: screen ui if you need to.",
     remaining > 0
-      ? "Continue with the next single ACTION, or finish if the task is done."
+      ? "Continue with the next ACTION, or finish if the task is done."
       : "This was the last step: tell the user where things stand.",
   ]
     .filter(Boolean)

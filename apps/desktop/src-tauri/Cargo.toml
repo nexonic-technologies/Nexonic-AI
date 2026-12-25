@@ -35,6 +35,10 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 # M88: send email through the user's own SMTP account (Gmail, Outlook, iCloud, Zoho, …).
 lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "hostname", "rustls-tls"] }
+# M114: reads the user's inbox (IMAP over TLS) and understands every kind of email.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
+mail-parser = "0.11"
 # Verifies downloaded models against their pinned SHA-256.
 sha2 = "0.10"
 flate2 = "1"
@@ -47,6 +51,8 @@ unicode-normalization = "0.1"
 tauri = { version = "2.12", features = ["tray-icon"] }
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-autostart = "2"
+# M115: a computer that serves as Nexo Home must not fall asleep.
+keepawake = { version = "0.6", default-features = false }
 # Signed in-app updates (verified against the public key in tauri.conf.json).
 tauri-plugin-updater = "2"
 ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-rustls"] }
@@ -56,6 +62,11 @@ tauri-plugin-single-instance = "2"
 # Windows Credential Manager / Linux Secret Service for the memory key and API keys.
 [target.'cfg(all(not(target_os = "macos"), not(any(target_os = "android", target_os = "ios"))))'.dependencies]
 keyring = { version = "3", features = ["windows-native", "sync-secret-service", "crypto-rust"] }
+
+# Direct UI Automation and text recognition on Windows (before: a new PowerShell for every step).
+[target.'cfg(target_os = "windows")'.dependencies]
+uiautomation = { version = "0.26", features = ["screenshot"] }
+windows = { version = "0.101", features = ["Foundation", "Foundation_Collections", "Globalization", "Graphics_Imaging", "Media_Ocr", "Storage_Streams"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"

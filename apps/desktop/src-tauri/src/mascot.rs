@@ -445,19 +445,6 @@ pub fn mascot_toggle(app: AppHandle) -> Result<bool, String> {
 }
 
 #[tauri::command]
-pub fn mascot_show(app: AppHandle) -> Result<bool, String> {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        desktop::show(&app)
-    }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    {
-        let _ = app;
-        Ok(false)
-    }
-}
-
-#[tauri::command]
 pub fn mascot_hide(app: AppHandle) -> Result<(), String> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {

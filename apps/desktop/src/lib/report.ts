@@ -46,16 +46,20 @@ const TOOL_LABEL: Partial<Record<TurnTool["kind"], string>> = {
   sheet: "Spreadsheet:",
   research: "Researched",
   undo: "Undid",
+  show: "Pointed at",
+  email: "Looked in the inbox for",
+  page: "Browser:",
+  goal: "Started the goal",
 };
 
-export function toolLabel(t: Pick<TurnTool, "kind" | "target">): string {
+function toolLabel(t: Pick<TurnTool, "kind" | "target">): string {
   const head = TOOL_LABEL[t.kind] ?? t.kind.replace(/_/g, " ");
   if (t.kind === "see_screen" || t.kind === "screen_ui" || t.kind === "camera_detect") return head;
   const target = t.kind === "send_email" ? t.target.split("|")[0]!.trim() : t.target;
   return target ? `${head} ${short(target.trim())}` : head;
 }
 
-export function actionLabel(kind: StepKind, target: string): string {
+function actionLabel(kind: StepKind, target: string): string {
   switch (kind) {
     case "app":
       return `Opened ${short(target)}`;
@@ -68,6 +72,12 @@ export function actionLabel(kind: StepKind, target: string): string {
       return `Opened ${short(target)} settings`;
     case "click":
       return `Clicked “${short(target, 40)}”`;
+    case "double":
+      return `Double-clicked “${short(target, 40)}”`;
+    case "right":
+      return `Right-clicked “${short(target, 40)}”`;
+    case "scroll":
+      return `Scrolled ${short(target, 20)}`;
     case "type":
       return `Typed “${short(target, 40)}”`;
     case "press":
@@ -87,7 +97,11 @@ export function collectSteps(turns: Turn[]): LiveStep[] {
     const a = t.action;
     if (!a) continue;
     if (a.kind === "workflow") {
-      for (const s of a.steps ?? []) out.push({ label: actionLabel(s.kind, s.target), state: s.state, detail: s.result });
+      // Once the steps have stopped, the ones left over are not waiting any more.
+      for (const s of a.steps ?? []) {
+        const left = s.state === "ask" && a.state !== "ask";
+        out.push({ label: actionLabel(s.kind, s.target), state: left ? "declined" : s.state, detail: left ? "Not done, because a step before it did not work." : s.result });
+      }
     } else {
       out.push({ label: actionLabel(a.kind, a.target), state: a.state, detail: a.result });
     }
@@ -149,4 +163,12 @@ export function briefingContextLabel(kind: string): string {
 
 export function headsUpMessage(h: { title: string; at: string; minutes: number }): string {
   return `Heads up: ${h.title} starts in ${h.minutes} minute${h.minutes === 1 ? "" : "s"}, at ${h.at}.`;
+}
+
+/** How a task from the phone ended: "failed" when nothing got done, or Nexo had to stop (`note` says why). */
+export function remoteEnd(r: TaskReport, note?: string | null): { state: "done" | "failed"; outcome: string } {
+  const none = r.done === 0 && r.failed + r.declined > 0;
+  const why = note ?? r.steps.find((s) => s.state === "failed" || s.state === "declined")?.detail;
+  const failed = none || (r.failed > 0 && !!note);
+  return { state: failed ? "failed" : "done", outcome: r.outcome || (failed ? why ?? "Nothing was done." : "Done.") };
 }

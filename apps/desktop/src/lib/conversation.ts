@@ -2,7 +2,7 @@
  *  streamed into the panel. Nothing is generated here. */
 
 import { useCallback, useRef, useState } from "react";
-import { ipc, type ChatTurn, type ToolOutput } from "./ipc";
+import { ipc, type AfterLook, type ChatTurn, type ToolOutput } from "./ipc";
 import { MAX_TOOLS_PER_REPLY } from "./agent";
 
 export type Speaker = "You" | "Nexo";
@@ -35,7 +35,11 @@ export type ToolKind =
   | "document"
   | "sheet"
   | "research"
-  | "undo";
+  | "undo"
+  | "show"
+  | "email"
+  | "page"
+  | "goal";
 
 export interface TurnTool {
   kind: ToolKind;
@@ -71,7 +75,7 @@ export interface Turn {
   action?: TurnAction;
 }
 
-export type StepKind = "app" | "url" | "file" | "folder" | "settings" | "type" | "press" | "click" | "wait";
+export type StepKind = "app" | "url" | "file" | "folder" | "settings" | "type" | "press" | "click" | "double" | "right" | "scroll" | "wait";
 
 export interface WorkflowStepItem {
   kind: StepKind;
@@ -87,12 +91,14 @@ export interface TurnAction {
   state: "ask" | "done" | "declined" | "failed";
   result?: string;
   steps?: WorkflowStepItem[];
+  /** The app as it looked once the steps were done (while Nexo is operating). */
+  after?: AfterLook;
 }
 
 /** Pipe-separated tools (`send email`, `setting`, `web find`): models often copy the
  * `<placeholder>` brackets or quotes from the prompt into each part, e.g.
  * `<alex@x.com> | <Hi> | <Body>`. Strip them per part so the address stays valid. */
-const PIPED_TOOLS = new Set<TurnTool["kind"]>(["send_email", "system_setting", "web_find", "browse_web", "file_op", "clipboard", "browser", "document", "sheet"]);
+const PIPED_TOOLS = new Set<TurnTool["kind"]>(["send_email", "system_setting", "web_find", "browse_web", "file_op", "clipboard", "browser", "document", "sheet", "show", "page", "goal"]);
 
 export function cleanToolTarget(kind: TurnTool["kind"], raw: string): string {
   // Connected-app tools carry JSON arguments: keep them exactly.
@@ -102,6 +108,48 @@ export function cleanToolTarget(kind: TurnTool["kind"], raw: string): string {
     return raw.split("|").map(strip).join(" | ");
   }
   return strip(raw.trim().replace(/\.$/, ""));
+}
+
+/** What may follow `TOOL:` and which tool it is; the first match wins. `target` stands in when the
+ *  words after it carry nothing (or are not used). */
+const TOOL_LINES: [RegExp, ToolKind, string?][] = [
+  [/^mcp\s+(.+)$/i, "mcp"],
+  [/^research\s+(.+)$/i, "research"],
+  [/^undo(?:\s+(?:last|that|it))?$/i, "undo", "last"],
+  [/^show\s+(.+)$/i, "show"],
+  [/^search\s+(?:my\s+)?(?:files|documents|docs)\s+(.+)$/i, "search_files"],
+  [/^browser\s+(.+)$/i, "browser"],
+  [/^document\s+(.+)$/i, "document"],
+  [/^sheet\s+(.+)$/i, "sheet"],
+  [/^read\s+file\s+(.+)$/i, "read_file"],
+  [/^list\s+folder\s+(.+)$/i, "list_folder"],
+  [/^find\s+files?\s+(.+)$/i, "find_file"],
+  [/^web\s+search\s+(.+)$/i, "web_search"],
+  [/^web\s+find\s+(.+)$/i, "web_find"],
+  [/^(?:browse(?:\s+web)?|open\s+browser)\s+(.+)$/i, "browse_web"],
+  [/^fetch\s+web\s+(.+)$/i, "fetch_web"],
+  [/^email(?:\s+(.+))?$/i, "email", "inbox"],
+  [/^page(?:\s+(.+))?$/i, "page", "read"],
+  [/^goal\s+(.+)$/i, "goal"],
+  [/^calendar(?:\s+(today|upcoming))?$/i, "calendar", "upcoming"],
+  [/^see\s+screen$/i, "see_screen", "active window"],
+  [/^screen\s+ui$/i, "screen_ui", "accessibility tree"],
+  [/^camera\s+detect$/i, "camera_detect", "live frame"],
+  [/^send\s+email\s+(.+)$/i, "send_email"],
+  [/^files?\s+(.+)$/i, "file_op"],
+  [/^clipboard(?:\s+(.+))?$/i, "clipboard", "read"],
+  [/^(?:system\s+)?settings?\s+(.+)$/i, "system_setting"],
+];
+
+/** `TOOL: web search routers` → the tool and what it should work on; null for any other line. */
+export function readToolLine(line: string): { kind: ToolKind; target: string } | null {
+  const said = /^TOOL:\s*(.+)$/i.exec(line.trim())?.[1];
+  if (!said) return null;
+  for (const [re, kind, target = ""] of TOOL_LINES) {
+    const m = re.exec(said);
+    if (m) return { kind, target: kind === "calendar" ? (m[1] ?? target).toLowerCase() : (m[1] ?? target) };
+  }
+  return null;
 }
 
 /** Splits `<think>...</think>` reasoning, `PLAN:` steps, `TOOL:` calls, and `ACTION:` lines off a reply.
@@ -162,48 +210,7 @@ export function splitReply(
       }
       return;
     }
-    const tl =
-      /^TOOL:\s*mcp\s+(.+)$/i.exec(l)
-        ? { kind: "mcp" as const, target: l.replace(/^TOOL:\s*mcp\s+/i, "") }
-        : /^TOOL:\s*research\s+(.+)$/i.exec(l)
-          ? { kind: "research" as const, target: l.replace(/^TOOL:\s*research\s+/i, "") }
-        : /^TOOL:\s*undo(?:\s+(?:last|that|it))?\s*$/i.test(l)
-          ? { kind: "undo" as const, target: "last" }
-        : /^TOOL:\s*search\s+(?:my\s+)?(?:files|documents|docs)\s+(.+)$/i.exec(l)
-          ? { kind: "search_files" as const, target: l.replace(/^TOOL:\s*search\s+(?:my\s+)?(?:files|documents|docs)\s+/i, "") }
-        : /^TOOL:\s*(browser|document|sheet)\s+(.+)$/i.exec(l)
-          ? { kind: (/^TOOL:\s*(browser|document|sheet)\s+/i.exec(l)![1]!.toLowerCase()) as "browser" | "document" | "sheet", target: l.replace(/^TOOL:\s*(browser|document|sheet)\s+/i, "") }
-        : /^TOOL:\s*read\s+file\s+(.+)$/i.exec(l)
-        ? { kind: "read_file" as const, target: l.replace(/^TOOL:\s*read\s+file\s+/i, "") }
-        : /^TOOL:\s*list\s+folder\s+(.+)$/i.exec(l)
-          ? { kind: "list_folder" as const, target: l.replace(/^TOOL:\s*list\s+folder\s+/i, "") }
-          : /^TOOL:\s*find\s+file(?:s)?\s+(.+)$/i.exec(l)
-            ? { kind: "find_file" as const, target: l.replace(/^TOOL:\s*find\s+file(?:s)?\s+/i, "") }
-            : /^TOOL:\s*web\s+search\s+(.+)$/i.exec(l)
-              ? { kind: "web_search" as const, target: l.replace(/^TOOL:\s*web\s+search\s+/i, "") }
-              : /^TOOL:\s*web\s+find\s+(.+)$/i.exec(l)
-                ? { kind: "web_find" as const, target: l.replace(/^TOOL:\s*web\s+find\s+/i, "") }
-                : /^TOOL:\s*(?:browse(?:\s+web)?|open\s+browser)\s+(.+)$/i.exec(l)
-                ? { kind: "browse_web" as const, target: l.replace(/^TOOL:\s*(?:browse(?:\s+web)?|open\s+browser)\s+/i, "") }
-                : /^TOOL:\s*fetch\s+web\s+(.+)$/i.exec(l)
-                  ? { kind: "fetch_web" as const, target: l.replace(/^TOOL:\s*fetch\s+web\s+/i, "") }
-                  : /^TOOL:\s*calendar(?:\s+(today|upcoming))?$/i.exec(l)
-                    ? { kind: "calendar" as const, target: (/^TOOL:\s*calendar(?:\s+(today|upcoming))?$/i.exec(l)?.[1] ?? "upcoming").toLowerCase() }
-                    : /^TOOL:\s*see\s+screen$/i.test(l)
-                      ? { kind: "see_screen" as const, target: "active window" }
-                      : /^TOOL:\s*screen\s+ui$/i.test(l)
-                        ? { kind: "screen_ui" as const, target: "accessibility tree" }
-                        : /^TOOL:\s*camera\s+detect$/i.test(l)
-                          ? { kind: "camera_detect" as const, target: "live frame" }
-                          : /^TOOL:\s*send\s+email\s+(.+)$/i.exec(l)
-                            ? { kind: "send_email" as const, target: l.replace(/^TOOL:\s*send\s+email\s+/i, "") }
-                            : /^TOOL:\s*files?\s+(.+)$/i.exec(l)
-                            ? { kind: "file_op" as const, target: l.replace(/^TOOL:\s*files?\s+/i, "") }
-                            : /^TOOL:\s*clipboard(?:\s+(.+))?$/i.exec(l)
-                            ? { kind: "clipboard" as const, target: l.replace(/^TOOL:\s*clipboard\s*/i, "") || "read" }
-                            : /^TOOL:\s*(?:system\s+)?settings?\s+(.+)$/i.exec(l)
-                              ? { kind: "system_setting" as const, target: l.replace(/^TOOL:\s*(?:system\s+)?settings?\s+/i, "") }
-                              : null;
+    const tl = readToolLine(l);
     if (tl) {
       if (done && tools.length < MAX_TOOLS_PER_REPLY) {
         const next: TurnTool = {
@@ -217,7 +224,7 @@ export function splitReply(
     }
     const m =
       /^ACTION:\s*open\s+(app|url|file|folder|settings)\s+(.+)$/i.exec(l) ??
-      /^ACTION:\s*(type|press|click|wait)\s+(.+)$/i.exec(l);
+      /^ACTION:\s*(type|press|double|right|click|scroll|wait)(?:[\s-]?click)?\s+(.+)$/i.exec(l);
     if (m) {
       if (steps.length < 8) {
         const kind = m[1]!.toLowerCase() as StepKind;

@@ -41,3 +41,10 @@ test("failures and approvals that still wait are called out", () => {
   assert.match(reportMemoryNote(r), /Task: "send it"/);
   assert.match(reportMemoryNote(r), /✓ Opened Mail; … Clicked “Send”; ✗ Searched the web for flights/);
 });
+
+test("the phone hears when nothing was done, and why", async () => {
+  const { buildReport, remoteEnd } = await import("../src/lib/report.ts");
+  const turn = (state: "done" | "declined" | "failed") => [{ id: 1, who: "Nexo", text: "", tools: [{ kind: "screen_ui", target: "x", state, error: state === "done" ? undefined : "Screen is off." }] }] as never;
+  assert.deepEqual(remoteEnd(buildReport("g", turn("declined"), 0)), { state: "failed", outcome: "Screen is off." });
+  assert.deepEqual(remoteEnd(buildReport("g", turn("done"), 0)), { state: "done", outcome: "Done." });
+});

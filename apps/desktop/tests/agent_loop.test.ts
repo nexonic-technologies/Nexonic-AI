@@ -110,21 +110,23 @@ test("watch mode: bigger step budget, operating guide and per-step prompts", asy
   const { WATCH_MAX_STEPS, OPERATE_GUIDE, watchPrompt, actionOutcome } = await import("../src/lib/agent.ts");
   const chain = new AgentChain();
   chain.start("rename the file in Finder", WATCH_MAX_STEPS);
-  assert.equal(chain.max, 20);
+  assert.equal(chain.max, 40);
   assert.ok(chain.active);
-  for (let i = 0; i < 20; i++) assert.ok(chain.next().ok);
+  for (let i = 0; i < 40; i++) assert.ok(chain.next().ok);
   assert.equal(chain.next().ok, false);
   assert.equal(chain.active, false);
   chain.start("x", 999);
   assert.equal(chain.max, WATCH_MAX_STEPS, "budget is capped");
 
-  assert.match(OPERATE_GUIDE, /exactly ONE action/);
+  assert.match(OPERATE_GUIDE, /up to 5, one per line/);
   assert.match(OPERATE_GUIDE, /sends, buys, deletes/);
   assert.equal(actionOutcome({ kind: "click", target: "Save", state: "done", result: "Clicked 'Save'" }), "Action done: click Save → Clicked 'Save'.");
   assert.match(actionOutcome({ kind: "type", target: "hi", state: "failed", result: "No window" }), /^Action failed/);
   const p = watchPrompt(3, 20, "rename it", { kind: "click", target: "Rename", state: "done" }, true);
   assert.match(p, /step 3 of 20/);
   assert.match(p, /attached/);
+  const same = { title: "Finder", text: "", changed: false, sparse: false };
+  assert.match(watchPrompt(3, 20, "", { kind: "click", target: "Rename", state: "done", after: same }, true), /Nothing readable on screen changed/);
   assert.match(watchPrompt(20, 20, "", { kind: "press", target: "cmd+s", state: "done" }, false), /last step/);
 });
 
@@ -137,7 +139,7 @@ test("M95 audit fixes: conversation busy lock stays synced, Watch finishes in ma
   const screensCss = readFileSync(new URL("../src/screens/screens.css", import.meta.url), "utf8");
 
   assert.match(convo, /busy:\s*sending\s*\|\|\s*speaking !== null\s*\|\|\s*waiting !== null/);
-  assert.match(mascot, /if \(!lastMascotTurn\.action && !pendingTool\) agent\.finish\(\)/);
+  assert.match(mascot, /if \(!leadsOn\(lastMascotTurn\)\) agent\.finish\(\)/);
   assert.match(mascot, /window\.innerHeight - 580/);
   assert.ok(!app.includes('className="c-core">S<'), "no legacy S initial in empty state");
   assert.match(app, /className="watch-wrap"/);
@@ -145,4 +147,60 @@ test("M95 audit fixes: conversation busy lock stays synced, Watch finishes in ma
   assert.match(skin, /animation:\s*gl-in var\(--gl-med\) var\(--gl-ease\) backwards/);
   assert.match(skin, /\.pill:not\(\[role="switch"\],\s*\.on\)/);
   assert.match(screensCss, /\.seg\s*\{[^}]*justify-self:\s*start/);
+});
+
+test("M112: several actions in one reply, with the new kinds, and what each of them did", async () => {
+  const { actionOutcome } = await import("../src/lib/agent.ts");
+  const r = splitReply("On it.\nACTION: double click Report.pdf\nACTION: right-click Desktop\nACTION: scroll down 5\nACTION: click Double Room", true);
+  assert.deepEqual(r.action?.steps?.map((x) => [x.kind, x.target]), [["double", "Report.pdf"], ["right", "Desktop"], ["scroll", "down 5"], ["click", "Double Room"]]);
+  const steps = r.action!.steps!;
+  steps[0]!.state = "done";
+  steps[1]!.state = "failed";
+  steps[1]!.result = "No text \"Desktop\"";
+  assert.equal(
+    actionOutcome({ ...r.action!, state: "failed" }),
+    'Your actions: 1. double Report.pdf: done; 2. right Desktop: FAILED (No text "Desktop"); 3. scroll down 5: not done; 4. click Double Room: not done.',
+  );
+});
+
+test("M112: pointing needs no click, and the operation ends once everything is pointed at", async () => {
+  const { leadsOn, runsWithoutAsking } = await import("../src/lib/agent.ts");
+  const r = splitReply("Here it is.\nTOOL: show circle | Save | Click here", true);
+  assert.equal(r.tool?.kind, "show");
+  assert.equal(r.tool?.target, "circle | Save | Click here");
+  assert.ok(runsWithoutAsking({ kind: "show", target: "x" }, false, { readOnly: true }));
+  assert.ok(runsWithoutAsking({ kind: "screen_ui", target: "x" }, true, { readOnly: true }) && !runsWithoutAsking({ kind: "screen_ui", target: "x" }, false, { readOnly: true }));
+  assert.ok(!runsWithoutAsking({ kind: "fetch_web", target: "x" }, true, { readOnly: true }), "a web address can carry data out: it still asks");
+  const pointed = done("show", "circle | Save");
+  assert.equal(leadsOn({ tools: [pointed] }), false);
+  assert.ok(leadsOn({ tools: [pointed, { kind: "show", target: "box | X", state: "failed" }] }), "one was not found: try again");
+  assert.ok(leadsOn({ tools: [{ ...pointed, state: "ask" }] }));
+  assert.equal(leadsOn({}), false);
+});
+
+test("M112: every way to write a tool is understood", async () => {
+  const { readToolLine } = await import("../src/lib/conversation.ts");
+  const cases: [string, string, string][] = [
+    ["TOOL: mcp github.search | {\"q\":1}", "mcp", "github.search | {\"q\":1}"],
+    ["TOOL: undo last", "undo", "last"],
+    ["tool: search my files rent contract", "search_files", "rent contract"],
+    ["TOOL: find files budget", "find_file", "budget"],
+    ["TOOL: open browser https://a.b", "browse_web", "https://a.b"],
+    ["TOOL: browser read", "browser", "read"],
+    ["TOOL: calendar", "calendar", "upcoming"],
+    ["TOOL: Calendar Today", "calendar", "today"],
+    ["TOOL: screen ui", "screen_ui", "accessibility tree"],
+    ["TOOL: file trash | ~/a", "file_op", "trash | ~/a"],
+    ["TOOL: clipboard", "clipboard", "read"],
+    ["TOOL: system setting volume | 20", "system_setting", "volume | 20"],
+  ];
+  for (const [line, kind, target] of cases) assert.deepEqual(readToolLine(line), { kind, target }, line);
+  assert.equal(readToolLine("TOOL: dance"), null);
+  assert.equal(readToolLine("The TOOL: calendar"), null);
+});
+
+test("M112: only a plain stop stops the work", async () => {
+  const { isStop } = await import("../src/lib/voiceConversation.ts");
+  for (const t of ["stop", "Stop it", "ruko", "bas karo", "رکو", "cancel"]) assert.ok(isStop(t), t);
+  for (const t of ["stop the music", "wait, use the second one", "رکو دوسرا والا کھولو", "open the last one"]) assert.ok(!isStop(t), t);
 });

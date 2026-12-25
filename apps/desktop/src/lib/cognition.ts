@@ -5,7 +5,7 @@ import type { CognitiveNodeId } from "./telemetry";
 /** Same order as the backend's FACULTIES. */
 export const FACULTY_ORDER: CognitiveNodeId[] = ["Perception", "Reasoning", "Planning", "Action", "Memory", "Learning"];
 
-export interface FacultyLive {
+interface FacultyLive {
   /** Lifetime pulses. */
   count: number;
   /** The newest real pulse on this faculty, if any this session. */

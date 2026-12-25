@@ -1,0 +1,17 @@
+# Nexo Home on a server without a screen. See docs/NEXO_HOME.md.
+[Unit]
+Description=Nexo Home
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=nexo
+ExecStart=/usr/bin/xvfb-run -a /usr/bin/nexonic-ai-desktop --home
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

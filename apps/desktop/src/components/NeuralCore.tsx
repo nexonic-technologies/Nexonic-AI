@@ -26,7 +26,7 @@ import { levels } from "../lib/levels";
  * runs, which is decorative.
  */
 
-export const NODE_ANGLES: Record<string, number> = {
+const NODE_ANGLES: Record<string, number> = {
   Reasoning: 2.35, Perception: 0.8, Memory: 2.95, Planning: 0.2, Learning: 3.75, Action: -0.6,
 };
 
