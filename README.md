@@ -26,8 +26,8 @@ See the [Master Plan](docs/MASTER_PLAN.md) for goals and roadmap.
 | **Offline Human Voice** | Supertonic 3 CPU ONNX (`~404 MB` on-demand pack) + Speech Prep | Cross-platform offline human voice (`M4` default for Nexo) in English & Pakistani Urdu (Devanagari phonetics) at `~566 MB` RSS; optional ElevenLabs & OpenAI TTS |
 | **Memory & Confidentiality** | Encrypted SQLite (`XChaCha20-Poly1305`) + `WAL` | Strict domain separation (`Private(Nexo)`, `Collective`), `never_share_with` user confidentiality isolation, corrections & consolidation |
 | **Awareness & Computer Control** | Native macOS helpers (`nexonic-see`, `nexonic-listen`) + cross-platform Rust fallback | On-demand window OCR & selected text (macOS), Spotlight or bounded home-folder search, pure-Rust `.pdf`/`.docx`/`.odt`/UTF-8/HTML/RTF reading across all OSes, SSRF-guarded websites, single photo camera capture, Custom Rules & Auto-review preflight, and Agent mode that works in your apps step by step while you watch, with its own pointer to explain things |
-| **Goals & Connections** | `goals.rs`, `inbox.rs`, `calendars.rs`, `web.rs`, MCP | Long goals that run for days and ask before they act, your inbox and calendars (read-only), Nexo's own browser with its own sign-ins, one-click apps such as Notion, Linear and Atlassian |
-| **Phone & Nexo Home** | `remote.rs`, `home.rs`, `crates/relay` | Tasks and approvals from your phone, encrypted end to end, on your network or anywhere through your own relay; a spare computer or server as [Nexo Home](docs/NEXO_HOME.md) |
+| **Goals & Connections** | `goals.rs`, `reminders.rs`, `inbox.rs`, `calendars.rs`, `web.rs`, MCP | Long goals that run for days and ask before they act, reminders and planned tasks by asking, your inbox and calendars (read-only), Nexo's own browser with its own sign-ins, one-click apps such as Notion, Linear and Atlassian |
+| **Phone & Nexo Home** | `remote.rs`, `home.rs`, `crates/relay` | Tasks and approvals from your phone, encrypted end to end, on your network or anywhere through your own relay; or simply through your own Telegram bot; a spare computer or server as [Nexo Home](docs/NEXO_HOME.md) |
 | **Evolution & Licensing** | On-device reflection, skills, LoRA curation, `Ed25519` | Pending fact/routine/style/skill approvals, confidential-filtered ChatML/JSONL export, AGPL-3.0 Community base with offline signed `NX1` licences |
 
 ---
@@ -73,7 +73,7 @@ docs/            Design system, coverage matrix, milestones, status, evaluation 
 ## Documentation Index
 
 - [Implementation Status](docs/IMPLEMENTATION_STATUS.md) — component-by-component engineering tracker
-- [Milestones](docs/MILESTONES.md) — delivery log (`M01`–`M115`)
+- [Milestones](docs/MILESTONES.md) — delivery log (`M01`–`M118`)
 - [Research & Architecture](docs/RESEARCH_AND_ARCHITECTURE.md) — system decisions and security boundaries
 - [Master Plan](docs/MASTER_PLAN.md) — vision, goals and roadmap for Nexo
 - [Design System](docs/DESIGN_SYSTEM.md) & [Design Coverage Matrix](docs/DESIGN_COVERAGE_MATRIX.md) — tokens, motion rules, and all 19 screens
@@ -91,7 +91,7 @@ Nexonic AI is licensed under the [GNU Affero General Public License v3.0](LICENS
 
 ### Bundled & Optional Models
 
-- **Local Reasoning:** [Qwen3.5 2B](https://huggingface.co/Qwen/Qwen.5-2B) (`Apache-2.0`, Q4_K_M GGUF) via `llama.cpp` (`MIT`). Downloaded & SHA-256 verified during release builds in CI.
+- **Local Reasoning:** [Qwen3.5 2B](https://huggingface.co/Qwen/Qwen3.5-2B) (`Apache-2.0`, Q4_K_M GGUF) via `llama.cpp` (`MIT`). Downloaded & SHA-256 verified during release builds in CI.
 - **Semantic Memory Recall:** `multilingual-E5-small` (`MIT`, Q8_0 GGUF) converted cleanly from pinned revision and SHA-256 verified in CI.
 - **Offline Human Voice:** `Supertonic 3` ONNX model weights (`OpenRAIL-M`, optional `~404 MB` in-app download) executed locally via open-source `ort` runtime (`Apache-2.0`/`MIT`) on CPU across macOS, Windows, and Linux.
 

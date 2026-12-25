@@ -3,7 +3,7 @@
 Three parts, each optional:
 
 1. **A computer that stays on for you**: your own Mac or PC, or a small server.
-2. **Your phone** as the way to send it tasks, follow long goals and say yes or no.
+2. **Your phone** as the way to send it tasks, follow long goals and say yes or no: the Android app (private), or Telegram (easiest).
 3. **A relay**, so the phone finds the computer from anywhere without opening your network.
 
 ## 1a. A spare Mac or PC
@@ -17,7 +17,7 @@ Install the `.deb` package and a virtual display (the browser Nexo uses needs on
 ```sh
 sudo apt install ./Nexonic.AI_*_amd64.deb xvfb
 sudo useradd -m nexo && sudo -iu nexo
-xvfb-run -a nexonic-ai-desktop --home-setup   # brain, permissions, relay
+xvfb-run -a nexonic-ai-desktop --home-setup   # brain, permissions, relay, Telegram
 xvfb-run -a nexonic-ai-desktop --home         # shows the code for your phone
 ```
 
@@ -32,6 +32,14 @@ Good to know:
 ## 2. The phone
 
 On the computer: *Settings › Phone › Pair a phone* (a server prints the code itself). In the Android app: *Settings › Send tasks to my computer*, then enter the address and the code. The code is valid once, for a short time and five tries.
+
+### Or Telegram, without a relay
+
+1. In Telegram, open @BotFather, send `/newbot` and pick a name. It gives you a token.
+2. Paste the token in *Settings › Phone › Telegram*, or when `--home-setup` asks for it.
+3. Open your bot and press Start, or send it the code that is shown (10 minutes, once).
+
+The bot answers only you. Write what you need; steps that change or send something come with two buttons. `/goals`, `/goal <what>` and `/reminders` work too. Your computer asks Telegram for messages, so nothing has to be opened in your network. Telegram itself can read what you write there: use the Android app for private things.
 
 ## 3. The relay
 
