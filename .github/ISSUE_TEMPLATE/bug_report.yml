@@ -1,0 +1,60 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please leave out private messages, memories and API keys. Found a security problem? Please report it privately, see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Ask Nexo to ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: for example 0.5.0 (see About)
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - macOS (Apple silicon)
+        - Windows
+        - Linux
+        - Android
+        - Nexo Home (server)
+    validations:
+      required: true
+  - type: dropdown
+    id: model
+    attributes:
+      label: Model
+      options:
+        - Built-in model on this device
+        - Ollama
+        - Own API key
+        - Not about a model
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error text or screenshots
+      description: Copy the message, or drag a picture here. Cover private data first.
